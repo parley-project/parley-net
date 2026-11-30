@@ -1,6 +1,5 @@
 package us.bringardner.parley.net;
 
-import us.bringardner.parley.net.server.AbstractNetServer;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -54,7 +53,7 @@ public class TestUserRegistryLookup {
 
 		@Override
 		public String getProperty(String name, String defaultValue) {
-			if (propertyName(AbstractNetServer.AUTHENTICATION_PROVIDER_PROPERTY).equals(name)) {
+			if (propertyName(IServer.AUTHENTICATION_PROVIDER_PROPERTY).equals(name)) {
 				lookups.incrementAndGet();
 			}
 			return super.getProperty(name, defaultValue);
@@ -63,8 +62,8 @@ public class TestUserRegistryLookup {
 
 	@Test
 	public void noProviderIsLookedUpOnce() {
-		System.clearProperty(AbstractNetServer.AUTHENTICATION_PROVIDER_PROPERTY);
-		System.clearProperty("AclLookup." + AbstractNetServer.AUTHENTICATION_PROVIDER_PROPERTY);
+		System.clearProperty(IServer.AUTHENTICATION_PROVIDER_PROPERTY);
+		System.clearProperty("AclLookup." + IServer.AUTHENTICATION_PROVIDER_PROPERTY);
 		CountingServer svr = new CountingServer();
 		ParleyPermission read = new BasicParleyPermission("read", null);
 		for (int i = 0; i < 1000; i++) {

@@ -50,7 +50,7 @@ public interface LoginSession {
 	 * {@link us.bringardner.parley.net.nio.NioServer}
 	 * @since 2.0.0
 	 */
-	AbstractNetServer getServer();
+	IBaseServer getServer();
 
 	/**
 	 * Who is asking: the logged-in principal, or nobody, and the facts about the connection

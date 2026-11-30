@@ -33,7 +33,7 @@ import us.bringardner.parley.net.nio.NioServer;
 /**
  * ServerMain: the settings (the file, the command line winning), and a process run by
  * {@link ServerMain#run} ({@link #main(String[])}): it stays up, stops on SIGTERM, and exits with 1
- * when a server can't start. Its two servers are a Server and a NioServer, both an {@link AbstractNetServer}.
+ * when a server can't start. Its two servers are a Server and a NioServer, both an {@link IBaseServer}.
  */
 public class ServerMainTest {
 
@@ -146,7 +146,7 @@ public class ServerMainTest {
 
 	/**
 	 * Two servers, on the ports test.sm.port1 and test.sm.port2: a thread-per-connection Server and
-	 * a NioServer, both run through {@link ServerMain#service(AbstractNetServer, String)}
+	 * a NioServer, both run through {@link ServerMain#service(IBaseServer, String)}
 	 */
 	public static void main(String[] args) throws Exception {
 		ServerMain.run("TestServer", args, () -> {
