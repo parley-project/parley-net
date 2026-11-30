@@ -45,7 +45,31 @@ import us.bringardner.parley.net.server.IServer;
  * 
  * @author: Tony Bringardner
  */
-public interface IProcessor extends IManagedThread, LoginSession {
+public interface IProcessor extends Runnable, LoginSession {
+
+	// What IManagedThread declared; BaseThread implements it.
+
+	/** @return true if the thread is currently running */
+	public boolean isRunning();
+
+	/** Start this thread. */
+	public void start();
+
+	/** Request the thread stop gracefully. */
+	public void stop();
+
+	/** @param name the name of this thread */
+	public void setName(String name);
+
+	/** @return the name of this thread */
+	public String getName();
+
+	/** @return true if this is a daemon thread (the JVM exits when only daemon threads are left) */
+	public boolean isDaemon();
+
+	/** @param trueOrFalse true to make this a daemon thread */
+	public void setDaemon(boolean trueOrFalse);
+
 	
 	/**
 	 * Set the Server that accepted this connection.

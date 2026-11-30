@@ -39,7 +39,6 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 
 import us.bringardner.parley.core.BaseThread;
 import us.bringardner.parley.io.IoUtils;
-import us.bringardner.parley.net.IManagedThread;
 
 /**
  * One selector thread serving many connections: it reads, writes, finishes connects and
@@ -50,7 +49,7 @@ import us.bringardner.parley.net.IManagedThread;
  *
  * @author Tony Bringardner
  */
-public class NioReactor extends BaseThread implements IManagedThread {
+public class NioReactor extends BaseThread {
 
 	/** How often idle connections are looked for (ms) */
 	public static final long DEFAULT_IDLE_CHECK_INTERVAL = 1000;

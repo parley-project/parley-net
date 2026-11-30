@@ -35,7 +35,6 @@ import us.bringardner.parley.iam.Requester;
 import us.bringardner.parley.iam.StoredCredential;
 import us.bringardner.parley.iam.StoredCredentialType;
 import us.bringardner.parley.iam.UserRegistry;
-import us.bringardner.parley.net.IManagedThread;
 
 /**
  * What every Parley server is, whatever way it serves its connections: the thread-per-connection
@@ -49,7 +48,31 @@ import us.bringardner.parley.net.IManagedThread;
  * @since 2.0.0
  * @author Tony Bringardner
  */
-public interface IBaseServer extends IManagedThread {
+public interface IBaseServer extends Runnable {
+
+	// What IManagedThread declared; BaseThread implements it.
+
+	/** @return true if the thread is currently running */
+	public boolean isRunning();
+
+	/** Start this thread. */
+	public void start();
+
+	/** Request the thread stop gracefully. */
+	public void stop();
+
+	/** @param name the name of this thread */
+	public void setName(String name);
+
+	/** @return the name of this thread */
+	public String getName();
+
+	/** @return true if this is a daemon thread (the JVM exits when only daemon threads are left) */
+	public boolean isDaemon();
+
+	/** @param trueOrFalse true to make this a daemon thread */
+	public void setDaemon(boolean trueOrFalse);
+
 
 	/**
 	 * The JMX domain of Parley's management beans ({@code us.bringardner.parley:type=...,name=...})
