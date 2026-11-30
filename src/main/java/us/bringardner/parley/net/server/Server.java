@@ -74,12 +74,9 @@ public class Server extends AbstractCoreServer implements IServer {
 	private static int defaultAcceptTimeout = DEFAULT_ACCEPT_TIMEOUT;
 	private static int defaultConnectionTimeout = DEFAULT_CONNECTION_TIMEOUT;
 
-	private boolean secure = false;
-	private volatile ServerSocketFactory serverSocketFactory;
 	private IProcessorFactory processorFactory;
 
 	private IConnectionFactory connectionFactory;
-	private int acceptTimeout     = getDefaultAcceptTimeout();
 	// null until set, or until read from the maxIdleTime property the first time it's needed
 	private volatile Long maxIdleConnection;
 	private volatile long adminFreq = DEFAULT_ADMIN_REFQ;
@@ -123,14 +120,10 @@ public class Server extends AbstractCoreServer implements IServer {
 	private volatile ScheduledFuture<?> adminTask;
 	private int connectionTimeout = getDefaultConnectionTimeout();
 	private String serverBusyMessage;
-	private volatile ServerSocket svr = null;
 	// Why the last start() failed (null if it started or is still starting)
 	private volatile Throwable startupError;
 	// null until set or read from the tcpNoDelay property; unlike AbstractCoreServer (false) the default is true
-	private volatile Boolean tcpNoDelay;
 	// null until set, or until read from the reuseAddress property the first time it's needed
-	private volatile Boolean reuseAddress;
-	private int backlog = 0;
 	private boolean debug;
 	private volatile UserRegistry userRegistry;
 	/**
@@ -197,6 +190,27 @@ public class Server extends AbstractCoreServer implements IServer {
 	 * @param name the server's name, which is also the prefix of its properties (name.port,
 	 *  name.userFile ...) unless a subclass sets another one
 	 */
+	//  True once setAcceptTimeout was called, so prepareToStart doesn't replace the caller's value
+	private volatile boolean acceptTimeoutSet;
+
+	@Override
+	public void setAcceptTimeout(int value) {
+		acceptTimeoutSet = true;
+		super.setAcceptTimeout(value);
+	}
+
+	/**
+	 * A Server's accept timeout is {@link #getDefaultAcceptTimeout()} (5 s) rather than the
+	 * parent's, unless it was set in code or by the acceptTimeout property.
+	 */
+	@Override
+	protected Throwable prepareToStart() {
+		if( !acceptTimeoutSet && getProperty(propertyName(PROPERTY_ACCEPT_TIMEOUT)) == null ) {
+			super.setAcceptTimeout(getDefaultAcceptTimeout());
+		}
+		return super.prepareToStart();
+	}
+
 	public Server(int port, String name) {
 		this(port);
 		setName(name);
@@ -278,36 +292,6 @@ public class Server extends AbstractCoreServer implements IServer {
 
 
 
-	private volatile Boolean tlsAvailable;
-	private volatile boolean requireTls;
-
-	/**
-	 * True if a TLS context can be created, so STARTTLS / STLS / AUTH TLS can be offered. A key
-	 * store must be configured: without keys a TLS handshake can only fail. The answer is cached.
-	 */
-	public boolean isTlsAvailable() {
-		Boolean ret = tlsAvailable;
-		if (ret == null) {
-			try {
-				javax.net.ssl.KeyManager[] km = getKeyManagers();
-				ret = km != null && km.length > 0 && getSSLContext("TLS") != null;
-			} catch (Exception e) {
-				logDebug("TLS is not available: " + e);
-				ret = false;
-			}
-			tlsAvailable = ret;
-		}
-		return ret;
-	}
-
-	public boolean isRequireTls() {
-		return requireTls;
-	}
-
-	/** Refuse logins on a connection that isn't using TLS. */
-	public void setRequireTls(boolean requireTls) {
-		this.requireTls = requireTls;
-	}
 
 	/**
 	 * A connection factory for line protocols: CRLF lines, this server's log level, and TLS upgrades
@@ -410,34 +394,6 @@ public class Server extends AbstractCoreServer implements IServer {
 	}
 
 
-	public boolean isSecure() {
-		return secure;
-	}
-
-	public void setSecure(boolean secure) {
-		this.secure = secure;
-	}
-
-	public ServerSocketFactory getServerSocketFactory() throws IOException {
-		if( serverSocketFactory == null ) {
-			synchronized(this) {
-				if( serverSocketFactory == null ) {
-					if( isSecure()) {
-						serverSocketFactory = getSSLContext().getServerSocketFactory();
-					} else {
-						serverSocketFactory = ServerSocketFactory.getDefault();						
-					}
-				}
-			}
-
-		}
-		return serverSocketFactory;
-	}
-
-	public void setServerSocketFactory(ServerSocketFactory serverSocketFactory) {
-		this.serverSocketFactory = serverSocketFactory;
-	}
-
 
 	public void run() {
 
@@ -453,16 +409,14 @@ public class Server extends AbstractCoreServer implements IServer {
 			return;
 		}
 
-		// 2> Create the server socket
-		if( svr == null ) {
-			try {
-				svr = createServerSocket();
-				svr.setSoTimeout(getAcceptTimeout());
-			} catch (Exception e) {
-				// e.g. port in use, or (secure) a missing key store or wrong password
-				logError("Can't create ServerSockt",e);
-				startupError = e;
-			}
+		// 2> Get the server socket (AbstractCoreServer creates it, with the accept timeout)
+		ServerSocket svr = null;
+		try {
+			svr = getServerSocket();
+		} catch (Exception e) {
+			// e.g. port in use, or (secure) a missing key store or wrong password
+			logError("Can't create ServerSockt",e);
+			startupError = e;
 		}
 
 		if( svr != null ) {
@@ -497,12 +451,11 @@ public class Server extends AbstractCoreServer implements IServer {
 			}
 
 			//  We're done so close the serverSocket and exit.
-			close(svr);
+			closeClients();
+			// A closed ServerSocket can't be reused: the next start() gets a new one
+			closeServerSocket();
 			stopScheduler();
 			stopAllTasks();
-			// Forget the closed socket so a later start() creates a new one
-			// (a closed ServerSocket can't be reused, so a restart used to fail).
-			svr = null;
 		}
 
 		closeOwnUserRegistry();
@@ -518,44 +471,8 @@ public class Server extends AbstractCoreServer implements IServer {
 	 */
 	@Override
 	public void stop() {
+		//  AbstractCoreServer's stop() closes the listening socket
 		super.stop();
-		ServerSocket s = svr;
-		if( s != null ) {
-			IoUtils.closeQuietly(s);
-		}
-	}
-
-	/**
-	 * Create and bind the server socket. SO_REUSEADDR is set before binding 
-	 * so a restart doesn't fail while the old port is in TIME_WAIT.
-	 */
-	protected ServerSocket createServerSocket() throws IOException {
-		ServerSocketFactory factory = getServerSocketFactory();
-		ServerSocket ret;
-		try {
-			ret = factory.createServerSocket();
-		} catch (SocketException e) {
-			// This factory can't create unbound sockets
-			return factory.createServerSocket(getPort(), getBacklog(), getBindAddr());
-		}
-		try {
-			ret.setReuseAddress(isReuseAddress());
-			// The bindAddress property / setBindAddr (null: every address) was ignored
-			// here, so a server meant for loopback only listened on every interface
-			ret.bind(new InetSocketAddress(getBindAddr(), getPort()), getBacklog());
-		} catch (IOException e) {
-			IoUtils.closeQuietly(ret);
-			throw e;
-		}
-		return ret;
-	}
-
-	/**
-	 * @return the port the server is listening on (useful when the port was 0), or -1 if not bound.
-	 */
-	public int getLocalPort() {
-		ServerSocket tmp = svr;
-		return tmp == null ? -1 : tmp.getLocalPort();
 	}
 
 	/**
@@ -599,60 +516,6 @@ public class Server extends AbstractCoreServer implements IServer {
 		case AUTO: return BaseThread.isVirtualRecommended();
 		default: return false;
 		}
-	}
-
-	/**
-	 * @return true to set TCP_NODELAY on accepted sockets: the value set, else the
-	 * {@value SocketOptions#PROPERTY_TCP_NO_DELAY} property, else true (parley-core's
-	 * AbstractCoreServer defaults to false; this server defaults to true)
-	 */
-	@Override
-	public boolean isTcpNoDelay() {
-		Boolean ret = tcpNoDelay;
-		if( ret == null ) {
-			ret = getBooleanProperty(propertyName(SocketOptions.PROPERTY_TCP_NO_DELAY), true);
-			tcpNoDelay = ret;
-		}
-		return ret;
-	}
-
-	/**
-	 * Set TCP_NODELAY on accepted sockets (default true), in place of the property.
-	 */
-	@Override
-	public void setTcpNoDelay(boolean tcpNoDelay) {
-		this.tcpNoDelay = tcpNoDelay;
-	}
-
-	/**
-	 * @return true to set SO_REUSEADDR on the server socket: the value set, else the
-	 * {@value IBaseServer#PROPERTY_REUSE_ADDRESS} property, else true
-	 */
-	public boolean isReuseAddress() {
-		Boolean ret = reuseAddress;
-		if( ret == null ) {
-			ret = getBooleanProperty(propertyName(PROPERTY_REUSE_ADDRESS), true);
-			reuseAddress = ret;
-		}
-		return ret;
-	}
-
-	/**
-	 * Set SO_REUSEADDR on the server socket (default true), in place of the property.
-	 */
-	public void setReuseAddress(boolean reuseAddress) {
-		this.reuseAddress = reuseAddress;
-	}
-
-	public int getBacklog() {
-		return backlog;
-	}
-
-	/**
-	 * Pending connection queue length, 0 = JVM default.
-	 */
-	public void setBacklog(int backlog) {
-		this.backlog = backlog;
 	}
 
 	/**
@@ -787,10 +650,8 @@ public class Server extends AbstractCoreServer implements IServer {
 
 	/**
 	 * Close all in process clients
-	 * 
-	 * @param svr
 	 */
-	private void close(ServerSocket svr) {
+	private void closeClients() {
 		// every session says goodbye at once; together they get at most GOODBYE_WAIT_MS
 		java.util.List<Thread> closing = new java.util.ArrayList<Thread>();
 		for (IProcessor element : activeClients.values()) {
@@ -810,9 +671,6 @@ public class Server extends AbstractCoreServer implements IServer {
 			IoUtils.closeQuietly(element.getConnection());
 		}
 		activeClients.clear();
-
-		IoUtils.closeQuietly(svr);
-
 	}
 
 	// ------------------------------------------------------------------ session tasks
@@ -1216,15 +1074,6 @@ public class Server extends AbstractCoreServer implements IServer {
 	}
 
 
-	public int getAcceptTimeout() {
-		return acceptTimeout;
-	}
-
-
-	public void setAcceptTimeout(int milliSeconds) {
-		acceptTimeout = milliSeconds;
-
-	}
 
 	/**
 	 * Read timeout (SO_TIMEOUT) applied to each accepted connection 

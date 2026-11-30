@@ -78,7 +78,7 @@ import us.bringardner.parley.net.server.SessionLog;
  * configure it (port, bindAddress, backlog, keepAlive, tcpNoDelay, maxConnections, the key 
  * store settings of SecureBaseObject...), and the server attributes are shared by all connections.
  * Its own properties are {@value #PROPERTY_FRAME_TIMEOUT}, {@value IBaseServer#PROPERTY_MAX_IDLE_TIME},
- * {@value IBaseServer#PROPERTY_REUSE_ADDRESS},
+ * {@value AbstractCoreServer#PROPERTY_REUSE_ADDRESS},
  * {@value #PROPERTY_REACTOR_COUNT}, {@value #PROPERTY_INITIAL_INPUT_BUFFER},
  * {@value #PROPERTY_MAX_INPUT_BUFFER}, {@value #PROPERTY_RECEIVE_BUFFER_SIZE} and
  * {@value #PROPERTY_SEND_BUFFER_SIZE}. For each, a value set in code wins, else the property
@@ -110,9 +110,7 @@ public class NioServer extends AbstractCoreServer implements IBaseServer {
 	public static final long ACCEPT_ERROR_PAUSE = 1000;
 
 	// Settings: set on any thread, read by the server thread. null until set, or read from the property
-	private volatile Boolean reuseAddress;
 	// null until set or read from the tcpNoDelay property; unlike AbstractCoreServer (false) the default is true
-	private volatile Boolean tcpNoDelay;
 	/** Property: SO_RCVBUF (bytes) for accepted sockets, 0 = the OS default */
 	public static final String PROPERTY_RECEIVE_BUFFER_SIZE = "receiveBufferSize";
 	/** Property: SO_SNDBUF (bytes) for accepted sockets, 0 = the OS default */
@@ -574,49 +572,6 @@ public class NioServer extends AbstractCoreServer implements IBaseServer {
 
 	public int getConnectionCount() {
 		return connections.size();
-	}
-
-	/**
-	 * @return true to set SO_REUSEADDR on the server socket: the value set, else the
-	 * {@value IBaseServer#PROPERTY_REUSE_ADDRESS} property, else true
-	 */
-	public boolean isReuseAddress() {
-		Boolean ret = reuseAddress;
-		if( ret == null ) {
-			ret = getBooleanProperty(propertyName(PROPERTY_REUSE_ADDRESS), true);
-			reuseAddress = ret;
-		}
-		return ret;
-	}
-
-	/**
-	 * Set SO_REUSEADDR on the server socket (default true), in place of the property.
-	 */
-	public void setReuseAddress(boolean reuseAddress) {
-		this.reuseAddress = reuseAddress;
-	}
-
-	/**
-	 * @return true to set TCP_NODELAY on accepted sockets: the value set, else the
-	 * {@value SocketOptions#PROPERTY_TCP_NO_DELAY} property, else true (AbstractCoreServer's
-	 * default is false; like the framework's Server this one defaults to true)
-	 */
-	@Override
-	public boolean isTcpNoDelay() {
-		Boolean ret = tcpNoDelay;
-		if( ret == null ) {
-			ret = getBooleanProperty(propertyName(SocketOptions.PROPERTY_TCP_NO_DELAY), true);
-			tcpNoDelay = ret;
-		}
-		return ret;
-	}
-
-	/**
-	 * Set TCP_NODELAY on accepted sockets (default true), in place of the property.
-	 */
-	@Override
-	public void setTcpNoDelay(boolean tcpNoDelay) {
-		this.tcpNoDelay = tcpNoDelay;
 	}
 
 	/**
