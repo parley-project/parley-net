@@ -1,5 +1,6 @@
 package us.bringardner.parley.net;
 
+import us.bringardner.parley.net.server.AbstractNetServer;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -51,7 +52,7 @@ public class TestFileUserRegistry {
 	@AfterEach
 	public void clearProperties() {
 		// System properties are JVM wide, don't leak them into other tests
-		System.clearProperty("TestSetver."+IServer.AUTHENTICATION_PROVIDER_PROPERTY);
+		System.clearProperty("TestSetver."+AbstractNetServer.AUTHENTICATION_PROVIDER_PROPERTY);
 		System.clearProperty("TestSetver.user0");
 		System.clearProperty("TestSetver.user1");
 		System.clearProperty("TestSetver.userFile");
@@ -61,7 +62,7 @@ public class TestFileUserRegistry {
 	public void testPropertiesUserRegistry() throws Exception {
 		String serverName = "TestSetver";
 
-		System.setProperty(serverName+"."+IServer.AUTHENTICATION_PROVIDER_PROPERTY, PropertiesUserRegistry.class.getCanonicalName());
+		System.setProperty(serverName+"."+AbstractNetServer.AUTHENTICATION_PROVIDER_PROPERTY, PropertiesUserRegistry.class.getCanonicalName());
 		System.setProperty(serverName+".user0","echoUser, password  , Echo|Login, key1=val1|key2=val2");
 		System.setProperty(serverName+".user1","user1  , password   , one|two|three|four|five, key3=val3|key4=val4");
 		validateRegistry(serverName, PropertiesUserRegistry.class);
@@ -71,7 +72,7 @@ public class TestFileUserRegistry {
 	public void testFileUserRegistry() throws Exception {
 		String serverName = "TestSetver";
 
-		System.setProperty(serverName+"."+IServer.AUTHENTICATION_PROVIDER_PROPERTY, FileUserRegistry.class.getCanonicalName());
+		System.setProperty(serverName+"."+AbstractNetServer.AUTHENTICATION_PROVIDER_PROPERTY, FileUserRegistry.class.getCanonicalName());
 		System.setProperty(serverName+".userFile","FileBasedAcl.txt");
 
 		validateRegistry(serverName, FileUserRegistry.class);

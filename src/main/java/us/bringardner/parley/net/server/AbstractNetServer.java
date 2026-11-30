@@ -25,8 +25,10 @@
 package us.bringardner.parley.net.server;
 
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.util.UUID;
 
+import us.bringardner.parley.core.util.AbstractCoreServer;
 import us.bringardner.parley.iam.AuthenticationResult;
 import us.bringardner.parley.iam.AuthorizationResult;
 import us.bringardner.parley.iam.Credential;
@@ -39,28 +41,29 @@ import us.bringardner.parley.iam.StoredCredentialType;
 import us.bringardner.parley.iam.UserRegistry;
 import us.bringardner.parley.iam.UserRegistryUnavailableException;
 import us.bringardner.parley.iam.credential.ProofCredential;
-import us.bringardner.parley.net.IManagedThread;
 import us.bringardner.parley.net.sasl.ScramMechanism;
 
 /**
- * What every Parley server is, whatever way it serves its connections: the thread-per-connection
- * {@link Server} ({@link IServer}) and the non-blocking
+ * What every Parley network server has, whatever way it serves its connections: the
+ * thread-per-connection {@link Server} and the non-blocking
  * {@link us.bringardner.parley.net.nio.NioServer}.
  * <p>
- * It has a property prefix, a port, a life cycle that can be started and waited for, stopped and
- * joined (what {@link ServerMain} needs to run any server as a service), and a
- * {@link UserRegistry} that logs users in and decides what they may do.
+ * On top of {@link AbstractCoreServer} it has a start that records why it failed
+ * ({@link #startAndWait(long)}, {@link #getStartupError()}), the busy message, and a
+ * {@link UserRegistry} that logs users in and decides what they may do. It takes the place of
+ * the AbstractNetServer interface.
  *
  * @since 2.0.0
  * @author Tony Bringardner
  */
-public interface IBaseServer extends IManagedThread {
+public abstract class AbstractNetServer extends AbstractCoreServer {
+
 
 	/**
 	 * The JMX domain of Parley's management beans ({@code us.bringardner.parley:type=...,name=...})
 	 * @since 2.0.0
 	 */
-	String JMX_DOMAIN = "us.bringardner.parley";
+	public static final String JMX_DOMAIN = "us.bringardner.parley";
 
 	/** Property (prefix.authenticationProvider) naming the {@link UserRegistry} class */
 	public static final String AUTHENTICATION_PROVIDER_PROPERTY = "authenticationProvider";
@@ -72,61 +75,92 @@ public interface IBaseServer extends IManagedThread {
 	 */
 	public static final String PROPERTY_MAX_IDLE_TIME = "maxIdleTime";
 
+
+	// Why the last start() failed (null if it started or is still starting)
+	protected volatile Throwable startupError;
+
+	private volatile String serverBusyMessage;
+
+	private volatile UserRegistry userRegistry;
+
 	/**
-	 * The prefix of this server's properties (for example parley.mail.pop3): its own settings, such as
-	 * port, and those of its user registry, such as userFile, are read as prefix.name.
+	 * True once the provider setting has been looked at and named no registry, so every
+	 * command doesn't take the server lock, look the setting up again and log
+	 * "No user registry defined". Cleared by setUserRegistry.
 	 */
-	public String getPropertyPrefix();
+	private volatile boolean noUserRegistry;
 
-	/** @return the port the server listens on (0 means any free port) */
-	public int getPort();
-
-	public void setPort(int port);
-
-	/** @return true if the server speaks TLS from the first byte */
-	public boolean isSecure();
-
-	public void setSecure(boolean secure);
-
-	// ------------------------------------------------------------------ life cycle
+	/** True when userRegistry was made here from the provider setting: it is closed when the server stops */
+	private volatile boolean ownsUserRegistry;
 
 	/**
-	 * Start the server and wait until it is accepting connections. Unlike {@link #start()}, a
-	 * server that can't start (port in use ...) is reported to the caller instead of only being
-	 * logged.
-	 *
+	 * Clears any previous startup error, see {@link #startAndWait(long)}.
+	 */
+	@Override
+	public synchronized void start() {
+		startupError = prepareToStart();
+		if( startupError == null ) {
+			super.start();
+		}
+	}
+
+	/**
+	 * Start the server and wait until it is accepting connections.
+	 * Unlike start(), a server that can't start (port in use, bad key store, 
+	 * no factories...) is reported to the caller instead of only being logged.
+	 * 
 	 * @throws IOException with the reason if the server did not start within the timeout
 	 */
-	public void startAndWait(long timeoutMillis) throws IOException;
+	public void startAndWait(long timeoutMillis) throws IOException {
+		start();
+		long end = System.currentTimeMillis() + timeoutMillis;
+		while( !isRunning() ) {
+			Throwable error = startupError;
+			if( error != null ) {
+				if( error instanceof IOException ) {
+					throw (IOException) error;
+				}
+				throw new IOException("Server "+getName()+" failed to start: "+error.getMessage(), error);
+			}
+			if( System.currentTimeMillis() > end ) {
+				throw new IOException("Server "+getName()+" did not start within "+timeoutMillis+" ms");
+			}
+			try {
+				Thread.sleep(10);
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+				throw new InterruptedIOException("Interrupted waiting for server "+getName()+" to start");
+			}
+		}
+	}
 
 	/**
-	 * @return why the last start() failed, or null if it started (or is still starting)
+	 * @return why the last start() failed, or null if it started (or is still starting).
 	 */
-	public Throwable getStartupError();
+	public Throwable getStartupError() {
+		return startupError;
+	}
 
 	/**
-	 * @return the port the server is listening on (the one chosen when the port is 0), or -1 if
-	 * it isn't listening
+	 * @return true if every session must log in, so the loginTimeLimit applies to it (the
+	 * default); false for a protocol that can be used without logging in (e.g. SMTP relay)
 	 */
-	public int getLocalPort();
+	protected boolean isLoginRequired() {
+		return true;
+	}
 
 	/**
-	 * Stop the server and wait (up to timeoutMillis) for it to end.
-	 *
-	 * @param timeoutMillis maximum time to wait; zero means don't wait
-	 * @param interrupt if true, the server's thread is also interrupted
-	 * @return true if the server has ended
-	 * @throws InterruptedException if the calling thread is interrupted while waiting
+	 * Optional line sent to clients rejected because {@link #getMaxConnections()} sessions are
+	 * open, or their address has {@link #getMaxConnectionsPerClient()} (plain sockets only),
+	 * e.g. "421 Too many connections".
 	 */
-	public boolean stop(long timeoutMillis, boolean interrupt) throws InterruptedException;
+	public String getServerBusyMessage() {
+		return serverBusyMessage;
+	}
 
-	/**
-	 * Wait for the server to end.
-	 *
-	 * @param timeoutMillis maximum time to wait (0 means wait forever)
-	 * @throws InterruptedException if the calling thread is interrupted while waiting
-	 */
-	public void join(long timeoutMillis) throws InterruptedException;
+	public void setServerBusyMessage(String serverBusyMessage) {
+		this.serverBusyMessage = serverBusyMessage;
+	}
 
 	// ------------------------------------------------------------------ users
 
@@ -149,7 +183,7 @@ public interface IBaseServer extends IManagedThread {
 	 * @throws IllegalStateException when there is no user registry ({@link #requireUserRegistry()})
 	 * @since 2.0.0
 	 */
-	default AuthenticationResult authenticate(Credential credential) {
+	public AuthenticationResult authenticate(Credential credential) {
 		UserRegistry registry = requireUserRegistry();
 		try {
 			if( credential instanceof ProofCredential ) {
@@ -170,7 +204,7 @@ public interface IBaseServer extends IManagedThread {
 	 * @return what {@link #authenticate(Credential)} would answer
 	 * @since 2.0.0
 	 */
-	default AuthenticationResult probe(Credential credential) {
+	public AuthenticationResult probe(Credential credential) {
 		UserRegistry registry = requireUserRegistry();
 		try {
 			if( credential instanceof ProofCredential ) {
@@ -233,7 +267,7 @@ public interface IBaseServer extends IManagedThread {
 	 * @return the made-up secret, or null when none can be made for this kind
 	 * @since 2.0.0
 	 */
-	default StoredCredential makeUpStoredCredential(String user, StoredCredentialType type) {
+	public StoredCredential makeUpStoredCredential(String user, StoredCredentialType type) {
 		ScramMechanism scram = ScramMechanism.forStoredType(type);
 		if( scram != null ) {
 			return new StoredCredential(type, scram.madeUpCredentials(user));
@@ -255,7 +289,7 @@ public interface IBaseServer extends IManagedThread {
 	 * @return ALLOWED, DENIED or UNAVAILABLE
 	 * @since 2.0.0
 	 */
-	default AuthorizationResult checkPermission(Requester requester, ParleyPermission needed, ProtectedResource resource) {
+	public AuthorizationResult checkPermission(Requester requester, ParleyPermission needed, ProtectedResource resource) {
 		if( needed == null ) {
 			return AuthorizationResult.denied("no permission named");
 		}
@@ -275,7 +309,7 @@ public interface IBaseServer extends IManagedThread {
 	 * @throws IllegalStateException when no registry is set or configured, naming the setting
 	 * @since 2.0.0
 	 */
-	default UserRegistry requireUserRegistry() {
+	public UserRegistry requireUserRegistry() {
 		UserRegistry registry = getUserRegistry();
 		if( registry == null ) {
 			String prefix = getPropertyPrefix();
@@ -287,25 +321,97 @@ public interface IBaseServer extends IManagedThread {
 		return registry;
 	}
 
-	/**
-	 * The registry set with {@link #setUserRegistry(UserRegistry)}, else one made from the
-	 * {@value #AUTHENTICATION_PROVIDER_PROPERTY} setting, else null. To make one from the setting
-	 * the server uses the class's public constructor that takes an {@link IBaseServer} when it
-	 * has one (so the registry can read the server's settings), otherwise its no-argument one.
-	 * A registry made from the setting is the server's: it is closed when the server stops, and
-	 * a restart makes a new one.
-	 *
-	 * @return the registry, or null
-	 * @throws IllegalStateException if the setting names a class that can't be made
-	 * @since 2.0.0
-	 */
-	UserRegistry getUserRegistry();
+	public UserRegistry getUserRegistry() {
+		if( userRegistry == null && !noUserRegistry ) {
+			synchronized (this) {
+				if( userRegistry == null && !noUserRegistry ) {
+					String tmp = getProperty(propertyName(AUTHENTICATION_PROVIDER_PROPERTY));
+					if( tmp != null && !tmp.trim().isEmpty() ) {
+						try {
+							userRegistry = newUserRegistry(tmp.trim());
+							ownsUserRegistry = true;
+						} catch (Exception e) {
+							logError("Fatal Error! Can't configure the user registry class='"+tmp+"'",e);
+							// Just in case logging is turned off
+							System.err.println("Fatal Error! Can't configure the user registry class='"+tmp+"'"+e);
+							throw new IllegalStateException("Fatal Error! Can't configure the user registry class='"+tmp+"'",e);
+						}
+					} else {
+						// remembered and logged once
+						noUserRegistry = true;
+						logInfo("No user registry defined in server "+getName());
+					}
+				}
+			}
+		}
+
+		return userRegistry;
+	}
 
 	/**
-	 * @param registry the registry to use, ready to use; it is the caller's to close. Null
-	 * looks at the setting again on the next use. A registry the server made itself is closed
-	 * when it is replaced.
-	 * @since 2.0.0
+	 * Make the registry the provider setting names: with its public constructor that takes an
+	 * AbstractNetServer when it has one, otherwise with its no-argument constructor.
 	 */
-	void setUserRegistry(UserRegistry registry);
+	private UserRegistry newUserRegistry(String className) throws ReflectiveOperationException {
+		Class<?> registryClass = Class.forName(className);
+		java.lang.reflect.Constructor<?> withServer = null;
+		try {
+			withServer = registryClass.getConstructor(AbstractNetServer.class);
+		} catch (NoSuchMethodException e) {
+			// it has none; the no-argument constructor is used
+		}
+		Object made;
+		if( withServer != null ) {
+			made = withServer.newInstance(this);
+		} else {
+			made = registryClass.getDeclaredConstructor().newInstance();
+		}
+		if( !(made instanceof UserRegistry) ) {
+			throw new IllegalArgumentException(className+" is not a "+UserRegistry.class.getName());
+		}
+		return (UserRegistry) made;
+	}
+
+	/**
+	 * The registry is the caller's: the server doesn't close it. A registry the server made itself
+	 * from the provider setting is closed here when it is replaced.
+	 */
+	public void setUserRegistry(UserRegistry registry) {
+		UserRegistry old;
+		synchronized (this) {
+			old = ownsUserRegistry && userRegistry != registry ? userRegistry : null;
+			// the registry the server made, given back: still the server's
+			this.ownsUserRegistry = ownsUserRegistry && userRegistry == registry && registry != null;
+			this.userRegistry = registry;
+			// null: look at the provider setting again on the next use
+			this.noUserRegistry = false;
+		}
+		close(old);
+	}
+
+	/**
+	 * Close the registry made from the provider setting, if one was made, and forget it, so a
+	 * restart makes a new one. A registry given with setUserRegistry is left alone.
+	 */
+	protected void closeOwnUserRegistry() {
+		UserRegistry registry;
+		synchronized (this) {
+			registry = ownsUserRegistry ? userRegistry : null;
+			if (registry != null) {
+				userRegistry = null;
+				ownsUserRegistry = false;
+			}
+		}
+		close(registry);
+	}
+
+	private void close(UserRegistry registry) {
+		if (registry != null) {
+			try {
+				registry.close();
+			} catch (IOException | RuntimeException e) {
+				logError("Can't close the user registry of "+getName(), e);
+			}
+		}
+	}
 }

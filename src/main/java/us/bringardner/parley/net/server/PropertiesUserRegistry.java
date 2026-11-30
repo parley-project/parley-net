@@ -50,12 +50,12 @@ public class PropertiesUserRegistry extends FileUserRegistry {
 	/**
 	 * A registry for a server: it reads the server's settings and the users under the server's
 	 * property prefix. The server uses this constructor when its
-	 * {@value IBaseServer#AUTHENTICATION_PROVIDER_PROPERTY} setting names this class.
+	 * {@value AbstractNetServer#AUTHENTICATION_PROVIDER_PROPERTY} setting names this class.
 	 *
 	 * @param server the server that uses the registry
 	 * @since 2.0.0
 	 */
-	public PropertiesUserRegistry(IBaseServer server) {
+	public PropertiesUserRegistry(AbstractNetServer server) {
 		super();
 		readUsers(server.getPropertyPrefix());
 	}

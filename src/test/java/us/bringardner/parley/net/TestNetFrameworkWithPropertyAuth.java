@@ -24,6 +24,7 @@
  */
 package us.bringardner.parley.net;
 
+import us.bringardner.parley.net.server.AbstractNetServer;
 import java.io.IOException;
 import java.net.Socket;
 import java.util.HashMap;
@@ -133,7 +134,7 @@ public class TestNetFrameworkWithPropertyAuth {
 	@AfterEach
 	public void clearProperties() {
 		// System properties are JVM wide, don't leak them into other tests
-		System.clearProperty("EchoServer."+IServer.AUTHENTICATION_PROVIDER_PROPERTY);
+		System.clearProperty("EchoServer."+AbstractNetServer.AUTHENTICATION_PROVIDER_PROPERTY);
 		System.clearProperty("EchoServer.user0");
 	}
 
@@ -143,7 +144,7 @@ public class TestNetFrameworkWithPropertyAuth {
 		// 0 = any free port, so tests don't collide with each other or other programs
 		int port = 0;
 		String serverName = "EchoServer";
-		System.setProperty(serverName+"."+IServer.AUTHENTICATION_PROVIDER_PROPERTY, PropertiesUserRegistry.class.getCanonicalName());
+		System.setProperty(serverName+"."+AbstractNetServer.AUTHENTICATION_PROVIDER_PROPERTY, PropertiesUserRegistry.class.getCanonicalName());
 		System.setProperty(serverName+".user0", "echoUser,password,"+ECHO_COMMAND);
 		
 		/**

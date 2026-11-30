@@ -55,13 +55,13 @@ import us.bringardner.parley.core.util.AbstractCoreServer;
 import us.bringardner.parley.core.util.SocketOptions;
 import us.bringardner.parley.iam.UserRegistry;
 import us.bringardner.parley.io.IoUtils;
-import us.bringardner.parley.net.server.IBaseServer;
+import us.bringardner.parley.net.server.AbstractNetServer;
 import us.bringardner.parley.net.server.Server;
 import us.bringardner.parley.net.server.SessionLog;
 
 /**
  * A non-blocking server, the NIO counterpart of the framework's Server. Both are an
- * {@link IBaseServer}; the thread-per-connection parts of {@link us.bringardner.parley.net.server.IServer}
+ * {@link AbstractNetServer}; the thread-per-connection parts of {@link us.bringardner.parley.net.server.IServer}
  * (processors, connection factories, accept timeout) have no meaning here.
  * <p>
  * The server thread accepts connections on a non-blocking ServerSocketChannel and hands
@@ -77,7 +77,7 @@ import us.bringardner.parley.net.server.SessionLog;
  * Like every Parley server it extends parley-core's AbstractCoreServer, so the same properties 
  * configure it (port, bindAddress, backlog, keepAlive, tcpNoDelay, maxConnections, the key 
  * store settings of SecureBaseObject...), and the server attributes are shared by all connections.
- * Its own properties are {@value #PROPERTY_FRAME_TIMEOUT}, {@value IBaseServer#PROPERTY_MAX_IDLE_TIME},
+ * Its own properties are {@value #PROPERTY_FRAME_TIMEOUT}, {@value AbstractNetServer#PROPERTY_MAX_IDLE_TIME},
  * {@value AbstractCoreServer#PROPERTY_REUSE_ADDRESS},
  * {@value #PROPERTY_REACTOR_COUNT}, {@value #PROPERTY_INITIAL_INPUT_BUFFER},
  * {@value #PROPERTY_MAX_INPUT_BUFFER}, {@value #PROPERTY_RECEIVE_BUFFER_SIZE} and
@@ -97,7 +97,7 @@ import us.bringardner.parley.net.server.SessionLog;
  *
  * @author Tony Bringardner
  */
-public class NioServer extends AbstractCoreServer implements IBaseServer {
+public class NioServer extends AbstractNetServer {
 
 	/** Close connections idle for 24 hours, as the framework's Server does */
 	public static final long DEFAULT_MAX_IDLE_TIME = 1000L*60*60*24;
@@ -124,7 +124,6 @@ public class NioServer extends AbstractCoreServer implements IBaseServer {
 	//  For each setting below: null until set, or until read from its property the first time it's needed
 	private volatile Integer receiveBufferSize;
 	private volatile Integer sendBufferSize;
-	private volatile String serverBusyMessage;
 	private volatile Long maxIdleTime;
 	//  setServerChannel: a channel bound by the caller, for the next start
 	private volatile ServerSocketChannel boundChannel;
@@ -149,13 +148,9 @@ public class NioServer extends AbstractCoreServer implements IBaseServer {
 	private volatile long acceptPausedUntil;
 	private volatile NioReactor[] reactors;
 	private final AtomicInteger nextReactor = new AtomicInteger();
-	private volatile UserRegistry userRegistry;
 	// True once the provider setting has been looked at and named no registry
-	private volatile boolean noUserRegistry;
 	// True when userRegistry was made here from the provider setting: it is closed when the server stops
-	private volatile boolean ownsUserRegistry;
 	// Why the last start() failed (null if it started or is still starting)
-	private volatile Throwable startupError;
 
 	public NioServer() {
 	}
@@ -193,54 +188,6 @@ public class NioServer extends AbstractCoreServer implements IBaseServer {
 			sources.computeIfAbsent(us.bringardner.parley.files.FileSourceFactory.safe(found.getOrigin(name)), k -> new java.util.TreeSet<>()).add(name);
 		}
 		us.bringardner.parley.net.server.KnownSettings.warn(getName(), sources);
-	}
-
-	/**
-	 * Clears any previous startup error, see {@link #startAndWait(long)}.
-	 */
-	@Override
-	public synchronized void start() {
-		startupError = prepareToStart();
-		if( startupError == null ) {
-			super.start();
-		}
-	}
-
-	/**
-	 * Start the server and wait until it is accepting connections.
-	 * Unlike start(), a server that can't start (port in use, no handler factory...)
-	 * is reported to the caller instead of only being logged.
-	 *
-	 * @throws IOException with the reason if the server did not start within the timeout
-	 */
-	public void startAndWait(long timeoutMillis) throws IOException {
-		start();
-		long end = System.currentTimeMillis() + timeoutMillis;
-		while( !isRunning() ) {
-			Throwable error = startupError;
-			if( error != null ) {
-				if( error instanceof IOException ) {
-					throw (IOException) error;
-				}
-				throw new IOException("Server "+getName()+" failed to start: "+error.getMessage(), error);
-			}
-			if( System.currentTimeMillis() > end ) {
-				throw new IOException("Server "+getName()+" did not start within "+timeoutMillis+" ms");
-			}
-			try {
-				Thread.sleep(10);
-			} catch (InterruptedException e) {
-				Thread.currentThread().interrupt();
-				throw new InterruptedIOException("Interrupted waiting for server "+getName()+" to start");
-			}
-		}
-	}
-
-	/**
-	 * @return why the last start() failed, or null if it started (or is still starting).
-	 */
-	public Throwable getStartupError() {
-		return startupError;
 	}
 
 	/**
@@ -501,7 +448,7 @@ public class NioServer extends AbstractCoreServer implements IBaseServer {
 	 * The busy message is sent with one non-blocking write (it fits an empty socket buffer).
 	 */
 	protected void rejectBusy(SocketChannel sc) {
-		String msg = serverBusyMessage;
+		String msg = getServerBusyMessage();
 		if( msg != null && !msg.isEmpty() ) {
 			try {
 				sc.write(ByteBuffer.wrap((msg+"\r\n").getBytes(StandardCharsets.UTF_8)));
@@ -614,17 +561,6 @@ public class NioServer extends AbstractCoreServer implements IBaseServer {
 		this.sendBufferSize = sendBufferSize;
 	}
 
-	public String getServerBusyMessage() {
-		return serverBusyMessage;
-	}
-
-	/**
-	 * @param serverBusyMessage optional line sent to clients rejected because {@link #getMaxConnections()} are open
-	 */
-	public void setServerBusyMessage(String serverBusyMessage) {
-		this.serverBusyMessage = serverBusyMessage;
-	}
-
 	/**
 	 * @return the most time (ms) a frame may take to arrive once its first byte is here, 0 for
 	 *  no limit: the value set, else the {@value #PROPERTY_FRAME_TIMEOUT} property (read the first
@@ -645,7 +581,7 @@ public class NioServer extends AbstractCoreServer implements IBaseServer {
 
 	/**
 	 * @return time (ms) without reads or writes before the handler's onIdle, 0 = never: the value
-	 * set, else the {@value IBaseServer#PROPERTY_MAX_IDLE_TIME} property (a duration, {@code 30m}), else
+	 * set, else the {@value AbstractNetServer#PROPERTY_MAX_IDLE_TIME} property (a duration, {@code 30m}), else
 	 * {@link #DEFAULT_MAX_IDLE_TIME} (24 hours)
 	 */
 	public long getMaxIdleTime() {
@@ -747,15 +683,6 @@ public class NioServer extends AbstractCoreServer implements IBaseServer {
 	}
 
 	/**
-	 * @return true if every connection must log in, so the loginTimeLimit applies to it (the
-	 * default); false for a protocol that can be used without logging in
-	 * @since 2.0.0
-	 */
-	protected boolean isLoginRequired() {
-		return true;
-	}
-
-	/**
 	 * With a loginTimeLimit, close the connection if nobody has logged in (it has no
 	 * principal) by then. Runs on the connection's reactor, so no thread waits.
 	 * The timer holds only the connection's ID: a connection that closes sooner isn't kept
@@ -801,102 +728,4 @@ public class NioServer extends AbstractCoreServer implements IBaseServer {
 
 	// ------------------------------------------------------------------ users
 
-	/**
-	 * @return the registry set with {@link #setUserRegistry(UserRegistry)}, else one made from the
-	 * {@value #AUTHENTICATION_PROVIDER_PROPERTY} setting (e.g. FileUserRegistry or
-	 * PropertiesUserRegistry), else null
-	 * @throws IllegalStateException if the setting names a class that can't be made
-	 */
-	@Override
-	public UserRegistry getUserRegistry() {
-		if( userRegistry == null && !noUserRegistry ) {
-			synchronized (this) {
-				if( userRegistry == null && !noUserRegistry ) {
-					String tmp = getProperty(propertyName(AUTHENTICATION_PROVIDER_PROPERTY));
-					if( tmp != null && !tmp.trim().isEmpty() ) {
-						try {
-							userRegistry = newUserRegistry(tmp.trim());
-							ownsUserRegistry = true;
-						} catch (Exception e) {
-							logError("Can't configure the user registry class='"+tmp+"'", e);
-							throw new IllegalStateException("Can't configure the user registry class='"+tmp+"'", e);
-						}
-					} else {
-						noUserRegistry = true;
-						logInfo("No user registry defined in server "+getName());
-					}
-				}
-			}
-		}
-		return userRegistry;
-	}
-
-	/**
-	 * Make the registry the provider setting names: with its public constructor that takes an
-	 * IBaseServer when it has one, otherwise with its no-argument constructor.
-	 */
-	private UserRegistry newUserRegistry(String className) throws ReflectiveOperationException {
-		Class<?> registryClass = Class.forName(className);
-		java.lang.reflect.Constructor<?> withServer = null;
-		try {
-			withServer = registryClass.getConstructor(IBaseServer.class);
-		} catch (NoSuchMethodException e) {
-			// it has none; the no-argument constructor is used
-		}
-		Object made;
-		if( withServer != null ) {
-			made = withServer.newInstance(this);
-		} else {
-			made = registryClass.getDeclaredConstructor().newInstance();
-		}
-		if( !(made instanceof UserRegistry) ) {
-			throw new IllegalArgumentException(className+" is not a "+UserRegistry.class.getName());
-		}
-		return (UserRegistry) made;
-	}
-
-	/**
-	 * The registry is the caller's: the server doesn't close it. A registry the server made itself
-	 * from the provider setting is closed here when it is replaced.
-	 *
-	 * @param registry the registry, ready to use; null to look at the setting again on the next use
-	 */
-	@Override
-	public void setUserRegistry(UserRegistry registry) {
-		UserRegistry old;
-		synchronized (this) {
-			old = ownsUserRegistry && userRegistry != registry ? userRegistry : null;
-			// the registry the server made, given back: still the server's
-			this.ownsUserRegistry = ownsUserRegistry && userRegistry == registry && registry != null;
-			this.userRegistry = registry;
-			this.noUserRegistry = false;
-		}
-		close(old);
-	}
-
-	/**
-	 * Close the registry made from the provider setting, if one was made, and forget it, so a
-	 * restart makes a new one. A registry given with setUserRegistry is left alone.
-	 */
-	private void closeOwnUserRegistry() {
-		UserRegistry registry;
-		synchronized (this) {
-			registry = ownsUserRegistry ? userRegistry : null;
-			if (registry != null) {
-				userRegistry = null;
-				ownsUserRegistry = false;
-			}
-		}
-		close(registry);
-	}
-
-	private void close(UserRegistry registry) {
-		if (registry != null) {
-			try {
-				registry.close();
-			} catch (IOException | RuntimeException e) {
-				logError("Can't close the user registry of "+getName(), e);
-			}
-		}
-	}
 }

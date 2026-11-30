@@ -39,11 +39,18 @@ import us.bringardner.parley.net.IProcessorFactory;
 /**
  * A thread-per-connection server: each connection is served by an {@link IProcessor} on its own
  * thread. What it shares with every Parley server (property prefix, port, life cycle and access
- * control) is in {@link IBaseServer}.
+ * control) is in {@link AbstractNetServer}.
  *
  * @author Tony Bringardner
  */
-public interface IServer extends IBaseServer {
+public interface IServer {
+
+	//  These were inherited from IBaseServer, which AbstractNetServer replaced. They stay here so
+	//  IServer.AUTHENTICATION_PROVIDER_PROPERTY and the others still compile.
+	String JMX_DOMAIN = AbstractNetServer.JMX_DOMAIN;
+	String AUTHENTICATION_PROVIDER_PROPERTY = AbstractNetServer.AUTHENTICATION_PROVIDER_PROPERTY;
+	String PROPERTY_MAX_IDLE_TIME = AbstractNetServer.PROPERTY_MAX_IDLE_TIME;
+
 
 	public IProcessorFactory getProcessorFactory();
 	public void setProcessorFactory(IProcessorFactory processorFactory);

@@ -23,7 +23,7 @@ import us.bringardner.parley.iam.ParleyPrincipal;
  * }
  * </pre>
  *
- * {@link #run} does what every server needs ({@link #service} adapts any {@link IBaseServer}):
+ * {@link #run} does what every server needs ({@link #service} adapts any {@link AbstractNetServer}):
  * <ol>
  * <li>Settings: the command line ({@code -Dname=value} or {@code name value}) is applied as system
  * properties, which win over everything. A server reads its own settings file when it starts (the
@@ -100,7 +100,7 @@ public final class ServerMain {
 	}
 
 	/** Any Parley server: thread-per-connection (POP3, IMAP, SMTP, FTP ...) or non-blocking (SSH ...) */
-	public static Service service(IBaseServer server, String name) {
+	public static Service service(AbstractNetServer server, String name) {
 		return new Service() {
 			@Override
 			public String name() {

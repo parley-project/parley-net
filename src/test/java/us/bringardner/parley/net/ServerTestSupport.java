@@ -27,7 +27,7 @@ import us.bringardner.parley.iam.permission.BasicParleyPermission;
 import us.bringardner.parley.net.client.CommandClient;
 import us.bringardner.parley.net.server.AbstractCommandProcessor;
 import us.bringardner.parley.net.server.FileUserRegistry;
-import us.bringardner.parley.net.server.IBaseServer;
+import us.bringardner.parley.net.server.AbstractNetServer;
 import us.bringardner.parley.net.server.ICommand;
 import us.bringardner.parley.net.server.ICommandFactory;
 import us.bringardner.parley.net.server.ICommandProcessor;
@@ -209,7 +209,7 @@ public class ServerTestSupport {
 	}
 
 	/** A password login through the server's door. */
-	public static AuthenticationResult login(IBaseServer server, String user, String password) {
+	public static AuthenticationResult login(AbstractNetServer server, String user, String password) {
 		return server.authenticate(new PasswordCredential(user, password.toCharArray(), requester()));
 	}
 

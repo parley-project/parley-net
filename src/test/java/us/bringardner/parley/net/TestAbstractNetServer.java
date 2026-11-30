@@ -1,0 +1,59 @@
+package us.bringardner.parley.net;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+
+import org.junit.jupiter.api.Test;
+
+import us.bringardner.parley.iam.UserRegistry;
+import us.bringardner.parley.net.nio.NioServer;
+import us.bringardner.parley.net.server.AbstractNetServer;
+import us.bringardner.parley.net.server.Server;
+
+/**
+ * What Server and NioServer now share through AbstractNetServer. No socket is opened.
+ */
+public class TestAbstractNetServer {
+
+	@Test
+	public void testBothServersAreAbstractNetServers() {
+		assertTrue(AbstractNetServer.class.isAssignableFrom(Server.class));
+		assertTrue(AbstractNetServer.class.isAssignableFrom(NioServer.class));
+	}
+
+	@Test
+	public void testBusyMessageIsSharedState() {
+		for (AbstractNetServer svr : new AbstractNetServer[] { new Server(0, "tabsBusy1"), new NioServer(0, "tabsBusy2") }) {
+			assertNull(svr.getServerBusyMessage());
+			svr.setServerBusyMessage("421 busy");
+			assertEquals("421 busy", svr.getServerBusyMessage());
+		}
+	}
+
+	@Test
+	public void testNoStartupErrorBeforeStart() {
+		assertNull(new Server(0, "tabsStart1").getStartupError());
+		assertNull(new NioServer(0, "tabsStart2").getStartupError());
+	}
+
+	@Test
+	public void testRegistryGivenWithSetUserRegistryIsLeftAlone() throws IOException {
+		for (AbstractNetServer svr : new AbstractNetServer[] { new Server(0, "tabsReg1"), new NioServer(0, "tabsReg2") }) {
+			UserRegistry reg = new us.bringardner.parley.net.server.PropertiesUserRegistry(svr);
+			svr.setUserRegistry(reg);
+			assertSame(reg, svr.getUserRegistry());
+			//  It is the caller's, so the server doesn't close it
+			svr.setUserRegistry(null);
+			reg.close();
+		}
+	}
+
+	@Test
+	public void testNoRegistryNamedGivesNull() {
+		assertNull(new Server(0, "tabsNoReg").getUserRegistry());
+	}
+}

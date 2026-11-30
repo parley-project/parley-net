@@ -58,7 +58,7 @@ import us.bringardner.parley.net.IConnectionFactory;
 import us.bringardner.parley.net.IProcessor;
 import us.bringardner.parley.net.IProcessorFactory;
 
-public class Server extends AbstractCoreServer implements IServer {
+public class Server extends AbstractNetServer implements IServer {
 
 	/**
 	 * 
@@ -119,21 +119,16 @@ public class Server extends AbstractCoreServer implements IServer {
 	private final Map<IProcessor, java.net.InetAddress> clientAddresses = new ConcurrentHashMap<IProcessor, java.net.InetAddress>();
 	private volatile ScheduledFuture<?> adminTask;
 	private int connectionTimeout = getDefaultConnectionTimeout();
-	private String serverBusyMessage;
 	// Why the last start() failed (null if it started or is still starting)
-	private volatile Throwable startupError;
 	// null until set or read from the tcpNoDelay property; unlike AbstractCoreServer (false) the default is true
 	// null until set, or until read from the reuseAddress property the first time it's needed
 	private boolean debug;
-	private volatile UserRegistry userRegistry;
 	/**
 	 * True once the provider setting has been looked at and named no registry, so every
 	 * command doesn't take the server lock, look the setting up again and log
 	 * "No user registry defined". Cleared by setUserRegistry.
 	 */
-	private volatile boolean noUserRegistry;
 	/** True when userRegistry was made here from the provider setting: it is closed when the server stops */
-	private volatile boolean ownsUserRegistry;
 	private String serverGreating;
 
 	/**
@@ -321,54 +316,6 @@ public class Server extends AbstractCoreServer implements IServer {
 			sources.computeIfAbsent(us.bringardner.parley.files.FileSourceFactory.safe(found.getOrigin(name)), k -> new java.util.TreeSet<>()).add(name);
 		}
 		us.bringardner.parley.net.server.KnownSettings.warn(getName(), sources);
-	}
-
-	/**
-	 * Clears any previous startup error, see {@link #startAndWait(long)}.
-	 */
-	@Override
-	public synchronized void start() {
-		startupError = prepareToStart();
-		if( startupError == null ) {
-			super.start();
-		}
-	}
-
-	/**
-	 * Start the server and wait until it is accepting connections.
-	 * Unlike start(), a server that can't start (port in use, bad key store, 
-	 * no factories...) is reported to the caller instead of only being logged.
-	 * 
-	 * @throws IOException with the reason if the server did not start within the timeout
-	 */
-	public void startAndWait(long timeoutMillis) throws IOException {
-		start();
-		long end = System.currentTimeMillis() + timeoutMillis;
-		while( !isRunning() ) {
-			Throwable error = startupError;
-			if( error != null ) {
-				if( error instanceof IOException ) {
-					throw (IOException) error;
-				}
-				throw new IOException("Server "+getName()+" failed to start: "+error.getMessage(), error);
-			}
-			if( System.currentTimeMillis() > end ) {
-				throw new IOException("Server "+getName()+" did not start within "+timeoutMillis+" ms");
-			}
-			try {
-				Thread.sleep(10);
-			} catch (InterruptedException e) {
-				Thread.currentThread().interrupt();
-				throw new InterruptedIOException("Interrupted waiting for server "+getName()+" to start");
-			}
-		}
-	}
-
-	/**
-	 * @return why the last start() failed, or null if it started (or is still starting).
-	 */
-	public Throwable getStartupError() {
-		return startupError;
 	}
 
 	/**
@@ -929,14 +876,6 @@ public class Server extends AbstractCoreServer implements IServer {
 	}
 
 	/**
-	 * @return true if every session must log in, so the loginTimeLimit applies to it (the
-	 * default); false for a protocol that can be used without logging in (e.g. SMTP relay)
-	 */
-	protected boolean isLoginRequired() {
-		return true;
-	}
-
-	/**
 	 * With a loginTimeLimit, close the session's connection if nobody has logged in
 	 * (it has no principal) by then. Closed like an idle connection.
 	 */
@@ -1088,29 +1027,16 @@ public class Server extends AbstractCoreServer implements IServer {
 	}
 
 	/**
-	 * Optional line sent to clients rejected because {@link #getMaxConnections()} sessions are
-	 * open, or their address has {@link #getMaxConnectionsPerClient()} (plain sockets only),
-	 * e.g. "421 Too many connections".
-	 */
-	public String getServerBusyMessage() {
-		return serverBusyMessage;
-	}
-
-	public void setServerBusyMessage(String serverBusyMessage) {
-		this.serverBusyMessage = serverBusyMessage;
-	}
-
-	/**
 	 * @return how long (ms) a session may send nothing before it is closed. A session of the session
 	 * loop ({@link AbstractCommandProcessor}) checks this itself every second and says goodbye
 	 * (replyClosing(IDLE)); any other processor is closed by the admin check ({@link #setAdminFrequency(long)}).
-	 * 0 = never. The value set, else the {@value IBaseServer#PROPERTY_MAX_IDLE_TIME} property
+	 * 0 = never. The value set, else the {@value AbstractNetServer#PROPERTY_MAX_IDLE_TIME} property
 	 * (a duration, {@code 30m}), else {@link #DEFAULT_MAX_IDLE_CONNECTION} (24 hours).
 	 */
 	public long getMaxIdleConnection() {
 		Long ret = maxIdleConnection;
 		if( ret == null ) {
-			ret = Math.max(0, getDuration(propertyName(PROPERTY_MAX_IDLE_TIME), DEFAULT_MAX_IDLE_CONNECTION));
+			ret = Math.max(0, getDuration(propertyName(AbstractNetServer.PROPERTY_MAX_IDLE_TIME), DEFAULT_MAX_IDLE_CONNECTION));
 			maxIdleConnection = ret;
 		}
 		return ret;
@@ -1285,102 +1211,6 @@ public class Server extends AbstractCoreServer implements IServer {
 	public void setDebug(boolean debug) {
 		this.debug = debug;
 
-	}
-
-	@Override
-	public UserRegistry getUserRegistry() {
-		if( userRegistry == null && !noUserRegistry ) {
-			synchronized (this) {
-				if( userRegistry == null && !noUserRegistry ) {
-					String tmp = getProperty(propertyName(AUTHENTICATION_PROVIDER_PROPERTY));
-					if( tmp != null && !tmp.trim().isEmpty() ) {
-						try {
-							userRegistry = newUserRegistry(tmp.trim());
-							ownsUserRegistry = true;
-						} catch (Exception e) {
-							logError("Fatal Error! Can't configure the user registry class='"+tmp+"'",e);
-							// Just in case logging is turned off
-							System.err.println("Fatal Error! Can't configure the user registry class='"+tmp+"'"+e);
-							throw new IllegalStateException("Fatal Error! Can't configure the user registry class='"+tmp+"'",e);
-						}
-					} else {
-						// remembered and logged once
-						noUserRegistry = true;
-						logInfo("No user registry defined in server "+getName());
-					}
-				}
-			}
-		}
-
-		return userRegistry;
-	}
-
-	/**
-	 * Make the registry the provider setting names: with its public constructor that takes an
-	 * IBaseServer when it has one, otherwise with its no-argument constructor.
-	 */
-	private UserRegistry newUserRegistry(String className) throws ReflectiveOperationException {
-		Class<?> registryClass = Class.forName(className);
-		java.lang.reflect.Constructor<?> withServer = null;
-		try {
-			withServer = registryClass.getConstructor(IBaseServer.class);
-		} catch (NoSuchMethodException e) {
-			// it has none; the no-argument constructor is used
-		}
-		Object made;
-		if( withServer != null ) {
-			made = withServer.newInstance(this);
-		} else {
-			made = registryClass.getDeclaredConstructor().newInstance();
-		}
-		if( !(made instanceof UserRegistry) ) {
-			throw new IllegalArgumentException(className+" is not a "+UserRegistry.class.getName());
-		}
-		return (UserRegistry) made;
-	}
-
-	/**
-	 * The registry is the caller's: the server doesn't close it. A registry the server made itself
-	 * from the provider setting is closed here when it is replaced.
-	 */
-	@Override
-	public void setUserRegistry(UserRegistry registry) {
-		UserRegistry old;
-		synchronized (this) {
-			old = ownsUserRegistry && userRegistry != registry ? userRegistry : null;
-			// the registry the server made, given back: still the server's
-			this.ownsUserRegistry = ownsUserRegistry && userRegistry == registry && registry != null;
-			this.userRegistry = registry;
-			// null: look at the provider setting again on the next use
-			this.noUserRegistry = false;
-		}
-		close(old);
-	}
-
-	/**
-	 * Close the registry made from the provider setting, if one was made, and forget it, so a
-	 * restart makes a new one. A registry given with setUserRegistry is left alone.
-	 */
-	private void closeOwnUserRegistry() {
-		UserRegistry registry;
-		synchronized (this) {
-			registry = ownsUserRegistry ? userRegistry : null;
-			if (registry != null) {
-				userRegistry = null;
-				ownsUserRegistry = false;
-			}
-		}
-		close(registry);
-	}
-
-	private void close(UserRegistry registry) {
-		if (registry != null) {
-			try {
-				registry.close();
-			} catch (IOException | RuntimeException e) {
-				logError("Can't close the user registry of "+getName(), e);
-			}
-		}
 	}
 
 

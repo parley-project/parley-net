@@ -458,13 +458,13 @@ public class FileUserRegistry extends BaseObject implements PrincipalManager, Pe
 	/**
 	 * A registry for a server: it reads the server's settings and the file named by the
 	 * server's {@value #PROP_FILE_NAME} setting. The server uses this constructor when its
-	 * {@value IBaseServer#AUTHENTICATION_PROVIDER_PROPERTY} setting names this class.
+	 * {@value AbstractNetServer#AUTHENTICATION_PROVIDER_PROPERTY} setting names this class.
 	 *
 	 * @param server the server that uses the registry
 	 * @throws IOException if there is no such setting or the file can't be read
 	 * @since 2.0.0
 	 */
-	public FileUserRegistry(IBaseServer server) throws IOException {
+	public FileUserRegistry(AbstractNetServer server) throws IOException {
 		super();
 		readUserFile(server.getPropertyPrefix());
 	}
