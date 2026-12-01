@@ -120,7 +120,6 @@ public class Server extends AbstractNetServer implements IServer {
 	// Why the last start() failed (null if it started or is still starting)
 	// null until set or read from the tcpNoDelay property; unlike AbstractCoreServer (false) the default is true
 	// null until set, or until read from the reuseAddress property the first time it's needed
-	private boolean debug;
 	/**
 	 * True once the provider setting has been looked at and named no registry, so every
 	 * command doesn't take the server lock, look the setting up again and log
@@ -1119,19 +1118,21 @@ public class Server extends AbstractNetServer implements IServer {
 	}
 
 
-	/* (non-Javadoc)
-	 * @see us.bringardner.parley.net.IServer#isDebug()
+	/**
+	 * @return true when the log level shows debug messages ({@link #isDebugEnabled()}); the server
+	 * has no flag of its own
 	 */
+	@Override
 	public boolean isDebug() {
-		return debug;
+		return isDebugEnabled();
 	}
 
-	/* (non-Javadoc)
-	 * @see us.bringardner.parley.net.IServer#setDebug(boolean)
+	/**
+	 * Does nothing: debug output follows the log level, so set that instead. Kept for {@link IServer}.
 	 */
+	@Override
 	public void setDebug(boolean debug) {
-		this.debug = debug;
-
+		// the log level decides
 	}
 
 
