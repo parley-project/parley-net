@@ -254,8 +254,8 @@ certificate must match the host name. For self-signed certificates either
 Users, credentials and permissions are parley-iam's types (`UserRegistry`, `Credential`,
 `ParleyPrincipal`, `ParleyPermission`, `Requester`). Give a server a registry with
 `server.setUserRegistry(...)`, or name the class in the `authenticationProvider` property
-(`IBaseServer.AUTHENTICATION_PROVIDER_PROPERTY`). The server makes it with the class's public
-constructor that takes an `IBaseServer` when it has one (so it can read the server's settings),
+(`AbstractNetServer.AUTHENTICATION_PROVIDER_PROPERTY`). The server makes it with the class's public
+constructor that takes an `AbstractNetServer` when it has one (so it can read the server's settings),
 otherwise with the no-argument one. `FileUserRegistry` reads users from the file named by the
 `<property prefix>.userFile` property (for example `parley.mail.pop3.userFile`); `PropertiesUserRegistry`
 reads them from `<property prefix>.user0`, `.user1`, ... properties. The prefix is the server's
@@ -403,7 +403,7 @@ queued.
 
 | | |
 |---|---|
-| `NioServer` | Accepts on a non-blocking channel and hands connections to its `NioReactor`s. An `AbstractCoreServer`, so the usual properties (port, maxConnections, key store...) configure it. Like `Server` it is an `IBaseServer` (property prefix, port, life cycle, user registry), so code such as `ServerMain.service` takes either one. |
+| `NioServer` | Accepts on a non-blocking channel and hands connections to its `NioReactor`s. An `AbstractCoreServer`, so the usual properties (port, maxConnections, key store...) configure it. Like `Server` it is an `AbstractNetServer` (property prefix, port, life cycle, user registry), so code such as `ServerMain.service` takes either one. |
 | `NioClient` | Non-blocking connects (`connect` returns a `CompletableFuture`, or `connectAndWait`). |
 | `INioHandlerFactory` → `INioHandler` | Your protocol: `onConnect`, `onMessage`, `onIdle`, `onDeadline`, `onTooManyLoginFailures`, `onError`, `onClose`. One call at a time per connection. |
 | `IFrameDecoder` | Splits the input: `LineFrameDecoder`, `LengthFieldFrameDecoder`, `RawFrameDecoder`, or your own. A handler can switch decoders between frames. |
@@ -565,7 +565,7 @@ it, decides that).
   object with no configuration reads the system properties, as when it is alone in its JVM.
 - **One process for one protocol's servers.** `ServerMain.run(name, args, configProperty,
   defaultFile, factory)` runs the servers a `main` makes (`ServerMain.service(server, name)` adapts
-  any `IBaseServer`) until the process is stopped. Settings: the command line (`-Dname=value` or
+  any `AbstractNetServer`) until the process is stopped. Settings: the command line (`-Dname=value` or
   `name value`), the JVM's `-D` options, then the server's settings file (the one its `configFile`
   property names, else `CONF/parley-NAME.properties`), read as system properties. CONF is
   `ServerMain.confDir()`: `/etc/parley` (Windows `%ProgramData%\Parley`), or the folder of the file
