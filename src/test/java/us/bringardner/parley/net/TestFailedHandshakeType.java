@@ -134,7 +134,7 @@ public class TestFailedHandshakeType {
 					Connection con = new Connection(accepted, true) {
 						@Override
 						public SSLContext getSSLContext(String sslOrTsl) throws IOException {
-							return svr.getSSLContext(sslOrTsl);
+							return svr.getSSLContext();
 						}
 					};
 					try {

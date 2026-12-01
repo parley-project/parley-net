@@ -36,7 +36,6 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.regex.Pattern;
 
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocket;
@@ -210,40 +209,6 @@ public class Server extends AbstractNetServer {
 
 
 
-	
-	/** Names a client may use to ask for TLS: TLS, SSL, TLS-C, TLS-P, TLSv1.3, SSLv3... (any case) */
-	private static final Pattern TLS_MECHANISM = Pattern.compile("(?i)(TLS|SSL)([-_V].*)?");
-
-	/**
-	 * The TLS context for a STARTTLS / AUTH style upgrade of a connection.
-	 * <p>
-	 * The name the client sends (AUTH TLS, AUTH SSL, TLS-C, STARTTLS...) means "start TLS"; it
-	 * does not choose a TLS version. A JSSE server context accepts the same versions whatever
-	 * name it was created with, so every upgrade uses the server's one context
-	 * ({@link #getSSLContext()}). That keeps a single session cache, so clients can resume
-	 * sessions across connections (and FTP data connections can resume the control session).
-	 * <p>
-	 * This used to switch the server's protocol to the requested name, build a context and switch
-	 * back: a new context for every upgrade, the server's main context discarded too, and another
-	 * thread could get the other protocol's context during the switch. To limit the TLS versions
-	 * use the socket's enabled protocols (e.g. {@code SecureBaseObject.PROPERTY_FORCE_TLS_VERSION}),
-	 * not the context name.
-	 *
-	 * @param sslOrTls the mechanism the client asked for: null, TLS, SSL or a name starting with
-	 * TLS or SSL (TLS-C, TLS-P, TLSv1.3...)
-	 * @return the server's TLS context
-	 * @throws IOException if the name is not a TLS/SSL mechanism or the context can't be created
-	 */
-	public SSLContext getSSLContext(String sslOrTls) throws IOException {
-		if( sslOrTls != null && !TLS_MECHANISM.matcher(sslOrTls.trim()).matches() ) {
-			throw new IOException("Unsupported security mechanism: "+sslOrTls);
-		}
-		return getSSLContext();
-	}
-
-
-
-
 	/**
 	 * A connection factory for line protocols: CRLF lines, this server's log level, and TLS upgrades
 	 * (STARTTLS and the like) that use this server's TLS context.
@@ -255,7 +220,8 @@ public class Server extends AbstractNetServer {
 				Connection ret = new Connection(socket, true) {
 					@Override
 					public SSLContext getSSLContext(String sslOrTls) throws IOException {
-						return Server.this.getSSLContext(sslOrTls);
+						// the name (TLS, SSL, ...) is the client's way of asking for TLS; the server has one context
+						return Server.this.getSSLContext();
 					}
 				};
 				return ret;

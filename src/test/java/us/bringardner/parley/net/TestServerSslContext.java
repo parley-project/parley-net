@@ -38,8 +38,8 @@ import us.bringardner.parley.net.ServerTestSupport.TestServer;
 import us.bringardner.parley.net.server.ICommand;
 
 /**
- * Server.getSSLContext(String): every STARTTLS / AUTH upgrade uses the server's one
- * TLS context, whatever name the client sends, so sessions can be resumed across connections.
+ * Every STARTTLS / AUTH upgrade uses the server's one TLS context, whatever name the client sends,
+ * so sessions can be resumed across connections.
  * <p>
  * It used to switch the server's protocol to the requested name and back, building a new
  * context each time: with a configured protocol (TLSv1.3) that differs from the name clients
@@ -81,7 +81,7 @@ public class TestServerSslContext {
 		svr.setConnectionFactory(socket -> new Connection(socket, true) {
 			@Override
 			public SSLContext getSSLContext(String sslOrTsl) throws IOException {
-				return server.getSSLContext(sslOrTsl);
+				return server.getSSLContext();
 			}
 		});
 		ServerTestSupport.start(svr);
@@ -90,51 +90,6 @@ public class TestServerSslContext {
 	@AfterAll
 	public static void stopServer() {
 		ServerTestSupport.stop(svr);
-	}
-
-	@ParameterizedTest
-	@ValueSource(strings = { "TLS", "tls", "SSL", "TLS-C", "TLS-P", "TLSv1.2", "TLSv1.3", " TLS " })
-	public void everyMechanismNameGetsTheServersContext(String name) throws Exception {
-		SSLContext ctx = svr.getSSLContext();
-		assertSame(ctx, svr.getSSLContext(name));
-		assertSame(ctx, svr.getSSLContext((String) null));
-		assertSame(ctx, svr.getSSLContext(), "the server's own context must not be replaced");
-		assertEquals(CONFIGURED, svr.getProtocol(), "the server's protocol must not change");
-	}
-
-	@ParameterizedTest
-	@ValueSource(strings = { "GSSAPI", "KERBEROS_V4", "", "XTLS", "TL" })
-	public void otherMechanismsAreRejected(String name) {
-		assertThrows(IOException.class, () -> svr.getSSLContext(name));
-	}
-
-	@Test
-	public void concurrentUpgradesAlwaysGetTheSameContext() throws Exception {
-		SSLContext expected = svr.getSSLContext();
-		String[] names = { "TLS", "SSL", "TLSv1.2", null };
-		ExecutorService pool = Executors.newFixedThreadPool(8);
-		try {
-			List<Future<Integer>> results = new ArrayList<>();
-			for (int t = 0; t < 8; t++) {
-				final int id = t;
-				results.add(pool.submit(() -> {
-					int wrong = 0;
-					for (int i = 0; i < 2000; i++) {
-						SSLContext got = (i + id) % 5 == 0 ? svr.getSSLContext() : svr.getSSLContext(names[(i + id) % names.length]);
-						if (got != expected) {
-							wrong++;
-						}
-					}
-					return wrong;
-				}));
-			}
-			for (Future<Integer> f : results) {
-				assertEquals(0, f.get(30, TimeUnit.SECONDS).intValue(), "calls that got another context");
-			}
-		} finally {
-			pool.shutdownNow();
-		}
-		assertEquals(CONFIGURED, svr.getProtocol());
 	}
 
 	@ParameterizedTest
