@@ -45,7 +45,6 @@ import us.bringardner.parley.io.ILineReader;
 import us.bringardner.parley.io.ILineWriter;
 import us.bringardner.parley.io.LFLineReader;
 import us.bringardner.parley.io.LFLineWriter;
-import us.bringardner.parley.net.server.IServer;
 import us.bringardner.parley.net.server.Server;
 import us.bringardner.parley.io.IoUtils;
 
@@ -56,7 +55,7 @@ public abstract class Connection extends BaseObject implements IConnection {
 	private final java.util.concurrent.locks.ReentrantLock writeLinesLock = new java.util.concurrent.locks.ReentrantLock();
 	private volatile ILineReader reader;
 	private volatile ILineWriter writer;
-	private IServer server;
+	private Server server;
 	private boolean debug;
 	private int timeout;
 	private boolean secure;
@@ -335,7 +334,7 @@ public abstract class Connection extends BaseObject implements IConnection {
 	}
 
 
-	public IServer getServer() {
+	public Server getServer() {
 		return server;
 	}
 
@@ -355,7 +354,7 @@ public abstract class Connection extends BaseObject implements IConnection {
 		this.debug = trueOrFalse;
 	}
 
-	public void setServer(IServer server) {
+	public void setServer(Server server) {
 		this.server = server;
 	}
 

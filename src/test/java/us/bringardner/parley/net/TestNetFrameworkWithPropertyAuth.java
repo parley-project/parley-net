@@ -47,9 +47,8 @@ import us.bringardner.parley.net.server.ICommand;
 import us.bringardner.parley.net.server.ICommandFactory;
 import us.bringardner.parley.net.server.ICommandProcessor;
 import us.bringardner.parley.net.server.IRequestContext;
-import us.bringardner.parley.net.server.IServer;
-import us.bringardner.parley.net.server.PropertiesUserRegistry;
 import us.bringardner.parley.net.server.Server;
+import us.bringardner.parley.net.server.PropertiesUserRegistry;
 
 public class TestNetFrameworkWithPropertyAuth {
 
@@ -133,7 +132,7 @@ public class TestNetFrameworkWithPropertyAuth {
 	@AfterEach
 	public void clearProperties() {
 		// System properties are JVM wide, don't leak them into other tests
-		System.clearProperty("EchoServer."+IServer.AUTHENTICATION_PROVIDER_PROPERTY);
+		System.clearProperty("EchoServer."+Server.AUTHENTICATION_PROVIDER_PROPERTY);
 		System.clearProperty("EchoServer.user0");
 	}
 
@@ -143,7 +142,7 @@ public class TestNetFrameworkWithPropertyAuth {
 		// 0 = any free port, so tests don't collide with each other or other programs
 		int port = 0;
 		String serverName = "EchoServer";
-		System.setProperty(serverName+"."+IServer.AUTHENTICATION_PROVIDER_PROPERTY, PropertiesUserRegistry.class.getCanonicalName());
+		System.setProperty(serverName+"."+Server.AUTHENTICATION_PROVIDER_PROPERTY, PropertiesUserRegistry.class.getCanonicalName());
 		System.setProperty(serverName+".user0", "echoUser,password,"+ECHO_COMMAND);
 		
 		/**

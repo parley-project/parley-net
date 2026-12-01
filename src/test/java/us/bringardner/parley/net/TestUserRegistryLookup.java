@@ -17,7 +17,6 @@ import us.bringardner.parley.iam.Requester;
 import us.bringardner.parley.iam.UserRegistry;
 import us.bringardner.parley.iam.permission.BasicParleyPermission;
 import us.bringardner.parley.net.server.FileUserRegistry;
-import us.bringardner.parley.net.server.IServer;
 import us.bringardner.parley.net.server.Server;
 
 /**
@@ -53,7 +52,7 @@ public class TestUserRegistryLookup {
 
 		@Override
 		public String getProperty(String name, String defaultValue) {
-			if (propertyName(IServer.AUTHENTICATION_PROVIDER_PROPERTY).equals(name)) {
+			if (propertyName(Server.AUTHENTICATION_PROVIDER_PROPERTY).equals(name)) {
 				lookups.incrementAndGet();
 			}
 			return super.getProperty(name, defaultValue);
@@ -62,8 +61,8 @@ public class TestUserRegistryLookup {
 
 	@Test
 	public void noProviderIsLookedUpOnce() {
-		System.clearProperty(IServer.AUTHENTICATION_PROVIDER_PROPERTY);
-		System.clearProperty("AclLookup." + IServer.AUTHENTICATION_PROVIDER_PROPERTY);
+		System.clearProperty(Server.AUTHENTICATION_PROVIDER_PROPERTY);
+		System.clearProperty("AclLookup." + Server.AUTHENTICATION_PROVIDER_PROPERTY);
 		CountingServer svr = new CountingServer();
 		ParleyPermission read = new BasicParleyPermission("read", null);
 		for (int i = 0; i < 1000; i++) {

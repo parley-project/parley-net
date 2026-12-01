@@ -420,7 +420,7 @@ public abstract  class AbstractCommandProcessor extends AbstractProcessor implem
 	 * @since 2.0.0
 	 */
 	public boolean isIdleTooLong() {
-		IServer server = getServer();
+		Server server = getServer();
 		if( !(server instanceof Server) ) {
 			return false;
 		}

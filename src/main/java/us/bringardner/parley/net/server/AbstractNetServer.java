@@ -51,13 +51,29 @@ import us.bringardner.parley.net.sasl.ScramMechanism;
  * On top of {@link AbstractCoreServer} it has a start that records why it failed
  * ({@link #startAndWait(long)}, {@link #getStartupError()}), the busy message, and a
  * {@link UserRegistry} that logs users in and decides what they may do. It implements
- * {@link IBaseServer}, so code can hold either kind of server by that type.
+ * {@link AbstractNetServer}, so code can hold either kind of server by that type.
  *
  * @since 2.0.0
  * @author Tony Bringardner
  */
-public abstract class AbstractNetServer extends AbstractCoreServer implements IBaseServer {
+public abstract class AbstractNetServer extends AbstractCoreServer {
 
+
+	/**
+	 * The JMX domain of Parley's management beans ({@code us.bringardner.parley:type=...,name=...})
+	 * @since 2.0.0
+	 */
+	public static final String JMX_DOMAIN = "us.bringardner.parley";
+
+	/** Property (prefix.authenticationProvider) naming the {@link UserRegistry} class */
+	public static final String AUTHENTICATION_PROVIDER_PROPERTY = "authenticationProvider";
+
+	/**
+	 * Property: how long a connection may send nothing before the server closes it (a duration,
+	 * {@code 30m}), 0 = never; read by Server and NioServer
+	 * @since 2.0.0
+	 */
+	public static final String PROPERTY_MAX_IDLE_TIME = "maxIdleTime";
 
 	/** Default for {@link #getMaxIdleTime()}: 24 hours */
 	public static final long DEFAULT_MAX_IDLE_TIME = 1000L*60*60*24;
@@ -369,13 +385,13 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements IB
 
 	/**
 	 * Make the registry the provider setting names: with its public constructor that takes an
-	 * IBaseServer when it has one, otherwise with its no-argument constructor.
+	 * AbstractNetServer when it has one, otherwise with its no-argument constructor.
 	 */
 	private UserRegistry newUserRegistry(String className) throws ReflectiveOperationException {
 		Class<?> registryClass = Class.forName(className);
 		java.lang.reflect.Constructor<?> withServer = null;
 		try {
-			withServer = registryClass.getConstructor(IBaseServer.class);
+			withServer = registryClass.getConstructor(AbstractNetServer.class);
 		} catch (NoSuchMethodException e) {
 			// it has none; the no-argument constructor is used
 		}

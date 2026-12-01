@@ -61,7 +61,7 @@ import us.bringardner.parley.net.server.SessionLog;
 
 /**
  * A non-blocking server, the NIO counterpart of the framework's Server. Both are an
- * {@link AbstractNetServer}; the thread-per-connection parts of {@link us.bringardner.parley.net.server.IServer}
+ * {@link AbstractNetServer}; the thread-per-connection parts of {@link us.bringardner.parley.net.server.Server}
  * (processors, connection factories, accept timeout) have no meaning here.
  * <p>
  * The server thread accepts connections on a non-blocking ServerSocketChannel and hands

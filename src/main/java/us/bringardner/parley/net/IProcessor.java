@@ -31,7 +31,7 @@ import us.bringardner.parley.iam.AuthorizationResult;
 import us.bringardner.parley.iam.ParleyPermission;
 import us.bringardner.parley.iam.ProtectedResource;
 import us.bringardner.parley.net.server.LoginSession;
-import us.bringardner.parley.net.server.IServer;
+import us.bringardner.parley.net.server.Server;
 
 
 
@@ -76,12 +76,12 @@ public interface IProcessor extends Runnable, LoginSession {
 	 * 
 	 * @param server
 	 */
-	public void setServer(IServer server);
+	public void setServer(Server server);
 	
 	/**
 	 * @return The Server that accepted this connection.
 	 */
-	public IServer getServer();
+	public Server getServer();
 
 	/**
 	 *  Process an incoming connection.
@@ -136,7 +136,7 @@ public interface IProcessor extends Runnable, LoginSession {
 	 */
 	public java.util.concurrent.locks.ReentrantLock getOutputLock();
 
-	/** Asks the server ({@link IServer#checkPermission}) with {@link #getRequester()}. */
+	/** Asks the server ({@link Server#checkPermission}) with {@link #getRequester()}. */
 	@Override
 	public default AuthorizationResult checkPermission(ParleyPermission needed, ProtectedResource resource) {
 		return getServer().checkPermission(getRequester(), needed, resource);

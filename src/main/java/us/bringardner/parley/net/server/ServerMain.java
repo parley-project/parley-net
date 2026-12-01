@@ -23,7 +23,7 @@ import us.bringardner.parley.iam.ParleyPrincipal;
  * }
  * </pre>
  *
- * {@link #run} does what every server needs ({@link #service} adapts any {@link IBaseServer}):
+ * {@link #run} does what every server needs ({@link #service} adapts any {@link AbstractNetServer}):
  * <ol>
  * <li>Settings: the command line ({@code -Dname=value} or {@code name value}) is applied as system
  * properties, which win over everything. A server reads its own settings file when it starts (the
@@ -100,7 +100,7 @@ public final class ServerMain {
 	}
 
 	/** Any Parley server: thread-per-connection (POP3, IMAP, SMTP, FTP ...) or non-blocking (SSH ...) */
-	public static Service service(IBaseServer server, String name) {
+	public static Service service(AbstractNetServer server, String name) {
 		return new Service() {
 			@Override
 			public String name() {
@@ -129,8 +129,8 @@ public final class ServerMain {
 
 			@Override
 			public int connections() {
-				if (server instanceof IServer) {
-					java.util.Map<?, ?> m = ((IServer) server).getActiveClients();
+				if (server instanceof Server) {
+					java.util.Map<?, ?> m = ((Server) server).getActiveClients();
 					return m == null ? 0 : m.size();
 				}
 				if (server instanceof us.bringardner.parley.net.nio.NioServer) {
@@ -142,8 +142,8 @@ public final class ServerMain {
 			@Override
 			public List<ParleyConnection> connectionList() {
 				List<ParleyConnection> ret = new ArrayList<ParleyConnection>();
-				if (server instanceof IServer) {
-					java.util.Map<java.net.Socket, us.bringardner.parley.net.IProcessor> m = ((IServer) server).getActiveClients();
+				if (server instanceof Server) {
+					java.util.Map<java.net.Socket, us.bringardner.parley.net.IProcessor> m = ((Server) server).getActiveClients();
 					if (m != null) {
 						for (java.util.Map.Entry<java.net.Socket, us.bringardner.parley.net.IProcessor> e : new java.util.LinkedHashMap<>(m).entrySet()) {
 							java.net.Socket s = e.getKey();

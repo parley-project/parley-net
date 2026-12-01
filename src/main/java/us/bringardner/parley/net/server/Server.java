@@ -58,7 +58,7 @@ import us.bringardner.parley.net.IConnectionFactory;
 import us.bringardner.parley.net.IProcessor;
 import us.bringardner.parley.net.IProcessorFactory;
 
-public class Server extends AbstractNetServer implements IServer {
+public class Server extends AbstractNetServer {
 
 	/**
 	 * 
@@ -561,7 +561,6 @@ public class Server extends AbstractNetServer implements IServer {
 	 * @param task the thread to start
 	 * @throws IllegalStateException if the session has ended or the server is stopping
 	 */
-	@Override
 	public void startTask(IProcessor owner, BaseThread task) {
 		java.util.Objects.requireNonNull(owner, "owner");
 		java.util.Objects.requireNonNull(task, "task");
@@ -764,7 +763,6 @@ public class Server extends AbstractNetServer implements IServer {
 	 * 
 	 * @throws IllegalStateException if the server is not running
 	 */
-	@Override
 	public ScheduledFuture<?> schedule(Runnable task, long delay, TimeUnit unit) {
 		return runningScheduler().schedule(logged(String.valueOf(task), java.util.Objects.requireNonNull(task, "task")), delay, unit);
 	}
@@ -776,7 +774,6 @@ public class Server extends AbstractNetServer implements IServer {
 	 * @throws IllegalStateException if the server is not running
 	 * @see #schedule(Runnable, long, TimeUnit)
 	 */
-	@Override
 	public ScheduledFuture<?> scheduleAtFixedRate(Runnable task, long initialDelay, long period, TimeUnit unit) {
 		return runningScheduler().scheduleAtFixedRate(logged(String.valueOf(task), java.util.Objects.requireNonNull(task, "task")), initialDelay, period, unit);
 	}
@@ -1122,15 +1119,13 @@ public class Server extends AbstractNetServer implements IServer {
 	 * @return true when the log level shows debug messages ({@link #isDebugEnabled()}); the server
 	 * has no flag of its own
 	 */
-	@Override
 	public boolean isDebug() {
 		return isDebugEnabled();
 	}
 
 	/**
-	 * Does nothing: debug output follows the log level, so set that instead. Kept for {@link IServer}.
+	 * Does nothing: debug output follows the log level, so set that instead. Kept for {@link Server}.
 	 */
-	@Override
 	public void setDebug(boolean debug) {
 		// the log level decides
 	}
