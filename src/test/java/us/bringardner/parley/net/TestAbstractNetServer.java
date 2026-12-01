@@ -69,13 +69,4 @@ public class TestAbstractNetServer {
 		nio.setMaxIdleTime(5678);
 		assertEquals(5678, nio.getMaxIdleTime());
 	}
-
-	@Test
-	public void testServerDebugFollowsTheLogLevel() {
-		Server svr = new Server(0, "tabsDebug");
-		boolean before = svr.isDebug();
-		assertEquals(svr.isDebugEnabled(), before);
-		svr.setDebug(!before);
-		assertEquals(before, svr.isDebug());
-	}
 }

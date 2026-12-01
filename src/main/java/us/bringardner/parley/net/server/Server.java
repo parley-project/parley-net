@@ -1115,20 +1115,5 @@ public class Server extends AbstractNetServer {
 	}
 
 
-	/**
-	 * @return true when the log level shows debug messages ({@link #isDebugEnabled()}); the server
-	 * has no flag of its own
-	 */
-	public boolean isDebug() {
-		return isDebugEnabled();
-	}
-
-	/**
-	 * Does nothing: debug output follows the log level, so set that instead. Kept for {@link Server}.
-	 */
-	public void setDebug(boolean debug) {
-		// the log level decides
-	}
-
 
 }
