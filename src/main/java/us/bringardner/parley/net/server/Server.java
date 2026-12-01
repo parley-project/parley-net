@@ -25,8 +25,6 @@
 package us.bringardner.parley.net.server;
 
 import java.io.IOException;
-import java.io.InterruptedIOException;
-import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
@@ -40,17 +38,12 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 
-import javax.net.ServerSocketFactory;
-import javax.net.SocketFactory;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocket;
 
 import us.bringardner.parley.core.BaseThread;
 import us.bringardner.parley.core.LogContext;
 import us.bringardner.parley.core.NamedThreadFactory;
-import us.bringardner.parley.core.util.AbstractCoreServer;
-import us.bringardner.parley.core.util.SocketOptions;
-import us.bringardner.parley.iam.UserRegistry;
 import us.bringardner.parley.io.IoUtils;
 import us.bringardner.parley.net.Connection;
 import us.bringardner.parley.net.IConnection;
@@ -70,8 +63,7 @@ public class Server extends AbstractNetServer {
 	//  Default admin freq = 5min
 	private static final long DEFAULT_ADMIN_REFQ = 1000*60*5;
 
-	private static int defaultAcceptTimeout = DEFAULT_ACCEPT_TIMEOUT;
-
+	
 	private IProcessorFactory processorFactory;
 
 	private IConnectionFactory connectionFactory;
@@ -203,7 +195,7 @@ public class Server extends AbstractNetServer {
 	@Override
 	protected Throwable prepareToStart() {
 		if( !acceptTimeoutSet && getProperty(propertyName(PROPERTY_ACCEPT_TIMEOUT)) == null ) {
-			super.setAcceptTimeout(getDefaultAcceptTimeout());
+			super.setAcceptTimeout(DEFAULT_ACCEPT_TIMEOUT);
 		}
 		return super.prepareToStart();
 	}
@@ -218,14 +210,7 @@ public class Server extends AbstractNetServer {
 
 
 
-	public static int getDefaultAcceptTimeout() {
-		return defaultAcceptTimeout;
-	}
-
-	public static void setDefaultAcceptTimeout(int defaultAcceptTimeout) {
-		Server.defaultAcceptTimeout = defaultAcceptTimeout;
-	}
-
+	
 	/** Names a client may use to ask for TLS: TLS, SSL, TLS-C, TLS-P, TLSv1.3, SSLv3... (any case) */
 	private static final Pattern TLS_MECHANISM = Pattern.compile("(?i)(TLS|SSL)([-_V].*)?");
 
