@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 
+import us.bringardner.parley.core.BuildInfo;
 import us.bringardner.parley.core.NamedExecutors;
 import us.bringardner.parley.iam.ParleyPrincipal;
 
@@ -180,6 +181,9 @@ public final class ServerMain {
 	 * @param serverName for the messages, e.g. Pop3Server
 	 */
 	public static void run(String serverName, String[] args, ServiceFactory factory) throws InterruptedException {
+		if (printVersion(serverName, args)) {
+			return;
+		}
 		List<Service> services;
 		try {
 			configure(serverName, args);
@@ -249,6 +253,32 @@ public final class ServerMain {
 	}
 
 	/**
+	 * Every Parley jar on the class path, each with the commit and project version it was built from
+	 * ({@link BuildInfo}), for the start up message and {@code --version}: a deployment that mixes jars shows.
+	 */
+	private static String parleyJars() {
+		return "Parley jars:\n  " + BuildInfo.versionReport("parley-net");
+	}
+
+	/**
+	 * Prints the name of the program and {@link #parleyJars() the Parley jars} when the command line has
+	 * {@code --version} (or {@code -version}), and says so, so the caller returns without starting anything.
+	 *
+	 * @param name the program, for example Pop3Server
+	 * @param args the command line
+	 * @return true when the version was asked for and has been printed
+	 */
+	public static boolean printVersion(String name, String[] args) {
+		for (String a : args) {
+			if ("--version".equals(a) || "-version".equals(a)) {
+				System.out.println(name + "\n" + parleyJars());
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
 	 * Apply the command line ({@code -Dname=value} or {@code name value}) as system properties,
 	 * which win over everything a server reads when it starts: its settings file (the server finds
 	 * and reads that itself, see {@code AbstractCoreServer#prepareToStart}) and its defaults.
@@ -257,6 +287,7 @@ public final class ServerMain {
 	 */
 	public static void configure(String serverName, String[] args) {
 		System.out.println("\nStarting " + serverName + " with " + args.length + " args");
+		System.out.println(parleyJars());
 		Properties commandLine = new Properties();
 		for (int idx = 0; idx < args.length; idx++) {
 			if (args[idx].startsWith("-D")) {

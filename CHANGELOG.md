@@ -2,6 +2,14 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Added (2026-12-01: a server prints the Parley jars it runs)
+
+- **`ServerMain` prints every Parley jar on the class path, each with the commit and project version it was built from, when a
+  server starts, and `--version` (or `-version`) prints the same and stops without starting anything.** It comes from `BuildInfo`
+  in parley-core, so it covers every server that starts through `ServerMain.run` (SMTP, POP3, IMAP, FTP, NFS, SSH, DNS) and the
+  admin's launcher. A module that is on the class path twice has the jar it came from after its line. `ServerMain.printVersion(name, args)`
+  is public for a program that has its own `main`.
+
 ### Changed (2026-11-27: a closed socket is not an error)
 
 - **`Connection` logs "Not setting SoTimeout" at DEBUG, not an ERROR with a stack trace, when the socket is already closed**
