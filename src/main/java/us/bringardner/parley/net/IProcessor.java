@@ -43,7 +43,7 @@ import us.bringardner.parley.net.server.Server;
  * to process client connections accepted by a server.
  * 
  * 
- * @author: Tony Bringardner
+ * @author Tony Bringardner
  */
 public interface IProcessor extends Runnable, LoginSession {
 
