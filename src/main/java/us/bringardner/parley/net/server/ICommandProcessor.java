@@ -75,7 +75,7 @@ public interface ICommandProcessor extends IProcessor,IGenericResponseCode {
 	 * The translated value is a String to support protocols
 	 * that use somthing other than an integer (like POP3).
 	 * 
-	 * @param generic response code
+	 * @param code generic response code
 	 * @return protocol specific response code as a String
 	 */
 	public String translateResponseCode(int code);

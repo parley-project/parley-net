@@ -188,7 +188,7 @@ public class Server extends AbstractNetServer {
 	}
 
 	/**
-	 * A Server's accept timeout is {@link #getDefaultAcceptTimeout()} (5 s) rather than the
+	 * A Server's accept timeout is {@link #DEFAULT_ACCEPT_TIMEOUT} (5 s) rather than the
 	 * parent's, unless it was set in code or by the acceptTimeout property.
 	 */
 	@Override

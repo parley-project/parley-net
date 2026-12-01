@@ -4,7 +4,7 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * The holdings {@link LockSpace#lockAll} took; closing the group closes them all, last first.
+ * The holdings {@link Locks#lockAll} took; closing the group closes them all, last first.
  * @since 1.1.0
  */
 public final class LockGroup implements AutoCloseable {

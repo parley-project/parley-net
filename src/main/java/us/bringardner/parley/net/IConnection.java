@@ -48,7 +48,7 @@ public interface IConnection extends ILineReader, ILineWriter {
 	
 	
 	/**
-	 * @param The Socket 
+	 * @param socket The Socket 
 	 * @throws IOException 
 	 */
 	public void setSocket(Socket socket) throws IOException;

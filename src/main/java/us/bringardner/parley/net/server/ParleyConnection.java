@@ -3,7 +3,7 @@ package us.bringardner.parley.net.server;
 import java.io.Serializable;
 
 /**
- * An open connection of a server, as {@link ParleyServerMBean#getConnectionList()} shows it (a
+ * An open connection of a server, as {@code ParleyServerMBean.getConnectionList()} shows it (a
  * snapshot): the client's address, the user once logged in, and whether it's encrypted.
  *
  * @since 2.0.0

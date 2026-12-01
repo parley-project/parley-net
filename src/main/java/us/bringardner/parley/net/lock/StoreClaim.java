@@ -3,7 +3,7 @@ package us.bringardner.parley.net.lock;
 import java.util.function.BooleanSupplier;
 
 /**
- * A server's claim on its store, from {@link LockSpace#claimStore(String)}: held while the server
+ * A server's claim on its store, from {@link LockDomain#claimStore(String)}: held while the server
  * runs, and closed when it stops.
  * @since 1.1.0
  */
