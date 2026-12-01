@@ -47,7 +47,7 @@ public class TestServerUsesParentSettings {
 	public void testAcceptTimeoutDefaultIsServersOwnDefault() {
 		TestSrv svr = new TestSrv("tsrvAcceptDefault");
 		svr.prepare();
-		assertEquals(Server.getDefaultAcceptTimeout(), svr.getAcceptTimeout());
+		assertEquals(Server.DEFAULT_ACCEPT_TIMEOUT, svr.getAcceptTimeout());
 	}
 
 	@Test
