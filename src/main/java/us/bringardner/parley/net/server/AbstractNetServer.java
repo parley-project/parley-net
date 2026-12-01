@@ -59,8 +59,14 @@ import us.bringardner.parley.net.sasl.ScramMechanism;
 public abstract class AbstractNetServer extends AbstractCoreServer implements IBaseServer {
 
 
+	/** Default for {@link #getMaxIdleTime()}: 24 hours */
+	public static final long DEFAULT_MAX_IDLE_TIME = 1000L*60*60*24;
+
 	// Why the last start() failed (null if it started or is still starting)
 	protected volatile Throwable startupError;
+
+	// null until set, or until read from the maxIdleTime property the first time it's needed
+	private volatile Long maxIdleTime;
 
 	private volatile String serverBusyMessage;
 
@@ -75,6 +81,36 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements IB
 
 	/** True when userRegistry was made here from the provider setting: it is closed when the server stops */
 	private volatile boolean ownsUserRegistry;
+
+	/** Warns, on System.err, of a name in the settings file that no Parley module here reads (see {@link KnownSettings}) */
+	@Override
+	protected void settingsFileRead(us.bringardner.parley.core.SettingsFile found) {
+		java.util.Map<String, java.util.Set<String>> sources = new java.util.LinkedHashMap<>();
+		for (String name : found.getProperties().stringPropertyNames()) {
+			// (an included file is named too)
+			sources.computeIfAbsent(us.bringardner.parley.files.FileSourceFactory.safe(found.getOrigin(name)), k -> new java.util.TreeSet<>()).add(name);
+		}
+		us.bringardner.parley.net.server.KnownSettings.warn(getName(), sources);
+	}
+
+	/**
+	 * @return time (ms) without reads or writes before a connection is idle, 0 = never: the value
+	 * set, else the {@value #PROPERTY_MAX_IDLE_TIME} property (a duration, {@code 30m}), else
+	 * {@link #DEFAULT_MAX_IDLE_TIME} (24 hours)
+	 */
+	public long getMaxIdleTime() {
+		Long ret = maxIdleTime;
+		if( ret == null ) {
+			ret = Math.max(0, getDuration(propertyName(PROPERTY_MAX_IDLE_TIME), DEFAULT_MAX_IDLE_TIME));
+			maxIdleTime = ret;
+		}
+		return ret;
+	}
+
+	/** @param milliSeconds see {@link #getMaxIdleTime()}, in place of the property; 0 = never */
+	public void setMaxIdleTime(long milliSeconds) {
+		this.maxIdleTime = milliSeconds;
+	}
 
 	/**
 	 * Clears any previous startup error, see {@link #startAndWait(long)}.

@@ -56,4 +56,17 @@ public class TestAbstractNetServer {
 	public void testNoRegistryNamedGivesNull() {
 		assertNull(new Server(0, "tabsNoReg").getUserRegistry());
 	}
+
+	@Test
+	public void testMaxIdleTimeIsOneSettingInBothServers() {
+		Server old = new Server(0, "tabsIdle1");
+		NioServer nio = new NioServer(0, "tabsIdle2");
+		assertEquals(AbstractNetServer.DEFAULT_MAX_IDLE_TIME, old.getMaxIdleTime());
+		assertEquals(AbstractNetServer.DEFAULT_MAX_IDLE_TIME, nio.getMaxIdleTime());
+		assertEquals(old.getMaxIdleTime(), old.getMaxIdleConnection());
+		old.setMaxIdleConnection(1234);
+		assertEquals(1234, old.getMaxIdleTime());
+		nio.setMaxIdleTime(5678);
+		assertEquals(5678, nio.getMaxIdleTime());
+	}
 }

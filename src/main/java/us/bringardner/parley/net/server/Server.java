@@ -67,7 +67,7 @@ public class Server extends AbstractNetServer implements IServer {
 	public static final int DEFAULT_ACCEPT_TIMEOUT = 5000;
 	public static final int DEFAULT_CONNECTION_TIMEOUT = 60000;
 	//  Max idle connection 24 hr
-	public static final long DEFAULT_MAX_IDLE_CONNECTION = 1000*60*60*24;
+	public static final long DEFAULT_MAX_IDLE_CONNECTION = DEFAULT_MAX_IDLE_TIME;
 	//  Default admin freq = 5min
 	private static final long DEFAULT_ADMIN_REFQ = 1000*60*5;
 
@@ -77,8 +77,6 @@ public class Server extends AbstractNetServer implements IServer {
 	private IProcessorFactory processorFactory;
 
 	private IConnectionFactory connectionFactory;
-	// null until set, or until read from the maxIdleTime property the first time it's needed
-	private volatile Long maxIdleConnection;
 	private volatile long adminFreq = DEFAULT_ADMIN_REFQ;
 	private volatile long lastAdmin=0;
 
@@ -233,28 +231,6 @@ public class Server extends AbstractNetServer implements IServer {
 	}
 
 
-	/**
-	 * @throws IllegalStateException if a secure factory is requested and the SSL context can't be created
-	 * (previously null was returned and the cause only logged).
-	 */
-	public  SocketFactory getSocketFactory(boolean isSecure) {
-		SocketFactory ret = null;
-
-		if (isSecure) {
-			try {
-				// set up key manager to do server authentication
-				ret = getSSLContext().getSocketFactory();
-			} catch (Exception e) {
-				throw new IllegalStateException("Can't create SSL socket factory for server "+getName()+": "+e.getMessage(), e);
-			}
-		} else {
-			ret =  SocketFactory.getDefault();
-		}
-
-		return ret;
-
-	}
-
 	/** Names a client may use to ask for TLS: TLS, SSL, TLS-C, TLS-P, TLSv1.3, SSLv3... (any case) */
 	private static final Pattern TLS_MECHANISM = Pattern.compile("(?i)(TLS|SSL)([-_V].*)?");
 
@@ -306,41 +282,6 @@ public class Server extends AbstractNetServer implements IServer {
 			}
 		};
 	}
-
-	/** Warns, on System.err, of a name in the settings file that no Parley module here reads (see {@link KnownSettings}) */
-	@Override
-	protected void settingsFileRead(us.bringardner.parley.core.SettingsFile found) {
-		java.util.Map<String, java.util.Set<String>> sources = new java.util.LinkedHashMap<>();
-		for (String name : found.getProperties().stringPropertyNames()) {
-			// (an included file is named too)
-			sources.computeIfAbsent(us.bringardner.parley.files.FileSourceFactory.safe(found.getOrigin(name)), k -> new java.util.TreeSet<>()).add(name);
-		}
-		us.bringardner.parley.net.server.KnownSettings.warn(getName(), sources);
-	}
-
-	/**
-	 * @throws IllegalStateException if a secure factory is requested and the SSL context can't be created
-	 * (previously null was returned and the cause only logged).
-	 */
-	public ServerSocketFactory getServerSocketFactory(boolean isSecure) 
-	{
-		ServerSocketFactory ret = null;
-
-		if (isSecure) {
-			try {
-				// set up key manager to do server authentication
-				ret = getSSLContext().getServerSocketFactory();
-			} catch (Exception e) {
-				throw new IllegalStateException("Can't create SSL server socket factory for server "+getName()+": "+e.getMessage(), e);
-			}
-		} else {
-			ret =  ServerSocketFactory.getDefault();			
-		}
-
-		return ret;
-	}
-
-
 
 	public void run() {
 
@@ -408,18 +349,6 @@ public class Server extends AbstractNetServer implements IServer {
 		closeOwnUserRegistry();
 		running = false;
 		logInfo("Server "+getName()+" has stopped.");
-	}
-
-	/**
-	 * Stop the server. Also closes the listening socket so a blocked accept()
-	 * returns at once; the accept loop sees {@code stopping} and exits.
-	 * Previously stop() only set the flag, so it waited for accept() to time
-	 * out (up to the accept timeout, 5 s by default).
-	 */
-	@Override
-	public void stop() {
-		//  AbstractCoreServer's stop() closes the listening socket
-		super.stop();
 	}
 
 	/**
@@ -1030,23 +959,15 @@ public class Server extends AbstractNetServer implements IServer {
 	 * @return how long (ms) a session may send nothing before it is closed. A session of the session
 	 * loop ({@link AbstractCommandProcessor}) checks this itself every second and says goodbye
 	 * (replyClosing(IDLE)); any other processor is closed by the admin check ({@link #setAdminFrequency(long)}).
-	 * 0 = never. The value set, else the {@value AbstractNetServer#PROPERTY_MAX_IDLE_TIME} property
-	 * (a duration, {@code 30m}), else {@link #DEFAULT_MAX_IDLE_CONNECTION} (24 hours).
+	 * 0 = never. Same as {@link #getMaxIdleTime()}.
 	 */
 	public long getMaxIdleConnection() {
-		Long ret = maxIdleConnection;
-		if( ret == null ) {
-			ret = Math.max(0, getDuration(propertyName(AbstractNetServer.PROPERTY_MAX_IDLE_TIME), DEFAULT_MAX_IDLE_CONNECTION));
-			maxIdleConnection = ret;
-		}
-		return ret;
+		return getMaxIdleTime();
 	}
 
-	/**
-	 * @param milliSeconds see {@link #getMaxIdleConnection()}, in place of the property
-	 */
+	/** @param milliSeconds see {@link #getMaxIdleConnection()} */
 	public void setMaxIdleConnection(long milliSeconds) {
-		this.maxIdleConnection = milliSeconds;
+		setMaxIdleTime(milliSeconds);
 	}
 
 

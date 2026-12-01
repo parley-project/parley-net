@@ -100,7 +100,6 @@ import us.bringardner.parley.net.server.SessionLog;
 public class NioServer extends AbstractNetServer {
 
 	/** Close connections idle for 24 hours, as the framework's Server does */
-	public static final long DEFAULT_MAX_IDLE_TIME = 1000L*60*60*24;
 	public static final int DEFAULT_REACTOR_COUNT = Math.max(1, Math.min(4, Runtime.getRuntime().availableProcessors()));
 	/**
 	 * How long (ms) the server stops accepting after accept() fails, e.g. with too many open
@@ -124,7 +123,6 @@ public class NioServer extends AbstractNetServer {
 	//  For each setting below: null until set, or until read from its property the first time it's needed
 	private volatile Integer receiveBufferSize;
 	private volatile Integer sendBufferSize;
-	private volatile Long maxIdleTime;
 	//  setServerChannel: a channel bound by the caller, for the next start
 	private volatile ServerSocketChannel boundChannel;
 	/** Property: the most time (ms) a frame may take to arrive once it has started, 0 = no limit */
@@ -178,17 +176,6 @@ public class NioServer extends AbstractNetServer {
 	}
 
 	// ------------------------------------------------------------------ life cycle
-
-	/** Warns, on System.err, of a name in the settings file that no Parley module here reads (see {@link KnownSettings}) */
-	@Override
-	protected void settingsFileRead(us.bringardner.parley.core.SettingsFile found) {
-		java.util.Map<String, java.util.Set<String>> sources = new java.util.LinkedHashMap<>();
-		for (String name : found.getProperties().stringPropertyNames()) {
-			// (an included file is named too)
-			sources.computeIfAbsent(us.bringardner.parley.files.FileSourceFactory.safe(found.getOrigin(name)), k -> new java.util.TreeSet<>()).add(name);
-		}
-		us.bringardner.parley.net.server.KnownSettings.warn(getName(), sources);
-	}
 
 	/**
 	 * Stop accepting, close every connection and stop the reactors.
@@ -577,29 +564,6 @@ public class NioServer extends AbstractNetServer {
 	/** @param milliSeconds see {@link #getFrameTimeout()}; applies to connections accepted after this */
 	public void setFrameTimeout(long milliSeconds) {
 		frameTimeout = Math.max(0, milliSeconds);
-	}
-
-	/**
-	 * @return time (ms) without reads or writes before the handler's onIdle, 0 = never: the value
-	 * set, else the {@value AbstractNetServer#PROPERTY_MAX_IDLE_TIME} property (a duration, {@code 30m}), else
-	 * {@link #DEFAULT_MAX_IDLE_TIME} (24 hours)
-	 */
-	public long getMaxIdleTime() {
-		Long ret = maxIdleTime;
-		if( ret == null ) {
-			ret = Math.max(0, getDuration(propertyName(PROPERTY_MAX_IDLE_TIME), DEFAULT_MAX_IDLE_TIME));
-			maxIdleTime = ret;
-		}
-		return ret;
-	}
-
-	/**
-	 * @param milliSeconds time without reads or writes before the handler's onIdle
-	 * (which closes the connection by default), 0 = never, in place of the property.
-	 * Applies to new connections.
-	 */
-	public void setMaxIdleTime(long milliSeconds) {
-		this.maxIdleTime = milliSeconds;
 	}
 
 	/**
