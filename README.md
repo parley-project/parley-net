@@ -580,7 +580,7 @@ JMX management, one server never stopping another), see parley-mail-admin.
 
 | Setting | Default | Where |
 |---|---|---|
-| Server read time-out | 60 s | `Server.setConnectionTimeout(ms)`, 0 = none |
+| Server read time-out | 60 s | `socketTimeout` property or `setSocketTimeout(ms)`, 0 = none |
 | Idle connections closed after | 24 h | `Server.setMaxIdleConnection(ms)` or the `maxIdleTime` property (a duration, `30m`), 0 = never; a session of the session loop checks it itself every second and says goodbye with `replyClosing(IDLE)`; the admin check (every 5 min) closes other processors, and a session stuck in a command |
 | Maximum concurrent clients | unlimited | `setMaxConnections(n)` or the `maxConnections` property (`Server` and `NioServer`), `setServerBusyMessage("421 ...")` |
 | Connections per client address | unlimited | `setMaxConnectionsPerClient(n)` or the `maxConnectionsPerClient` property (`Server` and `NioServer`) |

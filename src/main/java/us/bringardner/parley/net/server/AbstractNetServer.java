@@ -28,6 +28,8 @@ import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.util.UUID;
 
+import java.net.InetAddress;
+
 import us.bringardner.parley.core.util.AbstractCoreServer;
 import us.bringardner.parley.iam.AuthenticationResult;
 import us.bringardner.parley.iam.AuthorizationResult;
@@ -126,6 +128,45 @@ public abstract class AbstractNetServer extends AbstractCoreServer {
 	/** @param milliSeconds see {@link #getMaxIdleTime()}, in place of the property; 0 = never */
 	public void setMaxIdleTime(long milliSeconds) {
 		this.maxIdleTime = milliSeconds;
+	}
+
+	/** The outcome of {@link #admit(InetAddress, Object)} */
+	protected enum Admission {
+		/** a place is reserved: give it back with {@link #releaseConnection(InetAddress)} */
+		ADMITTED,
+		/** the client's address is not in the allowed clients: close without a word */
+		NOT_ALLOWED,
+		/** the server or the client address has the most connections it may have: send {@link #busyReply()}, then close */
+		BUSY
+	}
+
+	/**
+	 * Decide whether a new connection may be served, logging why not. Shared by the servers
+	 * that accept on a Socket and on a channel.
+	 *
+	 * @param client the client's address, null if unknown
+	 * @param remote what to call the client in the log
+	 */
+	protected Admission admit(InetAddress client, Object remote) {
+		if( !isClientAllowed(client) ) {
+			logInfo("Refusing connection from "+client+": not in "+PROPERTY_ALLOWED_CLIENTS);
+			return Admission.NOT_ALLOWED;
+		}
+		if( !tryAcquireConnection(client) ) {
+			logInfo("Rejecting connection from "+remote+", "+getActiveConnections()+" clients active (max="+getMaxConnections()
+					+"), "+getClientConnections(client)+" from this address (max="+getMaxConnectionsPerClient()+")");
+			return Admission.BUSY;
+		}
+		return Admission.ADMITTED;
+	}
+
+	/** @return the line (with its CRLF) to tell a refused client the server is busy, null if there is none */
+	protected byte[] busyReply() {
+		String msg = getServerBusyMessage();
+		if( msg == null || msg.isEmpty() ) {
+			return null;
+		}
+		return (msg+"\r\n").getBytes(java.nio.charset.StandardCharsets.UTF_8);
 	}
 
 	/**

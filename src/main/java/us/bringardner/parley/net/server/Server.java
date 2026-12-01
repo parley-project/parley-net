@@ -65,14 +65,12 @@ public class Server extends AbstractNetServer {
 	 */
 	protected static final long serialVersionUID = 1L;
 	public static final int DEFAULT_ACCEPT_TIMEOUT = 5000;
-	public static final int DEFAULT_CONNECTION_TIMEOUT = 60000;
 	//  Max idle connection 24 hr
 	public static final long DEFAULT_MAX_IDLE_CONNECTION = DEFAULT_MAX_IDLE_TIME;
 	//  Default admin freq = 5min
 	private static final long DEFAULT_ADMIN_REFQ = 1000*60*5;
 
 	private static int defaultAcceptTimeout = DEFAULT_ACCEPT_TIMEOUT;
-	private static int defaultConnectionTimeout = DEFAULT_CONNECTION_TIMEOUT;
 
 	private IProcessorFactory processorFactory;
 
@@ -114,9 +112,16 @@ public class Server extends AbstractNetServer {
 	/** Sessions that have to log in within loginTimeLimit, and the check that closes them */
 	private final Map<IProcessor, ScheduledFuture<?>> loginTimers = new ConcurrentHashMap<IProcessor, ScheduledFuture<?>>();
 	//  The client address of each session, to give back its per-client place (maxConnectionsPerClient)
-	private final Map<IProcessor, java.net.InetAddress> clientAddresses = new ConcurrentHashMap<IProcessor, java.net.InetAddress>();
+	private final Map<IProcessor, Reservation> clientAddresses = new ConcurrentHashMap<IProcessor, Reservation>();
+
+	/** The place a session holds under the server's limits: its client's address, null if not known */
+	private static final class Reservation {
+		final java.net.InetAddress client;
+		Reservation(java.net.InetAddress client) {
+			this.client = client;
+		}
+	}
 	private volatile ScheduledFuture<?> adminTask;
-	private int connectionTimeout = getDefaultConnectionTimeout();
 	// Why the last start() failed (null if it started or is still starting)
 	// null until set or read from the tcpNoDelay property; unlike AbstractCoreServer (false) the default is true
 	// null until set, or until read from the reuseAddress property the first time it's needed
@@ -220,15 +225,6 @@ public class Server extends AbstractNetServer {
 	public static void setDefaultAcceptTimeout(int defaultAcceptTimeout) {
 		Server.defaultAcceptTimeout = defaultAcceptTimeout;
 	}
-
-	public static int getDefaultConnectionTimeout() {
-		return defaultConnectionTimeout;
-	}
-
-	public static void setDefaultConnectionTimeout(int defaultConnectionTimeout) {
-		Server.defaultConnectionTimeout = defaultConnectionTimeout;
-	}
-
 
 	/** Names a client may use to ask for TLS: TLS, SSL, TLS-C, TLS-P, TLSv1.3, SSLv3... (any case) */
 	private static final Pattern TLS_MECHANISM = Pattern.compile("(?i)(TLS|SSL)([-_V].*)?");
@@ -410,40 +406,20 @@ public class Server extends AbstractNetServer {
 		IProcessor recorded = null;
 		IProcessor session = null;
 		try {
-			if( !isClientAllowed(client) ) {
-				logInfo("Refusing connection from "+client+": not in "+PROPERTY_ALLOWED_CLIENTS);
-				return;
-			}
-			// parley-core's maxConnections, counted here as the active sessions
-			int max = getMaxConnections();
-			if( max > 0 && activeClients.size() >= max ) {
-				logInfo("Rejecting connection from "+socket+", "+activeClients.size()+" clients active (max="+max+")");
-				rejectBusy(socket);
-				return;
-			}
-			if( !tryAcquireClient(client) ) {
-				logInfo("Rejecting connection from "+socket+", "+getClientConnections(client)+" from this address (max="+getMaxConnectionsPerClient()+")");
-				rejectBusy(socket);
+			Admission admission = admit(client, socket);
+			if( admission != Admission.ADMITTED ) {
+				if( admission == Admission.BUSY ) {
+					rejectBusy(socket);
+				}
 				return;
 			}
 			clientAcquired = true;
 
-			if( isTcpNoDelay() ) {
-				// Request / response protocols: don't let Nagle delay small replies
-				try {
-					socket.setTcpNoDelay(true);
-				} catch (SocketException e) {
-					logDebug("Can't set TCP_NODELAY", e);
-				}
-			}
-
-			if( isKeepAlive() ) {
-				// keepAlive property (parley-core, default false): notice clients that vanish without closing
-				try {
-					socket.setKeepAlive(true);
-				} catch (SocketException e) {
-					logDebug("Can't set SO_KEEPALIVE", e);
-				}
+			try {
+				// the socket options (tcpNoDelay, keepAlive, soLinger, socketTimeout) from AbstractCoreServer
+				configure(socket);
+			} catch (SocketException e) {
+				logDebug("Can't set the socket options", e);
 			}
 
 			IConnection conn = getConnectionFactory().getConnection(socket);
@@ -452,8 +428,8 @@ public class Server extends AbstractNetServer {
 				conn.setSecure(true);
 			}
 			// Apply the server read timeout unless the factory already set one.
-			if( conn.getTimeout() <= 0 && getConnectionTimeout() > 0 ) {
-				conn.setTimeout(getConnectionTimeout());
+			if( conn.getTimeout() <= 0 && getSocketTimeout() > 0 ) {
+				conn.setTimeout(getSocketTimeout());
 			}
 
 			IProcessor proc = getProcessor();
@@ -477,11 +453,9 @@ public class Server extends AbstractNetServer {
 			}
 			activeClients.put(socket,proc);
 			sessionTasks.put(proc, java.util.Collections.newSetFromMap(new ConcurrentHashMap<BaseThread, Boolean>()));
-			if( client != null ) {
-				//  before start(): the session may end (removeClient) before this thread goes on
-				clientAddresses.put(proc, client);
-				recorded = proc;
-			}
+			//  before start(): the session may end (removeClient) before this thread goes on
+			clientAddresses.put(proc, new Reservation(client));
+			recorded = proc;
 			proc.start();
 			handedOff = true;
 			startLoginTimer(proc);
@@ -498,7 +472,7 @@ public class Server extends AbstractNetServer {
 					if( recorded != null ) {
 						clientAddresses.remove(recorded);
 					}
-					releaseClient(client);
+					releaseConnection(client);
 				}
 			}
 		}
@@ -510,10 +484,10 @@ public class Server extends AbstractNetServer {
 	 * would start a handshake on the accept thread. 
 	 */
 	protected void rejectBusy(Socket socket) {
-		String msg = getServerBusyMessage();
-		if( msg != null && !msg.isEmpty() && !(socket instanceof SSLSocket)) {
+		byte[] reply = busyReply();
+		if( reply != null && !(socket instanceof SSLSocket)) {
 			try {
-				socket.getOutputStream().write((msg+"\r\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+				socket.getOutputStream().write(reply);
 				socket.getOutputStream().flush();
 			} catch (Exception e) {
 				// Ignore, we're closing it anyway
@@ -940,18 +914,6 @@ public class Server extends AbstractNetServer {
 
 
 	/**
-	 * Read timeout (SO_TIMEOUT) applied to each accepted connection 
-	 * unless the connection factory already set one. 0 = wait forever.
-	 */
-	public int getConnectionTimeout() {
-		return connectionTimeout;
-	}
-
-	public void setConnectionTimeout(int milliSeconds) {
-		this.connectionTimeout = milliSeconds;
-	}
-
-	/**
 	 * @return how long (ms) a session may send nothing before it is closed. A session of the session
 	 * loop ({@link AbstractCommandProcessor}) checks this itself every second and says goodbye
 	 * (replyClosing(IDLE)); any other processor is closed by the admin check ({@link #setAdminFrequency(long)}).
@@ -1104,9 +1066,9 @@ public class Server extends AbstractNetServer {
 
 	/** Give back a session's per-client place (once: later calls find nothing to release). */
 	private void releaseClientOf(IProcessor processor) {
-		java.net.InetAddress client = processor == null ? null : clientAddresses.remove(processor);
-		if( client != null ) {
-			releaseClient(client);
+		Reservation reservation = processor == null ? null : clientAddresses.remove(processor);
+		if( reservation != null ) {
+			releaseConnection(reservation.client);
 		}
 	}
 

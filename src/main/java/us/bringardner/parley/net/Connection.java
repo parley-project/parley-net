@@ -56,7 +56,6 @@ public abstract class Connection extends BaseObject implements IConnection {
 	private volatile ILineReader reader;
 	private volatile ILineWriter writer;
 	private Server server;
-	private boolean debug;
 	private int timeout;
 	private boolean secure;
 	private volatile SocketFactory socketFactory;
@@ -346,13 +345,6 @@ public abstract class Connection extends BaseObject implements IConnection {
 		return ret;
 	}
 
-	public boolean isDebug() {
-		return debug;
-	}
-
-	public void setDebug(boolean trueOrFalse) {
-		this.debug = trueOrFalse;
-	}
 
 	public void setServer(Server server) {
 		this.server = server;

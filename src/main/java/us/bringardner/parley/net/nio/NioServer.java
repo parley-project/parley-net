@@ -366,15 +366,11 @@ public class NioServer extends AbstractNetServer {
 			sc.configureBlocking(false);
 			InetAddress client = sc.getRemoteAddress() instanceof InetSocketAddress
 					? ((InetSocketAddress)sc.getRemoteAddress()).getAddress() : null;
-			if( !isClientAllowed(client) ) {
-				logInfo("Refusing connection from "+client+": not in "+PROPERTY_ALLOWED_CLIENTS);
-				IoUtils.closeQuietly(sc);
-				return;
-			}
-			if( !tryAcquireConnection(client) ) {
-				logInfo("Rejecting connection from "+sc.getRemoteAddress()+", "+getActiveConnections()+" clients active (max="+getMaxConnections()
-						+"), "+getClientConnections(client)+" from this address (max="+getMaxConnectionsPerClient()+")");
-				rejectBusy(sc);
+			Admission admission = admit(client, sc.getRemoteAddress());
+			if( admission != Admission.ADMITTED ) {
+				if( admission == Admission.BUSY ) {
+					rejectBusy(sc);
+				}
 				IoUtils.closeQuietly(sc);
 				return;
 			}
@@ -435,10 +431,10 @@ public class NioServer extends AbstractNetServer {
 	 * The busy message is sent with one non-blocking write (it fits an empty socket buffer).
 	 */
 	protected void rejectBusy(SocketChannel sc) {
-		String msg = getServerBusyMessage();
-		if( msg != null && !msg.isEmpty() ) {
+		byte[] reply = busyReply();
+		if( reply != null ) {
 			try {
-				sc.write(ByteBuffer.wrap((msg+"\r\n").getBytes(StandardCharsets.UTF_8)));
+				sc.write(ByteBuffer.wrap(reply));
 			} catch (IOException e) {
 				// Ignore, we're closing it anyway
 			}

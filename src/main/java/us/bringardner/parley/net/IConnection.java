@@ -57,18 +57,7 @@ public interface IConnection extends ILineReader, ILineWriter {
 	 * @return The Socket 
 	 */
 	public Socket getSocket();
-	
-	
-	/**
-	 * @param True if the connection should make a recording of the dialog between 
-	 * the client and the Processor.
-	 */
-	public void setDebug(boolean trueOrFalse);
-	
-	/**
-	 * @return The currents status of the Debug flag.
-	 */
-	public boolean isDebug();
+
 	
 	
 	

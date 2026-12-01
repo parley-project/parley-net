@@ -69,4 +69,12 @@ public class TestAbstractNetServer {
 		nio.setMaxIdleTime(5678);
 		assertEquals(5678, nio.getMaxIdleTime());
 	}
+
+	@Test
+	public void testServerReadTimeoutIsTheParents() {
+		Server svr = new Server(0, "tabsTimeout");
+		assertEquals(60000, svr.getSocketTimeout());
+		svr.setSocketTimeout(1234);
+		assertEquals(1234, svr.getSocketTimeout());
+	}
 }
