@@ -132,7 +132,9 @@ public class DataStoreTest {
 	public void testBadLocationLeavesNoDataStoreAndAnErrorWithoutTheQuery() {
 		TestServer s = new TestServer();
 		s.setDataStoreLocation("filesource:/x?sourcetype=nosuchtype&password=secret123");
-		assertNull(s.prepare(), "a server that doesn't need a data store still starts");
+		Throwable problem = s.prepare();
+		assertNotNull(problem, "a data store that was named and can't be opened stops the start");
+		assertEquals(s.getDataStoreError(), problem.getMessage());
 		assertNull(s.getDataStore());
 		String err = s.getDataStoreError();
 		assertNotNull(err);

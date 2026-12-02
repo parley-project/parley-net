@@ -8,8 +8,8 @@
   `getDataStoreError()` and the `dataStore` property** (`PROPERTY_DATA_STORE`): the directory where a server keeps its data, on any
   file system. The property is one string, a `filesource:` URL or a path on the default file system, made into a `FileSource`
   when the server prepares to start. A FileSource given by code wins over text, and text over the property. This class makes it
-  but doesn't require it; a server that needs one checks it (`AbstractMailServer` will, for the mail suite). A bad value leaves
-  `getDataStore()` null and says why in `getDataStoreError()`; a URL's query (connection settings, secrets) is never in the
+  but doesn't require it; a server that needs one checks it (`AbstractMailServer` will, for the mail suite). A value that is set but can't
+  be opened stops the start (`prepareToStart` reports it) and is also in `getDataStoreError()`; a URL's query (connection settings, secrets) is never in the
   message or in `getDataStoreLocation()`. A server that keeps data adds `dataStoreDescriptor()` to its settings.
   `<server>.dataStore` is in `settings.list`.
 

@@ -258,13 +258,19 @@ public abstract class AbstractNetServer extends AbstractCoreServer {
 
 	/**
 	 * Makes the DataStore from the setting (after the settings files are read), and checks the settings.
-	 * It makes it but doesn't insist on it: a server that needs one says so in its own start.
+	 * It doesn't insist on having one (a server that needs one says so in its own start), but a DataStore that
+	 * was named and can't be opened is a problem: the server doesn't start.
 	 */
 	@Override
 	protected Throwable prepareToStart() {
 		Throwable ret = super.prepareToStart();
 		if( ret == null ) {
 			openDataStore();
+			if( dataStoreError != null ) {
+				// not having a DataStore is up to each server, but one that was named and can't be opened is a
+				// configuration error: the server doesn't start
+				ret = new IllegalStateException(dataStoreError);
+			}
 		}
 		return ret;
 	}
