@@ -15,6 +15,7 @@ parley.net.client.trustFile
 <server>.frameTimeout
 <server>.maxIdleTime
 <server>.maxLineLength
+<server>.requireTls
 <server>.reuseAddress
 <server>.reactorCount
 <server>.initialInputBuffer
