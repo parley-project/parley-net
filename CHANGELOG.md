@@ -2,6 +2,11 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Added (2026-12-02: a protocol's own default idle time)
+
+- **`AbstractNetServer.getDefaultMaxIdleTime()`** (protected; 24 hours unless overridden): what `maxIdleTime` is when it is not set, and the
+  default its descriptor shows. POP3 (10 minutes) and IMAP (30) override it, in place of their own `autologout` setting.
+
 ### Changed (2026-12-02: the longest line is a server setting)
 
 - **`AbstractNetServer.getMaxLineLength()` / `setMaxLineLength(int)` and the `maxLineLength` property** (bytes, default 64 KB,

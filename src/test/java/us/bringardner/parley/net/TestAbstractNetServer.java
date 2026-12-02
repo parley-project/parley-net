@@ -71,6 +71,22 @@ public class TestAbstractNetServer {
 	}
 
 	@Test
+	public void testAProtocolMayHaveItsOwnDefaultIdleTime() {
+		Server svr = new Server(0, "tabsOwnIdle") {
+			@Override
+			protected long getDefaultMaxIdleTime() {
+				return 10 * 60 * 1000L;
+			}
+		};
+		assertEquals(10 * 60 * 1000L, svr.getMaxIdleTime());
+		for(us.bringardner.parley.core.setting.SettingDescriptor d : svr.getSettingDescriptors()) {
+			if( d.getKey().equals(AbstractNetServer.PROPERTY_MAX_IDLE_TIME) ) {
+				assertEquals("10m", d.getDefaultValue());
+			}
+		}
+	}
+
+	@Test
 	public void testServerReadTimeoutIsTheParents() {
 		Server svr = new Server(0, "tabsTimeout");
 		assertEquals(60000, svr.getSocketTimeout());

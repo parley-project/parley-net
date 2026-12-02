@@ -138,10 +138,20 @@ public abstract class AbstractNetServer extends AbstractCoreServer {
 	public long getMaxIdleTime() {
 		Long ret = maxIdleTime;
 		if( ret == null ) {
-			ret = Math.max(0, getDuration(propertyName(PROPERTY_MAX_IDLE_TIME), DEFAULT_MAX_IDLE_TIME));
+			ret = Math.max(0, getDuration(propertyName(PROPERTY_MAX_IDLE_TIME), getDefaultMaxIdleTime()));
 			maxIdleTime = ret;
 		}
 		return ret;
+	}
+
+	/**
+	 * @return the idle time (ms) of a server whose {@value #PROPERTY_MAX_IDLE_TIME} is not set, shown as the
+	 * setting's default: {@link #DEFAULT_MAX_IDLE_TIME} unless the protocol has its own (POP3's is 10 minutes,
+	 * IMAP's 30)
+	 * @since 2.0.0
+	 */
+	protected long getDefaultMaxIdleTime() {
+		return DEFAULT_MAX_IDLE_TIME;
 	}
 
 	/** @param milliSeconds see {@link #getMaxIdleTime()}, in place of the property; 0 = never */
@@ -540,7 +550,7 @@ public abstract class AbstractNetServer extends AbstractCoreServer {
 		ret.add(SettingDescriptor.builder(PROPERTY_MAX_IDLE_TIME, SettingType.TIME_SPAN)
 				.label("Idle time")
 				.description("How long a connection may have no reads or writes before the server gives up on it. 0 means never.")
-				.defaultValue(Durations.format(DEFAULT_MAX_IDLE_TIME))
+				.defaultValue(Durations.format(getDefaultMaxIdleTime()))
 				.min(0)
 				.setter(value -> setMaxIdleTime(Durations.parse(value)))
 				.getter(() -> Durations.format(getMaxIdleTime()))
