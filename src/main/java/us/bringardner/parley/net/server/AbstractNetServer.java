@@ -31,7 +31,6 @@ import java.util.UUID;
 import java.net.InetAddress;
 
 import java.util.List;
-import us.bringardner.parley.core.util.SocketOptions;
 import us.bringardner.parley.core.setting.SettingDescriptor;
 import us.bringardner.parley.core.setting.SettingType;
 import us.bringardner.parley.core.util.Durations;
@@ -497,30 +496,14 @@ public abstract class AbstractNetServer extends AbstractCoreServer {
 	}
 
 	/**
-	 * The settings of AbstractCoreServer and, added here, the ones every server of parley-net has: its
-	 * class, {@link Server} or {@link us.bringardner.parley.net.nio.NioServer}, adds its own after
-	 * these. (A lambda such as {@code value -> setTcpNoDelay(Boolean.parseBoolean(value))} is a setter:
-	 * it is called with the value as text and gives it to the server.)
+	 * The settings of AbstractCoreServer and, added here, the one every server of parley-net has
+	 * (the idle time): its class, {@link Server} or {@link us.bringardner.parley.net.nio.NioServer},
+	 * adds its own after it. (A lambda such as {@code value -> setMaxIdleTime(Durations.parse(value))}
+	 * is a setter: it is called with the value as text and gives it to the server.)
 	 */
 	@Override
 	public List<SettingDescriptor> getSettingDescriptors() {
 		List<SettingDescriptor> ret = super.getSettingDescriptors();
-		ret.add(SettingDescriptor.builder(PROPERTY_REUSE_ADDRESS, SettingType.TRUE_FALSE)
-				.label("Reuse address")
-				.description("Let the server bind its port again right after it stopped.")
-				.defaultValue("true")
-				.advanced(true)
-				.setter(value -> setReuseAddress(Boolean.parseBoolean(value)))
-				.getter(() -> String.valueOf(isReuseAddress()))
-				.build());
-		ret.add(SettingDescriptor.builder(SocketOptions.PROPERTY_TCP_NO_DELAY, SettingType.TRUE_FALSE)
-				.label("TCP no delay")
-				.description("Send small packets at once instead of waiting to fill them.")
-				.defaultValue("true")
-				.advanced(true)
-				.setter(value -> setTcpNoDelay(Boolean.parseBoolean(value)))
-				.getter(() -> String.valueOf(isTcpNoDelay()))
-				.build());
 		ret.add(SettingDescriptor.builder(PROPERTY_MAX_IDLE_TIME, SettingType.TIME_SPAN)
 				.label("Idle time")
 				.description("How long a connection may have no reads or writes before the server gives up on it. 0 means never.")

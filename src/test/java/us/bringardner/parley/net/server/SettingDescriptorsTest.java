@@ -54,7 +54,7 @@ public class SettingDescriptorsTest {
 		Set<String> keys = keys(blocking());
 		assertTrue(keys.contains("port"), "AbstractCoreServer's");
 		assertTrue(keys.contains("backlog"), "AbstractCoreServer's");
-		assertTrue(keys.contains("tcpNoDelay"), "AbstractNetServer's");
+		assertTrue(keys.contains("tcpNoDelay"), "AbstractCoreServer's");
 		assertTrue(keys.contains("virtualThreads"), "Server's");
 		assertFalse(keys.contains("reactorCount"), "NioServer's, not Server's");
 	}
@@ -69,7 +69,7 @@ public class SettingDescriptorsTest {
 	}
 
 	@Test
-	public void bothServersShareTheSettingsOfAbstractNetServer() {
+	public void bothServersShareTheSettingsOfTheirBaseClasses() {
 		Set<String> blocking = keys(blocking());
 		Set<String> nio = keys(nio());
 		for(String key : new String[] { "reuseAddress", "tcpNoDelay", "maxIdleTime" }) {
