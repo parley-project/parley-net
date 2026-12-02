@@ -22,6 +22,7 @@
   be opened stops the start (`prepareToStart` reports it) and is also in `getDataStoreError()`; a URL's query (connection settings, secrets) is never in the
   message or in `getDataStoreLocation()`. A server that keeps data adds `dataStoreDescriptor()` to its settings.
   `<server>.dataStore` is in `settings.list`.
+  A server with fallback prefixes (an `ftps` server's `parley.ftp`) reads `dataStore` and `sharedStore` the way it reads other shared settings.
 
 ### Added (2026-12-02: a protocol's own default idle time)
 

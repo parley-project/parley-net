@@ -240,7 +240,7 @@ public abstract class AbstractNetServer extends AbstractCoreServer {
 		}
 		String text = dataStoreText;
 		if( text == null ) {
-			text = getProperty(propertyName(PROPERTY_DATA_STORE));
+			text = getInheritedProperty(PROPERTY_DATA_STORE);
 		}
 		return text == null || text.trim().isEmpty() ? null : us.bringardner.parley.files.FileSourceFactory.safe(text.trim());
 	}
@@ -297,7 +297,7 @@ public abstract class AbstractNetServer extends AbstractCoreServer {
 	public us.bringardner.parley.net.lock.Sharing getStoreSharing() {
 		us.bringardner.parley.net.lock.Sharing ret = storeSharing;
 		if( ret == null ) {
-			String text = getProperty(propertyName(PROPERTY_SHARED_STORE));
+			String text = getInheritedProperty(PROPERTY_SHARED_STORE);
 			ret = text == null || text.isBlank() ? getDefaultStoreSharing()
 					: us.bringardner.parley.net.lock.Sharing.parse(text);
 		}
@@ -322,7 +322,7 @@ public abstract class AbstractNetServer extends AbstractCoreServer {
 		if( storeSharing != null ) {
 			return true;
 		}
-		String text = getProperty(propertyName(PROPERTY_SHARED_STORE));
+		String text = getInheritedProperty(PROPERTY_SHARED_STORE);
 		return text != null && !text.isBlank();
 	}
 
@@ -413,7 +413,7 @@ public abstract class AbstractNetServer extends AbstractCoreServer {
 		}
 		String text = dataStoreText;
 		if( text == null ) {
-			text = getProperty(propertyName(PROPERTY_DATA_STORE));
+			text = getInheritedProperty(PROPERTY_DATA_STORE);
 		}
 		if( text == null || text.trim().isEmpty() ) {
 			dataStore = null;
