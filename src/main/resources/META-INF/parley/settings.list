@@ -13,6 +13,7 @@ parley.net.client.trustFile
 
 # Every server's, under its prefix (Server, NioServer, IBaseServer, FileUserRegistry)
 <server>.frameTimeout
+<server>.dataStore
 <server>.maxIdleTime
 <server>.maxLineLength
 <server>.requireTls

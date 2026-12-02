@@ -96,6 +96,14 @@ public abstract class AbstractNetServer extends AbstractCoreServer {
 	/** Default for {@link #getMaxLineLength()}: 64 KB */
 	public static final int DEFAULT_MAX_LINE_LENGTH = 64*1024;
 
+	/**
+	 * Property: where the server keeps its data, the DataStore: a {@code filesource:} URL or a path on the
+	 * default file system (see {@link #getDataStore()}). A server that keeps its data in a directory adds
+	 * {@link #dataStoreDescriptor()} to its settings; one that doesn't never shows it.
+	 * @since 2.0.0
+	 */
+	public static final String PROPERTY_DATA_STORE = "dataStore";
+
 	// Why the last start() failed (null if it started or is still starting)
 	protected volatile Throwable startupError;
 
@@ -104,6 +112,17 @@ public abstract class AbstractNetServer extends AbstractCoreServer {
 
 	// null until set, or until read from the maxLineLength property the first time it's needed
 	private volatile Integer maxLineLength;
+
+	/** The DataStore: given by code, or made from {@link #dataStoreText} when the server prepares to start */
+	private volatile us.bringardner.parley.files.FileSource dataStore;
+	/** True when the application gave the DataStore ({@link #setDataStore}): the settings never replace it */
+	private volatile boolean dataStoreGiven;
+	/** The location set by {@link #setDataStoreLocation}, or null: the property is read instead */
+	private volatile String dataStoreText;
+	/** The text the DataStore was made from, so the same text doesn't make it again */
+	private volatile String dataStoreMadeFrom;
+	/** Why the DataStore couldn't be made, or null */
+	private volatile String dataStoreError;
 
 	private volatile String serverBusyMessage;
 
@@ -142,6 +161,146 @@ public abstract class AbstractNetServer extends AbstractCoreServer {
 			maxIdleTime = ret;
 		}
 		return ret;
+	}
+
+	// ------------------------------------------------------------------ the DataStore
+
+	/**
+	 * The DataStore: where this server keeps its data, a directory on any file system. What is inside it,
+	 * and how it is arranged, is the server's own business. The application gives it with
+	 * {@link #setDataStore(us.bringardner.parley.files.FileSource)}, or the server makes it from the
+	 * {@value #PROPERTY_DATA_STORE} setting when it prepares to start ({@link #prepareToStart()}).
+	 * <p>
+	 * Before that a server can't count on a DataStore: this is only what code gave it. This class makes
+	 * it but doesn't require it, because not every server keeps data. A server that needs one checks it
+	 * ({@link #getDataStoreError()} says why it couldn't be made).
+	 *
+	 * @return the DataStore, or null if there is none (yet)
+	 * @since 2.0.0
+	 */
+	public us.bringardner.parley.files.FileSource getDataStore() {
+		return dataStore;
+	}
+
+	/**
+	 * Use this directory as the DataStore, in place of the setting. The server keeps it as it is: the
+	 * settings never replace it. Several servers can be given the same one.
+	 *
+	 * @param store the DataStore, or null to go back to the setting
+	 * @since 2.0.0
+	 */
+	public void setDataStore(us.bringardner.parley.files.FileSource store) {
+		synchronized (this) {
+			this.dataStore = store;
+			this.dataStoreGiven = store != null;
+			this.dataStoreMadeFrom = null;
+			this.dataStoreError = null;
+		}
+	}
+
+	/**
+	 * Name the DataStore with text, as the {@value #PROPERTY_DATA_STORE} setting does: a {@code filesource:}
+	 * URL or a path on the default file system. It becomes a FileSource when the server prepares to start;
+	 * the same text again changes nothing.
+	 *
+	 * @param location the URL or path, or null to read the setting
+	 * @since 2.0.0
+	 */
+	public void setDataStoreLocation(String location) {
+		this.dataStoreText = location == null || location.trim().isEmpty() ? null : location.trim();
+	}
+
+	/**
+	 * @return where the DataStore is, as text that is safe to show (a URL without its query, where connection
+	 * settings and secrets would be), or null if there is none
+	 * @since 2.0.0
+	 */
+	public String getDataStoreLocation() {
+		us.bringardner.parley.files.FileSource store = dataStore;
+		if( store != null ) {
+			return us.bringardner.parley.files.FileSourceFactory.safe(store.getAbsolutePath());
+		}
+		String text = dataStoreText;
+		if( text == null ) {
+			text = getProperty(propertyName(PROPERTY_DATA_STORE));
+		}
+		return text == null || text.trim().isEmpty() ? null : us.bringardner.parley.files.FileSourceFactory.safe(text.trim());
+	}
+
+	/**
+	 * @return why the DataStore named by the setting couldn't be made when the server prepared to start
+	 * (the message never holds a URL's query), or null
+	 * @since 2.0.0
+	 */
+	public String getDataStoreError() {
+		return dataStoreError;
+	}
+
+	/**
+	 * The setting for the DataStore, for a server that keeps its data in one to add in
+	 * {@link #getSettingDescriptors()}.
+	 *
+	 * @since 2.0.0
+	 */
+	protected SettingDescriptor dataStoreDescriptor() {
+		return SettingDescriptor.builder(PROPERTY_DATA_STORE, SettingType.TEXT)
+				.label("Data store")
+				.description("Where the server keeps its data: a directory on any file system, as a path on the default file system "
+						+ "or a filesource: URL that names the file system and its connection settings. Empty: the server's own default.")
+				.defaultValue("")
+				.setter(value -> setDataStoreLocation(value))
+				.getter(() -> {
+					String ret = getDataStoreLocation();
+					return ret == null ? "" : ret;
+				})
+				.build();
+	}
+
+	/**
+	 * Makes the DataStore from the setting (after the settings files are read), and checks the settings.
+	 * It makes it but doesn't insist on it: a server that needs one says so in its own start.
+	 */
+	@Override
+	protected Throwable prepareToStart() {
+		Throwable ret = super.prepareToStart();
+		if( ret == null ) {
+			openDataStore();
+		}
+		return ret;
+	}
+
+	private synchronized void openDataStore() {
+		if( dataStoreGiven ) {
+			return;
+		}
+		String text = dataStoreText;
+		if( text == null ) {
+			text = getProperty(propertyName(PROPERTY_DATA_STORE));
+		}
+		if( text == null || text.trim().isEmpty() ) {
+			dataStore = null;
+			dataStoreMadeFrom = null;
+			dataStoreError = null;
+			return;
+		}
+		text = text.trim();
+		if( dataStore != null && text.equals(dataStoreMadeFrom) ) {
+			return;
+		}
+		try {
+			dataStore = us.bringardner.parley.files.FileSource.of(text);
+			dataStoreMadeFrom = text;
+			dataStoreError = null;
+		} catch(IOException | RuntimeException e) {
+			dataStore = null;
+			dataStoreMadeFrom = null;
+			String safe = us.bringardner.parley.files.FileSourceFactory.safe(text);
+			String why = e.getMessage() == null ? e.toString() : e.getMessage();
+			// a file system's message may repeat the URL, and its query holds the connection settings
+			why = why.replace(text, safe);
+			dataStoreError = "Can't open the data store "+safe+" ("+propertyName(PROPERTY_DATA_STORE)+"): "+why;
+			logError(dataStoreError);
+		}
 	}
 
 	/**
