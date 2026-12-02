@@ -40,6 +40,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocket;
 
+import java.util.List;
+import us.bringardner.parley.core.setting.SettingDescriptor;
+import us.bringardner.parley.core.setting.SettingType;
 import us.bringardner.parley.core.BaseThread;
 import us.bringardner.parley.core.LogContext;
 import us.bringardner.parley.core.NamedThreadFactory;
@@ -1027,6 +1030,20 @@ public class Server extends AbstractNetServer {
 		return activeClients;
 	}
 
-
+	/** The settings of AbstractNetServer and, added here, the one only this server has. */
+	@Override
+	public List<SettingDescriptor> getSettingDescriptors() {
+		List<SettingDescriptor> ret = super.getSettingDescriptors();
+		ret.add(SettingDescriptor.builder(PROPERTY_VIRTUAL_THREADS, SettingType.CHOICE)
+				.label("Virtual threads")
+				.description("Run each session on a virtual thread. AUTO uses them on Java 24 and later.")
+				.defaultValue(DEFAULT_VIRTUAL_THREADS.name())
+				.allowed("OFF", "ON", "AUTO")
+				.advanced(true)
+				.setter(value -> setVirtualThreads(VirtualThreads.valueOf(value.toUpperCase(java.util.Locale.ROOT))))
+				.getter(() -> getVirtualThreads().name())
+				.build());
+		return ret;
+	}
 
 }

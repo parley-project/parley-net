@@ -50,6 +50,10 @@ import java.util.function.Supplier;
 
 import javax.net.ssl.SSLEngine;
 
+import java.util.List;
+import us.bringardner.parley.core.setting.SettingDescriptor;
+import us.bringardner.parley.core.setting.SettingType;
+import us.bringardner.parley.core.util.Durations;
 import us.bringardner.parley.core.LogContext;
 import us.bringardner.parley.core.util.AbstractCoreServer;
 import us.bringardner.parley.core.util.SocketOptions;
@@ -687,5 +691,66 @@ public class NioServer extends AbstractNetServer {
 	}
 
 	// ------------------------------------------------------------------ users
+
+	/** The settings of AbstractNetServer and, added here, the ones only this server has. */
+	@Override
+	public List<SettingDescriptor> getSettingDescriptors() {
+		List<SettingDescriptor> ret = super.getSettingDescriptors();
+		ret.add(SettingDescriptor.builder(PROPERTY_RECEIVE_BUFFER_SIZE, SettingType.WHOLE_NUMBER)
+				.label("Receive buffer size")
+				.description("SO_RCVBUF in bytes for accepted sockets. 0 uses the system's default.")
+				.defaultValue("0")
+				.min(0)
+				.advanced(true)
+				.setter(value -> setReceiveBufferSize(Integer.parseInt(value)))
+				.getter(() -> String.valueOf(getReceiveBufferSize()))
+				.build());
+		ret.add(SettingDescriptor.builder(PROPERTY_SEND_BUFFER_SIZE, SettingType.WHOLE_NUMBER)
+				.label("Send buffer size")
+				.description("SO_SNDBUF in bytes for accepted sockets. 0 uses the system's default.")
+				.defaultValue("0")
+				.min(0)
+				.advanced(true)
+				.setter(value -> setSendBufferSize(Integer.parseInt(value)))
+				.getter(() -> String.valueOf(getSendBufferSize()))
+				.build());
+		ret.add(SettingDescriptor.builder(PROPERTY_REACTOR_COUNT, SettingType.WHOLE_NUMBER)
+				.label("Reactor threads")
+				.description("How many threads wait for connections to have something to read.")
+				.defaultValue(String.valueOf(DEFAULT_REACTOR_COUNT))
+				.min(1)
+				.advanced(true)
+				.setter(value -> setReactorCount(Integer.parseInt(value)))
+				.getter(() -> String.valueOf(getReactorCount()))
+				.build());
+		ret.add(SettingDescriptor.builder(PROPERTY_FRAME_TIMEOUT, SettingType.TIME_SPAN)
+				.label("Frame timeout")
+				.description("The most time a frame may take to arrive once its first byte is here. 0 means no limit.")
+				.defaultValue("0")
+				.min(0)
+				.advanced(true)
+				.setter(value -> setFrameTimeout(Durations.parse(value)))
+				.getter(() -> Durations.format(getFrameTimeout()))
+				.build());
+		ret.add(SettingDescriptor.builder(PROPERTY_INITIAL_INPUT_BUFFER, SettingType.WHOLE_NUMBER)
+				.label("First input buffer")
+				.description("The size in bytes of a connection's input buffer when it starts.")
+				.defaultValue(String.valueOf(NioConnection.DEFAULT_INITIAL_INPUT_BUFFER))
+				.min(1)
+				.advanced(true)
+				.setter(value -> setInitialInputBuffer(Integer.parseInt(value)))
+				.getter(() -> String.valueOf(getInitialInputBuffer()))
+				.build());
+		ret.add(SettingDescriptor.builder(PROPERTY_MAX_INPUT_BUFFER, SettingType.WHOLE_NUMBER)
+				.label("Largest input buffer")
+				.description("The most bytes a connection's input buffer may grow to, which must hold the largest frame.")
+				.defaultValue(String.valueOf(NioConnection.DEFAULT_MAX_INPUT_BUFFER))
+				.min(1)
+				.advanced(true)
+				.setter(value -> setMaxInputBuffer(Integer.parseInt(value)))
+				.getter(() -> String.valueOf(getMaxInputBuffer()))
+				.build());
+		return ret;
+	}
 
 }
