@@ -255,6 +255,33 @@ public abstract class AbstractNetServer extends AbstractCoreServer {
 	}
 
 	/**
+	 * A place a server keeps something, named by a setting, for a server to call once its DataStore is made
+	 * ({@link #prepareToStart()} has run): a {@code filesource:} URL names its own file system and is used as it is; any
+	 * other text is a path inside the DataStore ({@code /pub} and {@code pub} are both its folder {@code pub}); with no
+	 * DataStore it is a path on the default file system.
+	 *
+	 * @param text the URL or path
+	 * @return the place, not yet made if it doesn't exist
+	 * @throws IOException if the file system can't be reached
+	 * @since 2.0.0
+	 */
+	protected us.bringardner.parley.files.FileSource resolveInDataStore(String text) throws IOException {
+		String t = text.trim();
+		if( us.bringardner.parley.files.FileSourceFactory.isUrl(t) ) {
+			return us.bringardner.parley.files.FileSource.of(t);
+		}
+		us.bringardner.parley.files.FileSource store = dataStore;
+		if( store == null ) {
+			return us.bringardner.parley.files.FileSourceFactory.getDefaultFactory().createFileSource(t);
+		}
+		String rel = t.replace('\\', '/');
+		while( rel.startsWith("/") ) {
+			rel = rel.substring(1);
+		}
+		return rel.isEmpty() ? store : store.getChild(rel);
+	}
+
+	/**
 	 * The setting for the DataStore, for a server that keeps its data in one to add in
 	 * {@link #getSettingDescriptors()}.
 	 *
