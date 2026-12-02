@@ -85,19 +85,8 @@ public class Server extends AbstractNetServer {
 	private final Map<IProcessor, java.util.Set<BaseThread>> sessionTasks = new ConcurrentHashMap<IProcessor, java.util.Set<BaseThread>>();
 	private final AtomicInteger taskNumber = new AtomicInteger();
 
-	/** What the server keeps about a session for its log lines: its ID, when it began, why the server closed it. */
-	private static final class SessionRecord {
-		final String id;
-		final long started = System.currentTimeMillis();
-		volatile String closeReason;
-
-		SessionRecord(String id) {
-			this.id = id;
-		}
-	}
-
 	/** Every session from the time it is accepted until removeClient(), for its ID and its disconnect line. */
-	private final Map<IProcessor, SessionRecord> sessions = new ConcurrentHashMap<IProcessor, SessionRecord>();
+	private final java.util.Set<IProcessor> sessions = ConcurrentHashMap.newKeySet();
 	/** How long the stopping server waits for session tasks to end, see {@link #setTaskStopWait(long)}. */
 	public static final long DEFAULT_TASK_STOP_WAIT = 5000;
 	private volatile long taskStopWait = DEFAULT_TASK_STOP_WAIT;
@@ -220,13 +209,9 @@ public class Server extends AbstractNetServer {
 		return new IConnectionFactory() {
 			@Override
 			public IConnection getConnection(Socket socket) throws IOException {
-				Connection ret = new Connection(socket, true) {
-					@Override
-					public SSLContext getSSLContext(String sslOrTls) throws IOException {
-						// the name (TLS, SSL, ...) is the client's way of asking for TLS; the server has one context
-						return Server.this.getSSLContext();
-					}
-				};
+				Connection ret = new Connection(socket, true);
+				// the server has one TLS context; the name a client asks for (TLS, SSL, ...) does not change it
+				ret.setContext(Server.this);
 				return ret;
 			}
 		};
@@ -380,10 +365,6 @@ public class Server extends AbstractNetServer {
 			if( socket instanceof SSLSocket && !conn.isSecure()) {
 				// TLS from the first byte: commands can see it, and STARTTLS is refused instead of nesting TLS
 				conn.setSecure(true);
-			}
-			// Apply the server read timeout unless the factory already set one.
-			if( conn.getTimeout() <= 0 && getSocketTimeout() > 0 ) {
-				conn.setTimeout(getSocketTimeout());
 			}
 
 			IProcessor proc = getProcessor();
@@ -775,10 +756,9 @@ public class Server extends AbstractNetServer {
 	 * @since 2.0.0
 	 */
 	protected Thread closeSession(final IProcessor proc, final CloseReason reason) {
-		SessionRecord record = sessions.get(proc);
-		if( record != null && record.closeReason == null ) {
+		if( sessions.contains(proc) ) {
 			// for the session's disconnect line
-			record.closeReason = SessionLog.reason(reason);
+			proc.getSession().setCloseReason(SessionLog.reason(reason));
 		}
 		final IConnection con = proc.getConnection();
 		final Thread goodbye = goodbyeThreads.newThread(new Runnable() {
@@ -949,13 +929,14 @@ public class Server extends AbstractNetServer {
 	 * everything logged for it from here on, and the "Connected from" line is logged. Accept thread.
 	 */
 	private void beginSession(IProcessor proc, Socket socket) {
-		SessionRecord record = new SessionRecord(SessionLog.nextId(getName()));
-		sessions.put(proc, record);
+		SessionState state = proc.getSession();
+		state.setId(SessionLog.nextId(getName()));
+		sessions.add(proc);
 		if( proc instanceof BaseThread ) {
 			// the session's own thread logs with the ID (LogContext), and so do the session's own messages
-			((BaseThread) proc).setLogContext(record.id);
+			((BaseThread) proc).setLogContext(state.getId());
 		}
-		try (LogContext.Scope scope = LogContext.enter(record.id)) {
+		try (LogContext.Scope scope = LogContext.enter(state.getId())) {
 			logInfo(SessionLog.connected(socket.getInetAddress(), socket.getPort()));
 		}
 	}
@@ -966,19 +947,17 @@ public class Server extends AbstractNetServer {
 	 * session's ({@link AbstractProcessor#getCloseReason()}), else the one given.
 	 */
 	private void endSession(IProcessor proc, String reason) {
-		SessionRecord record = sessions.remove(proc);
-		if( record == null ) {
+		if( !sessions.remove(proc) ) {
 			return;
 		}
-		String why = record.closeReason;
-		if( why == null && proc instanceof AbstractProcessor ) {
-			why = ((AbstractProcessor) proc).getCloseReason();
-		}
+		SessionState state = proc.getSession();
+		// the reason the server closed the session with, else the one the session gave
+		String why = state.getCloseReason();
 		if( why == null ) {
 			why = stopping ? SessionLog.REASON_SERVER_STOPPING : reason;
 		}
-		try (LogContext.Scope scope = LogContext.enter(record.id)) {
-			logInfo(SessionLog.disconnected(why, System.currentTimeMillis()-record.started));
+		try (LogContext.Scope scope = LogContext.enter(state.getId())) {
+			logInfo(SessionLog.disconnected(why, System.currentTimeMillis()-state.getStarted()));
 		}
 	}
 
@@ -989,8 +968,7 @@ public class Server extends AbstractNetServer {
 	 * @since 2.0.0
 	 */
 	public String getSessionId(IProcessor proc) {
-		SessionRecord record = proc == null ? null : sessions.get(proc);
-		return record == null ? null : record.id;
+		return proc != null && sessions.contains(proc) ? proc.getSession().getId() : null;
 	}
 
 	public void removeClient(IProcessor processor) {

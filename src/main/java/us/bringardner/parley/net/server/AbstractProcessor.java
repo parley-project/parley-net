@@ -44,14 +44,8 @@ public abstract class AbstractProcessor extends BaseThread implements IProcessor
 	private IConnection connection;
 	private Server server;
 	private Map<String, Object> sessionValues = new HashMap<String, Object>();
-	/** Why the session is ending, see {@link #setCloseReason(String)} */
-	private volatile String closeReason;
-	/** Who is asking; made on first use, guarded by requesterLock */
-	private Requester requester;
-	private final Object requesterLock = new Object();
+	private final SessionState session = new SessionState();
 	private volatile String pendingGreeting;
-	/** This connection's failed logins; made on first use, guarded by requesterLock */
-	private LoginFailures loginFailures;
 	
 	public AbstractProcessor() {
 	}
@@ -71,32 +65,37 @@ public abstract class AbstractProcessor extends BaseThread implements IProcessor
 
 	
 	
+	/** @return what this session knows about itself: its ID, close reason, requester and failed logins */
+	@Override
+	public final SessionState getSession() {
+		return session;
+	}
+
 	/** Made on first use from the connection; says the connection is secure once TLS has started. */
 	@Override
 	public final Requester getRequester() {
-		synchronized (requesterLock) {
-			IConnection con = getConnection();
-			boolean secure = con != null && con.isSecure();
-			if( requester == null ) {
-				Socket socket = con == null ? null : con.getSocket();
-				InetAddress client = socket == null ? null : socket.getInetAddress();
-				int localPort = socket == null ? 0 : socket.getLocalPort();
-				Server svr = getServer();
-				String serverName = svr == null || svr.getPropertyPrefix() == null ? "" : svr.getPropertyPrefix();
-				requester = Requester.connected(client, localPort, secure, Requester.Transport.TCP, serverName);
-			} else if( requester.isSecure() != secure ) {
-				requester = requester.withSecure(secure);
-			}
-			return requester;
-		}
+		return session.getRequester(isConnectionSecure(), this::newRequester);
+	}
+
+	private boolean isConnectionSecure() {
+		IConnection con = getConnection();
+		return con != null && con.isSecure();
+	}
+
+	private Requester newRequester() {
+		IConnection con = getConnection();
+		Socket socket = con == null ? null : con.getSocket();
+		InetAddress client = socket == null ? null : socket.getInetAddress();
+		int localPort = socket == null ? 0 : socket.getLocalPort();
+		Server svr = getServer();
+		String serverName = svr == null || svr.getPropertyPrefix() == null ? "" : svr.getPropertyPrefix();
+		return Requester.connected(client, localPort, isConnectionSecure(), Requester.Transport.TCP, serverName);
 	}
 
 	/** Doesn't make a requester just to say nobody is logged in. */
 	@Override
 	public final ParleyPrincipal getPrincipal() {
-		synchronized (requesterLock) {
-			return requester == null ? null : requester.getPrincipal();
-		}
+		return session.getPrincipal();
 	}
 
 	@Override
@@ -107,9 +106,7 @@ public abstract class AbstractProcessor extends BaseThread implements IProcessor
 		}
 		AuthenticationResult result = svr.authenticate(credential);
 		if( result.getStatus() == AuthenticationResult.Status.AUTHENTICATED ) {
-			synchronized (requesterLock) {
-				requester = getRequester().loggedIn(result);
-			}
+			session.loggedIn(result, isConnectionSecure(), this::newRequester);
 		}
 		logInfo(SessionLog.login(credential, result));
 		LoginFailures failures = getLoginFailures();
@@ -141,9 +138,7 @@ public abstract class AbstractProcessor extends BaseThread implements IProcessor
 	 * @since 2.0.0
 	 */
 	public void setCloseReason(String reason) {
-		if( reason != null && closeReason == null ) {
-			closeReason = reason;
-		}
+		session.setCloseReason(reason);
 	}
 
 	/**
@@ -151,7 +146,7 @@ public abstract class AbstractProcessor extends BaseThread implements IProcessor
 	 * @since 2.0.0
 	 */
 	public String getCloseReason() {
-		return closeReason;
+		return session.getCloseReason();
 	}
 
 	/**
@@ -159,12 +154,7 @@ public abstract class AbstractProcessor extends BaseThread implements IProcessor
 	 * (it isn't an {@link AbstractCoreServer})
 	 */
 	protected LoginFailures getLoginFailures() {
-		synchronized (requesterLock) {
-			if( loginFailures == null && getServer() instanceof AbstractCoreServer ) {
-				loginFailures = new LoginFailures((AbstractCoreServer) getServer());
-			}
-			return loginFailures;
-		}
+		return session.getLoginFailures(getServer());
 	}
 
 	/** @return true once this connection has had as many failed logins as the application allows */
@@ -187,11 +177,7 @@ public abstract class AbstractProcessor extends BaseThread implements IProcessor
 
 	@Override
 	public final void logout() {
-		synchronized (requesterLock) {
-			if( requester != null ) {
-				requester = requester.loggedOut();
-			}
-		}
+		session.loggedOut();
 	}
 
 	public void setServer(Server server) {
@@ -202,10 +188,7 @@ public abstract class AbstractProcessor extends BaseThread implements IProcessor
 	/** A new connection has a new requester, with nobody logged in. */
 	public void setConnection(IConnection connection) {
 		this.connection = connection;
-		synchronized (requesterLock) {
-			requester = null;
-			loginFailures = null;
-		}
+		session.reset();
 	}
 
 	public IConnection getConnection() {

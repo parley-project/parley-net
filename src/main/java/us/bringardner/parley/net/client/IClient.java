@@ -41,6 +41,10 @@ public interface IClient extends IConnection {
 
 	public abstract boolean isConnected();
 
+	public void setSocketFactory(javax.net.SocketFactory factory);
+
+	public javax.net.SocketFactory getSocketFactory();
+
 	public abstract boolean connect() throws IOException;
 
 	public abstract void close() throws IOException;

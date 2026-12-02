@@ -154,14 +154,7 @@ public class TestNetFrameworkWithPropertyAuth {
 
 			public IConnection getConnection(Socket socket) throws IOException {
 
-				return new Connection(socket,true) {
-
-					@Override
-					public SSLContext getSSLContext(String sslOrTsl)throws IOException {
-						return null;
-					}
-
-				};
+				return new Connection(socket, true);
 			}
 		});
 

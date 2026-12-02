@@ -59,6 +59,7 @@ import us.bringardner.parley.iam.Requester;
 import us.bringardner.parley.io.IoUtils;
 import us.bringardner.parley.net.server.LoginFailures;
 import us.bringardner.parley.net.server.SessionLog;
+import us.bringardner.parley.net.server.SessionState;
 
 /**
  * A connection on a non-blocking SocketChannel, served by one {@link NioReactor}.
@@ -87,8 +88,8 @@ public class NioConnection extends BaseObject implements INioConnection {
 	private final long id = NEXT_ID.incrementAndGet();
 	/** The ID in front of this session's log lines; null for a client connection */
 	private final String sessionId;
-	/** Why the connection is being closed, see {@link #setCloseReason(String)} */
-	private volatile String closeReason;
+	/** The session's ID, why it is closing, who is asking and who is logged in, failed logins */
+	private final SessionState session = new SessionState();
 	/** Set while a handler call runs that closes the connection by default (onIdle, onDeadline) */
 	private volatile String closingBecause;
 	private final SocketChannel channel;
@@ -100,9 +101,6 @@ public class NioConnection extends BaseObject implements INioConnection {
 	private final long maxIdleTime;
 	private final Map<String,Object> attributes = new ConcurrentHashMap<String, Object>();
 	private volatile IFrameDecoder decoder;
-	/** Who is asking; made on first use, guarded by requesterLock */
-	private Requester requester;
-	private final Object requesterLock = new Object();
 	private volatile SelectionKey key;
 	private volatile CompletableFuture<INioConnection> connectFuture;
 	private final TlsLayer.EngineFactory engineFactory;
@@ -137,8 +135,6 @@ public class NioConnection extends BaseObject implements INioConnection {
 	private volatile boolean closeAfterFlush;
 	private volatile boolean connected;
 	private volatile boolean readingPaused;
-	/** This connection's failed logins; null for a client connection, which has no server */
-	private final LoginFailures loginFailures;
 	/** After a refused login: nothing is sent until the failure delay has passed */
 	private volatile boolean outputHeld;
 	/** After a refused login: nothing is read until the delay has passed (for good once too many) */
@@ -191,7 +187,7 @@ public class NioConnection extends BaseObject implements INioConnection {
 		this.server = server;
 		// a server's connection is a session: its ID is in front of everything logged for it
 		this.sessionId = server == null ? null : SessionLog.id(server.getName(), id);
-		this.loginFailures = server == null ? null : new LoginFailures(server);
+		this.session.setId(sessionId);
 		this.dispatcher = new SerialExecutor(handlerExecutor);
 		this.maxInputBuffer = Math.max(1, maxInputBuffer);
 		this.in = ByteBuffer.allocate(Math.max(1, Math.min(initialInputBuffer, this.maxInputBuffer)));
@@ -244,9 +240,7 @@ public class NioConnection extends BaseObject implements INioConnection {
 	 * Says why the connection is being closed, for its "Disconnected" line. The first reason given is kept.
 	 */
 	void setCloseReason(String reason) {
-		if( reason != null && closeReason == null ) {
-			closeReason = reason;
-		}
+		session.setCloseReason(reason);
 	}
 
 	@Override
@@ -393,7 +387,7 @@ public class NioConnection extends BaseObject implements INioConnection {
 		if( sessionId != null ) {
 			// with the session's ID, whichever thread closes it
 			try (LogContext.Scope scope = LogContext.enter(sessionId)) {
-				String why = closeReason != null ? closeReason : closingBecause;
+				String why = session.getCloseReason() != null ? session.getCloseReason() : closingBecause;
 				if( why == null && server.isStopping() ) {
 					why = SessionLog.REASON_SERVER_STOPPING;
 				}
@@ -465,26 +459,22 @@ public class NioConnection extends BaseObject implements INioConnection {
 	/** Made on first use; says the connection is secure once TLS has started. */
 	@Override
 	public final Requester getRequester() {
-		synchronized (requesterLock) {
-			boolean secure = isSecure();
-			if( requester == null ) {
-				InetAddress client = null;
-				SocketAddress remote = getRemoteAddress();
-				if( remote instanceof InetSocketAddress ) {
-					client = ((InetSocketAddress) remote).getAddress();
-				}
-				int localPort = 0;
-				SocketAddress local = getLocalAddress();
-				if( local instanceof InetSocketAddress ) {
-					localPort = ((InetSocketAddress) local).getPort();
-				}
-				String serverName = server == null || server.getPropertyPrefix() == null ? "" : server.getPropertyPrefix();
-				requester = Requester.connected(client, localPort, secure, Requester.Transport.TCP, serverName);
-			} else if( requester.isSecure() != secure ) {
-				requester = requester.withSecure(secure);
-			}
-			return requester;
+		return session.getRequester(isSecure(), this::newRequester);
+	}
+
+	private Requester newRequester() {
+		InetAddress client = null;
+		SocketAddress remote = getRemoteAddress();
+		if( remote instanceof InetSocketAddress ) {
+			client = ((InetSocketAddress) remote).getAddress();
 		}
+		int localPort = 0;
+		SocketAddress local = getLocalAddress();
+		if( local instanceof InetSocketAddress ) {
+			localPort = ((InetSocketAddress) local).getPort();
+		}
+		String serverName = server == null || server.getPropertyPrefix() == null ? "" : server.getPropertyPrefix();
+		return Requester.connected(client, localPort, isSecure(), Requester.Transport.TCP, serverName);
 	}
 
 	/**
@@ -499,12 +489,10 @@ public class NioConnection extends BaseObject implements INioConnection {
 		}
 		AuthenticationResult result = server.authenticate(credential);
 		if( result.getStatus() == AuthenticationResult.Status.AUTHENTICATED ) {
-			synchronized (requesterLock) {
-				requester = getRequester().loggedIn(result);
-			}
+			session.loggedIn(result, isSecure(), this::newRequester);
 		}
 		logInfo(SessionLog.login(credential, result));
-		if( loginFailures.record(result) ) {
+		if( session.getLoginFailures(server).record(result) ) {
 			holdAfterFailedLogin();
 		}
 		return result;
@@ -520,7 +508,8 @@ public class NioConnection extends BaseObject implements INioConnection {
 		if( sessionId != null ) {
 			logInfo(SessionLog.loginRefused(reason));
 		}
-		if( loginFailures != null && loginFailures.record(result) ) {
+		LoginFailures failures = session.getLoginFailures(server);
+		if( failures != null && failures.record(result) ) {
 			holdAfterFailedLogin();
 		}
 		return result;
@@ -533,7 +522,7 @@ public class NioConnection extends BaseObject implements INioConnection {
 	 */
 	@Override
 	public boolean isTooManyLoginFailures() {
-		return loginFailures != null && loginFailures.isTooMany();
+		return session.isTooManyLoginFailures(server);
 	}
 
 	/**
@@ -544,12 +533,13 @@ public class NioConnection extends BaseObject implements INioConnection {
 	 * everything is sent.
 	 */
 	private void holdAfterFailedLogin() {
-		boolean tooMany = loginFailures.isTooMany();
+		LoginFailures failures = session.getLoginFailures(server);
+		boolean tooMany = failures.isTooMany();
 		int generation = ++holdGeneration;
 		outputHeld = true;
 		inputHeld = true;
 		reactor.execute(this::updateInterest);
-		reactor.schedule(() -> endLoginHold(generation, tooMany), loginFailures.getDelayMillis());
+		reactor.schedule(() -> endLoginHold(generation, tooMany), failures.getDelayMillis());
 	}
 
 	/** The failure delay has passed. Reactor thread. */
@@ -579,19 +569,13 @@ public class NioConnection extends BaseObject implements INioConnection {
 
 	@Override
 	public final void logout() {
-		synchronized (requesterLock) {
-			if( requester != null ) {
-				requester = requester.loggedOut();
-			}
-		}
+		session.loggedOut();
 	}
 
 	/** Doesn't make a requester just to say nobody is logged in. */
 	@Override
 	public final ParleyPrincipal getPrincipal() {
-		synchronized (requesterLock) {
-			return requester == null ? null : requester.getPrincipal();
-		}
+		return session.getPrincipal();
 	}
 
 	@Override

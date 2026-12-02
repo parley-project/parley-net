@@ -54,12 +54,7 @@ public class GoodbyeAfterReplyTest {
 		}));
 		TestServer svr = new TestServer("GoodbyeServer");
 		svr.setAcceptTimeout(200);
-		svr.setConnectionFactory(socket -> new Connection(socket, true) {
-			@Override
-			public javax.net.ssl.SSLContext getSSLContext(String sslOrTsl) throws IOException {
-				throw new IOException("no TLS in this test");
-			}
-		});
+		svr.setConnectionFactory(socket -> new Connection(socket, true));
 		svr.setProcessorFactory(() -> new AbstractCommandProcessor() {
 			private static final long serialVersionUID = 1L;
 

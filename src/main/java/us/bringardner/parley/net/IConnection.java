@@ -30,7 +30,6 @@ package us.bringardner.parley.net;
 import java.io.IOException;
 import java.net.Socket;
 
-import javax.net.SocketFactory;
 
 import us.bringardner.parley.io.ILineReader;
 import us.bringardner.parley.io.ILineWriter;
@@ -61,9 +60,6 @@ public interface IConnection extends ILineReader, ILineWriter {
 	
 	
 	
-	
-	public  void setSocketFactory(SocketFactory factory);
-	public  SocketFactory getSocketFactory();
 	
 	public void setSecure(boolean newSecure);
 	public boolean isSecure();

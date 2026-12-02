@@ -78,11 +78,10 @@ public class TestServerSslContext {
 		svr.setProtocol(CONFIGURED);
 		// StartTls asks the server for a context by name, like FTP's AUTH TLS and SMTP's STARTTLS
 		final TestServer server = svr;
-		svr.setConnectionFactory(socket -> new Connection(socket, true) {
-			@Override
-			public SSLContext getSSLContext(String sslOrTsl) throws IOException {
-				return server.getSSLContext();
-			}
+		svr.setConnectionFactory(socket -> {
+			Connection con = new Connection(socket, true);
+			con.setContext(server);
+			return con;
 		});
 		ServerTestSupport.start(svr);
 	}

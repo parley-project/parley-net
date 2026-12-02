@@ -48,17 +48,17 @@ import us.bringardner.parley.io.LFLineWriter;
 import us.bringardner.parley.net.server.Server;
 import us.bringardner.parley.io.IoUtils;
 
-public abstract class Connection extends BaseObject implements IConnection {
+public class Connection extends BaseObject implements IConnection {
 
 	private volatile Socket socket;
 	// volatile: close() may be called from another thread (e.g. Server.doAdmin) while the processor is reading
 	private final java.util.concurrent.locks.ReentrantLock writeLinesLock = new java.util.concurrent.locks.ReentrantLock();
 	private volatile ILineReader reader;
 	private volatile ILineWriter writer;
-	private Server server;
+	/** The TLS configuration (key, trust, protocol) used by negotiateSecureSocket */
+	private volatile SecureBaseObject context;
 	private int timeout;
 	private boolean secure;
-	private volatile SocketFactory socketFactory;
 	private int outBufSize = 1024*10;
 	private volatile SSLSocket sslSocket;
 	private boolean useCRLF=true;
@@ -127,22 +127,13 @@ public abstract class Connection extends BaseObject implements IConnection {
 			throw new IOException("No SSLContext available for "+sslOrTsl);
 		}
 
-		SSLSocketFactory factory = ctx.getSocketFactory();
-		Socket plain = getSocket();
-		boolean clientMode = isClientMode();
-		//  The host name check is made by configureClientSsl (below), which subclasses may change
-		SSLSocket tmp = TlsSockets.layer(ctx, plain, getPeerHost(), clientMode, false, false);
+		SSLSocket tmp = createTlsSocket(ctx, getSocket());
 		// Some clients don;t support v1.3
 		String[] forced = SecureBaseObject.getForcedTlsProtocols();
 		if( forced != null ) {
 			tmp.setEnabledProtocols(forced);
 		}
-
-		if( clientMode ) {
-			configureClientSsl(tmp);
-		} else {
-			tmp.setWantClientAuth(false);
-		}
+		configureTls(tmp);
 		try {
 			tmp.startHandshake();
 		} catch (SSLHandshakeException e) {
@@ -156,44 +147,61 @@ public abstract class Connection extends BaseObject implements IConnection {
 		}
 		sslSocket = tmp;
 		secure = true;
-		//  Any new connections (e.g. FTP style data connections) will be secure.
-		//  Set after the handshake so a failed negotiation leaves the factory unchanged.
-		setSocketFactory(factory);
+		//  Set after the handshake so a failed negotiation leaves anything the subclass keeps unchanged.
+		tlsNegotiated(ctx);
 
 		configureStreams();
 	}
 
 	/**
-	 * @return true if this end of the connection is the client (TLS client mode). The server side returns false.
+	 * Layer TLS over the plain socket. This end is the TLS server; Client makes the client side.
 	 */
-	protected boolean isClientMode() {
-		return false;
+	protected SSLSocket createTlsSocket(SSLContext ctx, Socket plain) throws IOException {
+		return TlsSockets.layer(ctx, plain, null, false, false, false);
 	}
 
 	/**
-	 * @return the host name of the peer, used for TLS SNI and host name verification in client mode.
+	 * Settings made before the handshake. This end is the TLS server and does not ask for a
+	 * certificate from the other end.
 	 */
-	protected String getPeerHost() {
-		return null;
+	protected void configureTls(SSLSocket sock) {
+		sock.setWantClientAuth(false);
 	}
 
 	/**
-	 * @return true if the peer's certificate must match getPeerHost() (client mode only).
+	 * Called after the handshake succeeded and this connection is secure.
 	 */
-	protected boolean isVerifyHostname() {
-		return false;
+	protected void tlsNegotiated(SSLContext ctx) {
 	}
 
 	/**
-	 * Apply client side TLS settings before the handshake.
+	 * @return the TLS configuration set with {@link #setContext(SecureBaseObject)}, or null if
+	 *         none has been set
 	 */
-	protected void configureClientSsl(SSLSocket sock) {
-		if( isVerifyHostname() && getPeerHost() != null ) {
-			TlsSockets.configureClient(sock, getPeerHost(), true);
+	public SecureBaseObject getContext() {
+		return context;
+	}
+
+	/**
+	 * The TLS configuration (key, trust, protocol) {@link #negotiateSecureSocket(String)} uses.
+	 * A server gives its own.
+	 */
+	public void setContext(SecureBaseObject context) {
+		this.context = context;
+	}
+
+	/**
+	 * @return the SSLContext negotiateSecureSocket uses: the one of the context set with
+	 *         {@link #setContext(SecureBaseObject)}
+	 * @throws IOException if there is no context
+	 */
+	public SSLContext getSSLContext(String sslOrTsl) throws IOException {
+		SecureBaseObject ctx = context;
+		if( ctx == null ) {
+			throw new IOException("No TLS context set for this connection");
 		}
+		return ctx.getSSLContext();
 	}
-	
-	public abstract SSLContext getSSLContext(String sslOrTsl) throws IOException ;
 
 
 	private void configureStreams() throws IOException {
@@ -246,22 +254,6 @@ public abstract class Connection extends BaseObject implements IConnection {
 	
 	public void setSecure(boolean secure) {
 		this.secure = secure;
-	}
-
-	public SocketFactory getSocketFactory() {
-		if( socketFactory == null ) {
-			synchronized(this) {
-				if( socketFactory == null ) {
-					socketFactory = SocketFactory.getDefault();
-				}
-			}
-		}
-
-		return socketFactory;
-	}
-
-	public void setSocketFactory(SocketFactory socketFactory) {
-		this.socketFactory = socketFactory;
 	}
 
 	public int getTimeout() {
@@ -333,10 +325,6 @@ public abstract class Connection extends BaseObject implements IConnection {
 	}
 
 
-	public Server getServer() {
-		return server;
-	}
-
 	public Socket getSocket() {
 		Socket ret = socket;
 		if( sslSocket != null ) {
@@ -346,10 +334,6 @@ public abstract class Connection extends BaseObject implements IConnection {
 	}
 
 
-	public void setServer(Server server) {
-		this.server = server;
-	}
-
 	public void setSocket(Socket socket) throws IOException {
 		this.socket = socket;
 		connectTime = System.currentTimeMillis();
@@ -357,8 +341,13 @@ public abstract class Connection extends BaseObject implements IConnection {
 			logDebug("Connection from "+socket);
 			configureStreams();
 			int to = getTimeout();
-			logDebug("Setting timeout = "+to);
-			socket.setSoTimeout(to);
+			if( to > 0 ) {
+				logDebug("Setting timeout = "+to);
+				socket.setSoTimeout(to);
+			} else {
+				// No timeout asked for: keep what the socket has (a server sets one when it accepts)
+				timeout = socket.getSoTimeout();
+			}
 		} catch (SocketException e) {
 			soTimeoutFailed(e);
 		}
@@ -436,14 +425,6 @@ public abstract class Connection extends BaseObject implements IConnection {
 		openWriter().write(line);		
 	}
 	
-
-	public final ILineReader getReader() {
-		return reader;
-	}
-
-	public final ILineWriter getWriter() {
-		return writer;
-	}
 
 	public final int inputAvailable() throws IOException {
 		return openReader().inputAvailable();

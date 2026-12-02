@@ -80,12 +80,7 @@ public class TestBatchedWrites {
 	}
 
 	private static Connection connection(FakeSocket socket) throws IOException {
-		return new Connection(socket, true) {
-			@Override
-			public SSLContext getSSLContext(String sslOrTsl) {
-				return null;
-			}
-		};
+		return new Connection(socket, true);
 	}
 
 	private static final List<String> LINES = Arrays.asList("211-Features:", " MDTM", " MLST type*;size*;", " SIZE", "211 End");

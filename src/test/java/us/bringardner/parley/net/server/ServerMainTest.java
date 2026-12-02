@@ -100,12 +100,7 @@ public class ServerMainTest {
 				return "test.sm.configFile";
 			}
 		};
-		s.setConnectionFactory(socket -> new us.bringardner.parley.net.Connection(socket, true) {
-			@Override
-			public javax.net.ssl.SSLContext getSSLContext(String sslOrTls) {
-				return null;
-			}
-		});
+		s.setConnectionFactory(socket -> new us.bringardner.parley.net.Connection(socket, true));
 		s.setProcessorFactory(() -> new AbstractCommandProcessor() {
 			private static final long serialVersionUID = 1L;
 

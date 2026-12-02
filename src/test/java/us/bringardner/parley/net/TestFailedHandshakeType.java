@@ -131,12 +131,8 @@ public class TestFailedHandshakeType {
 			Future<IOException> server = pool.submit(() -> {
 				try (Socket accepted = listener.accept()) {
 					accepted.setSoTimeout(10000);
-					Connection con = new Connection(accepted, true) {
-						@Override
-						public SSLContext getSSLContext(String sslOrTsl) throws IOException {
-							return svr.getSSLContext();
-						}
-					};
+					Connection con = new Connection(accepted, true);
+					con.setContext(svr);
 					try {
 						con.negotiateSecureSocket("TLS");
 						return null;

@@ -36,6 +36,7 @@ import javax.net.ssl.TrustManager;
 
 import us.bringardner.parley.core.util.TrustAllCertificates;
 import us.bringardner.parley.core.SecureBaseObject;
+import us.bringardner.parley.core.util.TlsSockets;
 import us.bringardner.parley.net.Connection;
 import us.bringardner.parley.io.IoUtils;
 
@@ -58,7 +59,7 @@ public class Client extends Connection implements IClient {
 	public static final String PROPERTY_READ_TIMEOUT = "readTimeout";
 	public static final String PROPERTY_CONNECT_TIMEOUT = "connectTimeout";
 
-	private volatile SecureBaseObject context;
+	private volatile SocketFactory socketFactory;
 	/**
 	 * The default TLS contexts, one per protocol and trust mode, shared by every Client in the
 	 * JVM. Sessions are cached per context, so a client that reconnects to the same server can
@@ -100,21 +101,20 @@ public class Client extends Connection implements IClient {
 	
 	
 	/**
-	 * @return the TLS configuration set with {@link #setContext(SecureBaseObject)}, or null if
-	 * this client uses the shared default one
+	 * @return the factory used to open the socket (and, after TLS was negotiated, the TLS factory for
+	 *         secondary connections). The default one if none was set.
 	 */
-	public SecureBaseObject getContext() {
-		return context;
+	public SocketFactory getSocketFactory() {
+		if( socketFactory == null ) {
+			synchronized(this) {
+				if( socketFactory == null ) {
+					socketFactory = SocketFactory.getDefault();
+				}
+			}
+		}
+		return socketFactory;
 	}
 
-	/**
-	 * Use this TLS configuration instead of the shared default. Reuse the same object for
-	 * several clients (or reconnects) to let them resume TLS sessions.
-	 * @param context the configuration, or null for the shared default
-	 */
-	public void setContext(SecureBaseObject context) {
-		this.context = context;
-	}
 	/* (non-Javadoc)
 	 * @see us.bringardner.net.impl.client.ConnectionI#getHost()
 	 */
@@ -293,14 +293,13 @@ public class Client extends Connection implements IClient {
 		this.trustAllCertificates = trustAll;
 		// Use the default context for the new trust mode on the next negotiation (as before,
 		// this also drops a context set with setContext)
-		context = null;
+		setContext(null);
 	}
 
 	/**
 	 * When true (the default) the server certificate must match the host name used to connect.
 	 * Ignored when trust all certificates is enabled.
 	 */
-	@Override
 	public boolean isVerifyHostname() {
 		return verifyHostname && !trustAllCertificates;
 	}
@@ -312,9 +311,8 @@ public class Client extends Connection implements IClient {
 	/**
 	 * Setting a factory explicitly replaces the one connect() would otherwise go back to.
 	 */
-	@Override
 	public void setSocketFactory(SocketFactory socketFactory) {
-		super.setSocketFactory(socketFactory);
+		this.socketFactory = socketFactory;
 		if( !negotiating ) {
 			connectSocketFactory = null;
 		}
@@ -345,18 +343,46 @@ public class Client extends Connection implements IClient {
 		SocketFactory tmp = connectSocketFactory;
 		if( tmp != null ) {
 			connectSocketFactory = null;
-			super.setSocketFactory(tmp);
+			this.socketFactory = tmp;
 		}
 	}
 
+	/**
+	 * @return the host name of the server, used for TLS SNI and host name verification.
+	 */
+	protected String getPeerHost() {
+		return getHost();
+	}
+
+	/**
+	 * This end is the TLS client.
+	 */
 	@Override
-	protected boolean isClientMode() {
-		return true;
+	protected SSLSocket createTlsSocket(SSLContext ctx, Socket plain) throws IOException {
+		//  The host name check is made by configureClientSsl (below), which subclasses may change
+		return TlsSockets.layer(ctx, plain, getPeerHost(), true, false, false);
 	}
 
 	@Override
-	protected String getPeerHost() {
-		return getHost();
+	protected void configureTls(SSLSocket sock) {
+		configureClientSsl(sock);
+	}
+
+	/**
+	 * Apply client side TLS settings before the handshake.
+	 */
+	protected void configureClientSsl(SSLSocket sock) {
+		if( isVerifyHostname() && getPeerHost() != null ) {
+			TlsSockets.configureClient(sock, getPeerHost(), true);
+		}
+	}
+
+	/**
+	 * Any new connections (e.g. FTP style data connections) will be secure.
+	 */
+	@Override
+	protected void tlsNegotiated(SSLContext ctx) {
+		setSocketFactory(ctx.getSocketFactory());
 	}
 
 	/**
@@ -370,7 +396,7 @@ public class Client extends Connection implements IClient {
 	@Override
 	public SSLContext getSSLContext(String sslOrTsl) throws IOException {
 		String protocol = sslOrTsl == null ? "TLS" : sslOrTsl;
-		SecureBaseObject ctx = context;
+		SecureBaseObject ctx = getContext();
 		if( ctx != null ) {
 			synchronized (ctx) {
 				// only when it really changes: setProtocol discards the context

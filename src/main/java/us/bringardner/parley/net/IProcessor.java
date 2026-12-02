@@ -83,6 +83,9 @@ public interface IProcessor extends Runnable, LoginSession {
 	 */
 	public Server getServer();
 
+	/** @return what this session knows about itself: its ID, close reason, requester and failed logins */
+	public us.bringardner.parley.net.server.SessionState getSession();
+
 	/**
 	 *  Process an incoming connection.
 	 *  
