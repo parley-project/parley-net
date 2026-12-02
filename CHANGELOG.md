@@ -2,6 +2,16 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Added (2026-12-02: telling a server how its store is shared)
+
+- **`AbstractNetServer.setStoreSharing(Sharing)` / `getStoreSharing()`, `isStoreSharingTold()`, `setServerId(String)` / `getServerId()`
+  and the `sharedStore` and `serverId` properties** (`PROPERTY_SHARED_STORE`, `PROPERTY_SERVER_ID`): only the application knows
+  whether other servers use a server's store, so it tells the server, in code or in the setting. Not told, a server's sharing is
+  `getDefaultStoreSharing()` (protected, `off`; the mail suite will say `host`), and its id is made of the host, its name and its
+  port. `isStoreSharingRequired()` (protected, false) lets a protocol refuse to start until it is told. `storeSharingDescriptors()`
+  gives the two settings to a server that keeps a store. `FtpServer` still has its own versions of these; it moves to these when
+  it adopts the DataStore.
+
 ### Added (2026-12-02: the DataStore)
 
 - **`AbstractNetServer.getDataStore()` / `setDataStore(FileSource)`, `getDataStoreLocation()` / `setDataStoreLocation(String)`,

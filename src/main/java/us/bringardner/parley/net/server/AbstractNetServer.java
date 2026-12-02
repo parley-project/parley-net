@@ -104,6 +104,19 @@ public abstract class AbstractNetServer extends AbstractCoreServer {
 	 */
 	public static final String PROPERTY_DATA_STORE = "dataStore";
 
+	/**
+	 * Property: how the servers that use this server's store are let in ({@code off}, {@code host} or {@code cluster}), see
+	 * {@link #getStoreSharing()}.
+	 * @since 2.0.0
+	 */
+	public static final String PROPERTY_SHARED_STORE = "sharedStore";
+
+	/**
+	 * Property: this server's id among the servers that share its store, see {@link #getServerId()}.
+	 * @since 2.0.0
+	 */
+	public static final String PROPERTY_SERVER_ID = "serverId";
+
 	// Why the last start() failed (null if it started or is still starting)
 	protected volatile Throwable startupError;
 
@@ -123,6 +136,11 @@ public abstract class AbstractNetServer extends AbstractCoreServer {
 	private volatile String dataStoreMadeFrom;
 	/** Why the DataStore couldn't be made, or null */
 	private volatile String dataStoreError;
+
+	/** Given by the application ({@link #setStoreSharing}), or null: the setting is read */
+	private volatile us.bringardner.parley.net.lock.Sharing storeSharing;
+	/** Given by the application ({@link #setServerId}), or null: the setting is read */
+	private volatile String serverId;
 
 	private volatile String serverBusyMessage;
 
@@ -256,6 +274,117 @@ public abstract class AbstractNetServer extends AbstractCoreServer {
 				.build();
 	}
 
+	// ------------------------------------------------------------------ sharing a store
+
+	/**
+	 * Tell this server how the servers that use its store are let in. Only the application knows whether any
+	 * others do, so it is the application's to say, here or with the {@value #PROPERTY_SHARED_STORE} setting.
+	 * Read when the server starts.
+	 *
+	 * @param sharing the sharing, or null to read the setting
+	 * @since 2.0.0
+	 */
+	public void setStoreSharing(us.bringardner.parley.net.lock.Sharing sharing) {
+		this.storeSharing = sharing;
+	}
+
+	/**
+	 * @return how the servers that use this server's store are let in: what the application gave, else the
+	 * {@value #PROPERTY_SHARED_STORE} setting, else {@link #getDefaultStoreSharing()}
+	 * @throws IllegalArgumentException if the setting isn't {@code off}, {@code host} or {@code cluster}
+	 * @since 2.0.0
+	 */
+	public us.bringardner.parley.net.lock.Sharing getStoreSharing() {
+		us.bringardner.parley.net.lock.Sharing ret = storeSharing;
+		if( ret == null ) {
+			String text = getProperty(propertyName(PROPERTY_SHARED_STORE));
+			ret = text == null || text.isBlank() ? getDefaultStoreSharing()
+					: us.bringardner.parley.net.lock.Sharing.parse(text);
+		}
+		return ret;
+	}
+
+	/**
+	 * @return what {@link #getStoreSharing()} is when the application hasn't said: {@code off}, which keeps a second
+	 * server out of the store. A protocol that knows better (the mail suite shares one store on its host) overrides it.
+	 * @since 2.0.0
+	 */
+	protected us.bringardner.parley.net.lock.Sharing getDefaultStoreSharing() {
+		return us.bringardner.parley.net.lock.Sharing.OFF;
+	}
+
+	/**
+	 * @return true if the application has said how the store is shared (in code or in the setting), as opposed to
+	 * {@link #getStoreSharing()} being the default
+	 * @since 2.0.0
+	 */
+	public boolean isStoreSharingTold() {
+		if( storeSharing != null ) {
+			return true;
+		}
+		String text = getProperty(propertyName(PROPERTY_SHARED_STORE));
+		return text != null && !text.isBlank();
+	}
+
+	/**
+	 * A server that can't run safely unless it is told how its store is shared says so here, and then doesn't
+	 * start until it is told ({@link #isStoreSharingTold()}). Most servers can't know that, so the default is no.
+	 *
+	 * @since 2.0.0
+	 */
+	protected boolean isStoreSharingRequired() {
+		return false;
+	}
+
+	/**
+	 * @param id this server's id among the servers that share its store, or null to read the setting
+	 * @since 2.0.0
+	 */
+	public void setServerId(String id) {
+		this.serverId = id;
+	}
+
+	/**
+	 * @return this server's id among the servers that share its store: what the application gave, else the
+	 * {@value #PROPERTY_SERVER_ID} setting, else one made of the host, this server's name and its port
+	 * @since 2.0.0
+	 */
+	public String getServerId() {
+		String ret = serverId;
+		if( ret == null ) {
+			ret = getProperty(propertyName(PROPERTY_SERVER_ID));
+		}
+		return us.bringardner.parley.net.lock.StoreLocks.serverIdOf(ret, getName(), getPort());
+	}
+
+	/**
+	 * The settings for sharing a store, for a server that keeps one to add in {@link #getSettingDescriptors()}.
+	 *
+	 * @since 2.0.0
+	 */
+	protected java.util.List<SettingDescriptor> storeSharingDescriptors() {
+		java.util.List<SettingDescriptor> ret = new java.util.ArrayList<>();
+		ret.add(SettingDescriptor.builder(PROPERTY_SHARED_STORE, SettingType.CHOICE)
+				.label("Shared store")
+				.description("How the servers that use this server's store are let in: off (this server is the only one), "
+						+ "host (others on this machine) or cluster (others on any machine).")
+				.defaultValue(getDefaultStoreSharing().name().toLowerCase(java.util.Locale.ROOT))
+				.allowed("off", "host", "cluster")
+				.advanced(true)
+				.setter(value -> setStoreSharing(us.bringardner.parley.net.lock.Sharing.parse(value)))
+				.getter(() -> getStoreSharing().name().toLowerCase(java.util.Locale.ROOT))
+				.build());
+		ret.add(SettingDescriptor.builder(PROPERTY_SERVER_ID, SettingType.TEXT)
+				.label("Server id")
+				.description("This server's id among the servers that share its store. Empty: the host, the server's name and its port.")
+				.defaultValue("")
+				.advanced(true)
+				.setter(value -> setServerId(value == null || value.isBlank() ? null : value.trim()))
+				.getter(() -> serverId == null ? "" : serverId)
+				.build());
+		return ret;
+	}
+
 	/**
 	 * Makes the DataStore from the setting (after the settings files are read), and checks the settings.
 	 * It doesn't insist on having one (a server that needs one says so in its own start), but a DataStore that
@@ -270,6 +399,9 @@ public abstract class AbstractNetServer extends AbstractCoreServer {
 				// not having a DataStore is up to each server, but one that was named and can't be opened is a
 				// configuration error: the server doesn't start
 				ret = new IllegalStateException(dataStoreError);
+			} else if( isStoreSharingRequired() && !isStoreSharingTold() ) {
+				ret = new IllegalStateException(getName()+" must be told how its store is shared (off, host or cluster): set "
+						+propertyName(PROPERTY_SHARED_STORE)+" or call setStoreSharing");
 			}
 		}
 		return ret;
