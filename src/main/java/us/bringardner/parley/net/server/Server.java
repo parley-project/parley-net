@@ -367,6 +367,10 @@ public class Server extends AbstractNetServer {
 				conn.setSecure(true);
 			}
 
+			if( conn instanceof Connection ) {
+				((Connection) conn).setMaxLineLength(getMaxLineLength());
+			}
+
 			IProcessor proc = getProcessor();
 			proc.setConnection(conn);
 			session = proc;

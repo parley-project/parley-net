@@ -67,8 +67,7 @@ public class Connection extends BaseObject implements IConnection {
 
 	/** Longest line accepted by readLine() (bytes), 0 = unlimited. */
 	public static final int DEFAULT_MAX_LINE_LENGTH = 64*1024;
-	private static volatile int defaultMaxLineLength = DEFAULT_MAX_LINE_LENGTH;
-	private volatile int maxLineLength = defaultMaxLineLength;
+	private volatile int maxLineLength = DEFAULT_MAX_LINE_LENGTH;
 	
 	
 	public Connection(boolean useCRLF) {
@@ -217,17 +216,6 @@ public class Connection extends BaseObject implements IConnection {
 		}
 		r.setMaxLineLength(maxLineLength);
 		reader = r;
-	}
-
-	public static int getDefaultMaxLineLength() {
-		return defaultMaxLineLength;
-	}
-
-	/**
-	 * Default for new connections, 0 = unlimited.
-	 */
-	public static void setDefaultMaxLineLength(int max) {
-		defaultMaxLineLength = max;
 	}
 
 	public int getMaxLineLength() {

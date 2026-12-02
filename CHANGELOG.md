@@ -2,6 +2,13 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Changed (2026-12-02: the longest line is a server setting)
+
+- **`AbstractNetServer.getMaxLineLength()` / `setMaxLineLength(int)` and the `maxLineLength` property** (bytes, default 64 KB,
+  0 = no limit, an advanced setting in `getSettingDescriptors()`). `Server` gives it to every connection it accepts; a `NioServer`
+  protocol passes it to the `LineFrameDecoder` its decoder factory makes. `Connection.getDefaultMaxLineLength()` /
+  `setDefaultMaxLineLength(int)` (JVM-wide) are removed; `Connection.setMaxLineLength(int)` still sets one connection's.
+
 ### Added (2026-12-01: a server prints the Parley jars it runs)
 
 - **`ServerMain` prints every Parley jar on the class path, each with the commit and project version it was built from, when a

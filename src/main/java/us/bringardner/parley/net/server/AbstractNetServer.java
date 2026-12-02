@@ -84,11 +84,26 @@ public abstract class AbstractNetServer extends AbstractCoreServer {
 	/** Default for {@link #getMaxIdleTime()}: 24 hours */
 	public static final long DEFAULT_MAX_IDLE_TIME = 1000L*60*60*24;
 
+	/**
+	 * Property: the longest line (bytes, not counting the terminator) a client may send, 0 = no limit.
+	 * A longer line ends the session; without a limit a client can exhaust memory by sending data
+	 * with no line terminator. Read by Server for every connection; a NioServer's protocol gives
+	 * it to the decoder it makes ({@link #getMaxLineLength()}).
+	 * @since 2.0.0
+	 */
+	public static final String PROPERTY_MAX_LINE_LENGTH = "maxLineLength";
+
+	/** Default for {@link #getMaxLineLength()}: 64 KB */
+	public static final int DEFAULT_MAX_LINE_LENGTH = 64*1024;
+
 	// Why the last start() failed (null if it started or is still starting)
 	protected volatile Throwable startupError;
 
 	// null until set, or until read from the maxIdleTime property the first time it's needed
 	private volatile Long maxIdleTime;
+
+	// null until set, or until read from the maxLineLength property the first time it's needed
+	private volatile Integer maxLineLength;
 
 	private volatile String serverBusyMessage;
 
@@ -132,6 +147,24 @@ public abstract class AbstractNetServer extends AbstractCoreServer {
 	/** @param milliSeconds see {@link #getMaxIdleTime()}, in place of the property; 0 = never */
 	public void setMaxIdleTime(long milliSeconds) {
 		this.maxIdleTime = milliSeconds;
+	}
+
+	/**
+	 * @return the longest line (bytes) a client may send, 0 = no limit: the value set, else the
+	 * {@value #PROPERTY_MAX_LINE_LENGTH} property, else {@link #DEFAULT_MAX_LINE_LENGTH} (64 KB)
+	 */
+	public int getMaxLineLength() {
+		Integer ret = maxLineLength;
+		if( ret == null ) {
+			ret = Math.max(0, getIntProperty(propertyName(PROPERTY_MAX_LINE_LENGTH), DEFAULT_MAX_LINE_LENGTH));
+			maxLineLength = ret;
+		}
+		return ret;
+	}
+
+	/** @param max see {@link #getMaxLineLength()}, in place of the property; 0 = no limit */
+	public void setMaxLineLength(int max) {
+		this.maxLineLength = Math.max(0, max);
 	}
 
 	/** The outcome of {@link #admit(InetAddress, Object)} */
@@ -511,6 +544,15 @@ public abstract class AbstractNetServer extends AbstractCoreServer {
 				.min(0)
 				.setter(value -> setMaxIdleTime(Durations.parse(value)))
 				.getter(() -> Durations.format(getMaxIdleTime()))
+				.build());
+		ret.add(SettingDescriptor.builder(PROPERTY_MAX_LINE_LENGTH, SettingType.WHOLE_NUMBER)
+				.label("Longest line")
+				.description("The longest line, in bytes, a client may send. A longer line ends the session. 0 means no limit, which lets a client use up the server's memory.")
+				.defaultValue(String.valueOf(DEFAULT_MAX_LINE_LENGTH))
+				.min(0)
+				.advanced(true)
+				.setter(value -> setMaxLineLength(Integer.parseInt(value.trim())))
+				.getter(() -> String.valueOf(getMaxLineLength()))
 				.build());
 		return ret;
 	}

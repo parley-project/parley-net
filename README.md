@@ -587,6 +587,7 @@ JMX management, one server never stopping another), see parley-mail-admin.
 | Client addresses allowed | everyone | `setAllowedClients("127.0.0.1 10.0.0.0/8")` or the `allowedClients` property; others are closed at once |
 | NIO frame time limit | none | `NioServer.setFrameTimeout(ms)` or the `frameTimeout` property (a duration, `30s`): a frame must arrive within this once it has started |
 | NIO idle connections closed after | 24 h | `NioServer.setMaxIdleTime(ms)` or the `maxIdleTime` property (a duration, `30m`), 0 = never; the handler's `onIdle` closes it by default |
+| Longest line a client may send | 64 KB | `setMaxLineLength(bytes)` or the `maxLineLength` property, 0 = no limit; a longer line ends the session (`Server` applies it to each connection; a `NioServer` protocol gives `getMaxLineLength()` to its `LineFrameDecoder`) |
 | NIO reactor threads | processors, 1 to 4 | `NioServer.setReactorCount(n)` or the `reactorCount` property; applies from the next start |
 | NIO input buffer | 8 KiB, growing to 1 MiB | `NioServer.setInitialInputBuffer(bytes)`, `setMaxInputBuffer(bytes)` or the `initialInputBuffer` and `maxInputBuffer` properties; the largest must hold the largest frame |
 | NIO socket buffers (SO_RCVBUF, SO_SNDBUF) | the OS's | `NioServer.setReceiveBufferSize(bytes)`, `setSendBufferSize(bytes)` or the `receiveBufferSize` and `sendBufferSize` properties |

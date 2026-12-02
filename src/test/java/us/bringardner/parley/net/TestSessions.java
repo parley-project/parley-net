@@ -1,5 +1,6 @@
 package us.bringardner.parley.net;
 
+import us.bringardner.parley.net.server.AbstractNetServer;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -148,9 +149,10 @@ public class TestSessions {
 
 	@Test
 	public void testLineTooLongEndsSession() throws Exception {
-		int saved = Connection.getDefaultMaxLineLength();
-		// Applies to connections created from now on, including the server side one for this client
-		Connection.setDefaultMaxLineLength(100);
+		int saved = svr.getMaxLineLength();
+		assertEquals(AbstractNetServer.DEFAULT_MAX_LINE_LENGTH, saved);
+		// Applies to connections accepted from now on
+		svr.setMaxLineLength(100);
 		try (CommandClient client = ServerTestSupport.connect(svr)) {
 			StringBuilder longLine = new StringBuilder();
 			for (int idx = 0; idx < 500; idx++) {
@@ -164,19 +166,18 @@ public class TestSessions {
 				// Also fine: closing with unread input makes the server's TCP stack reset the connection
 			}
 		} finally {
-			Connection.setDefaultMaxLineLength(saved);
+			svr.setMaxLineLength(saved);
 		}
 	}
 
 	@Test
 	public void testLineUnderLimitAccepted() throws Exception {
-		int saved = Connection.getDefaultMaxLineLength();
-		Connection.setDefaultMaxLineLength(100);
+		int saved = svr.getMaxLineLength();
+		svr.setMaxLineLength(100);
 		try (CommandClient client = ServerTestSupport.connect(svr)) {
-			assertEquals(100, client.getMaxLineLength());
 			assertEcho(client);
 		} finally {
-			Connection.setDefaultMaxLineLength(saved);
+			svr.setMaxLineLength(saved);
 		}
 	}
 }
