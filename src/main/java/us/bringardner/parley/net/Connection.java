@@ -296,7 +296,7 @@ public class Connection extends BaseObject implements IConnection {
 		}
 	}
 
-	private ILineReader openReader() throws IOException {
+	public ILineReader openReader() throws IOException {
 		ILineReader ret = reader;
 		if( ret == null ) {
 			throw new IOException("Connection is closed");
@@ -304,7 +304,7 @@ public class Connection extends BaseObject implements IConnection {
 		return ret;
 	}
 
-	private ILineWriter openWriter() throws IOException {
+	public ILineWriter openWriter() throws IOException {
 		ILineWriter ret = writer;
 		if( ret == null ) {
 			throw new IOException("Connection is closed");
@@ -357,7 +357,7 @@ public class Connection extends BaseObject implements IConnection {
 		return reader.getBytesIn();
 	}
 
-	public final String readLine() throws IOException {
+	public  String readLine() throws IOException {
 		String ret = openReader().readLine();
 		
 		return ret;
@@ -404,12 +404,12 @@ public class Connection extends BaseObject implements IConnection {
 		}
 	}
 
-	public final void writeLine(String line) throws IOException {
+	public void writeLine(String line) throws IOException {
 		openWriter().writeLine(line);
 		
 	}
 	
-	public final void write(String line) throws IOException {
+	public void write(String line) throws IOException {
 		openWriter().write(line);		
 	}
 	
