@@ -258,7 +258,7 @@ public abstract  class AbstractCommandProcessor extends AbstractProcessor implem
 	 * @throws IOException if the connection can't be used (the session ends)
 	 * @since 2.0.0
 	 */
-	protected IRequestContext readRequest() throws IOException {
+	public IRequestContext readRequest() throws IOException {
 		IConnection con = getConnection();
 		// wake every IDLE_POLL_MS to check for an idle session and a stopping server;
 		// the line reader keeps a part of a line read before a time-out
