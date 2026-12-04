@@ -88,7 +88,7 @@ public class TestSessionLoop {
 			}
 
 			@Override
-			protected IRequestContext readRequest() throws IOException {
+			public IRequestContext readRequest() throws IOException {
 				IRequestContext request = super.readRequest();
 				if( request != null ) {
 					counts.requestsRead.incrementAndGet();
