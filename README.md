@@ -334,7 +334,7 @@ AuthenticationResult result = processor.authenticate(
 The result is AUTHENTICATED (the session is now logged in), REFUSED, UNSUPPORTED, or UNAVAILABLE when the
 registry can't answer now (answer "try again later", without counting a failed login). `logout()` logs the
 session out. A challenge and response (APOP, SSH keys) is a `ProofCredential` with the protocol's
-`ProofVerifier` (`ApopVerifier` for APOP); the server gets the stored secret, runs the verifier without
+`ProofVerifier` (parley-pop3's `ApopVerifier` for APOP); the server gets the stored secret, runs the verifier without
 holding the registry, looks the principal up and tells the registry the outcome. Commands whose
 `requiresAuthorization()` is true run only when `checkPermission(command.getPermission(), null)` allows it
 (the registry's `checkPermission` answers; the server never compares permissions itself). A denial is

@@ -51,7 +51,6 @@ import us.bringardner.parley.net.ServerTestSupport.TestServer;
 import us.bringardner.parley.net.client.CommandClient;
 import us.bringardner.parley.net.client.ICommandResponse;
 import us.bringardner.parley.net.sasl.ScramCredentials;
-import us.bringardner.parley.net.server.ApopVerifier;
 import us.bringardner.parley.net.server.FileUserRegistry;
 import us.bringardner.parley.net.server.ICommand;
 import us.bringardner.parley.net.server.ICommandProcessor;
@@ -61,8 +60,16 @@ import us.bringardner.parley.net.server.Server;
 /** The server's authenticate door: proofs, made-up secrets, outcomes, and sessions that log in through it. */
 public class TestServerAuthenticate {
 
-	private static final String TS = "<1896.697170952@dbc.mtview.ca.us>";
-	private static final String DIGEST = "c4c9334bac560ecc979e58001b3e22fb";
+	/** A proof of a plain text secret: yes when the stored secret is "tanstaaf" and the proof was made with it */
+	private static ProofVerifier secretProof(boolean right) {
+		return new ProofVerifier() {
+			@Override
+			public boolean verify(StoredCredential stored) {
+				return right && stored != null && StoredCredentialType.PLAIN_TEXT.equals(stored.getType())
+						&& "tanstaaf".equals(stored.getValue());
+			}
+		};
+	}
 
 	/** A file registry that remembers the outcomes it is told */
 	private static final class RecordingRegistry extends FileUserRegistry {
@@ -107,20 +114,20 @@ public class TestServerAuthenticate {
 		Server svr = new Server(0, "ProofServer-" + System.nanoTime());
 		svr.setUserRegistry(registry);
 
-		AuthenticationResult in = svr.authenticate(proof("plain", StoredCredentialType.PLAIN_TEXT, new ApopVerifier(TS, DIGEST)));
+		AuthenticationResult in = svr.authenticate(proof("plain", StoredCredentialType.PLAIN_TEXT, secretProof(true)));
 		assertEquals(AuthenticationResult.Status.AUTHENTICATED, in.getStatus());
 		assertEquals("plain", in.getPrincipal().getName());
 		assertEquals(Arrays.asList("plain AUTHENTICATED"), registry.outcomes);
 
 		assertEquals(AuthenticationResult.Status.REFUSED,
-				svr.authenticate(proof("plain", StoredCredentialType.PLAIN_TEXT, new ApopVerifier(TS, "00"))).getStatus());
+				svr.authenticate(proof("plain", StoredCredentialType.PLAIN_TEXT, secretProof(false))).getStatus());
 		assertEquals("plain REFUSED", registry.outcomes.get(1));
 
 		// a probe answers the same and records nothing
 		assertEquals(AuthenticationResult.Status.AUTHENTICATED,
-				svr.probe(proof("plain", StoredCredentialType.PLAIN_TEXT, new ApopVerifier(TS, DIGEST))).getStatus());
+				svr.probe(proof("plain", StoredCredentialType.PLAIN_TEXT, secretProof(true))).getStatus());
 		assertEquals(AuthenticationResult.Status.REFUSED,
-				svr.probe(proof("plain", StoredCredentialType.PLAIN_TEXT, new ApopVerifier(TS, "00"))).getStatus());
+				svr.probe(proof("plain", StoredCredentialType.PLAIN_TEXT, secretProof(false))).getStatus());
 		assertEquals(AuthenticationResult.Status.AUTHENTICATED, svr.probe(new PasswordCredential(
 				"plain", "tanstaaf".toCharArray(), ServerTestSupport.requester())).getStatus(), "other credentials go to the registry");
 		assertEquals(2, registry.outcomes.size());

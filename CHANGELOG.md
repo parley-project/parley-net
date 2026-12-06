@@ -2,6 +2,10 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Changed (2026-12-06: APOP moved to parley-pop3)
+
+- **`ApopDigest` and `ApopVerifier` are removed** from `us.bringardner.parley.net.server`: APOP is POP3's, so they are now `us.bringardner.parley.pop3.ApopDigest` and `ApopVerifier` in parley-pop3. `IBaseServer.checkApopLogin` and the `ProofVerifier` door are unchanged.
+
 ### Added (2026-12-02: telling a server how its store is shared)
 
 - **`AbstractNetServer.setStoreSharing(Sharing)` / `getStoreSharing()`, `isStoreSharingTold()`, `setServerId(String)` / `getServerId()`
