@@ -17,7 +17,7 @@ import us.bringardner.parley.net.server.FileUserRegistry;
 import us.bringardner.parley.net.server.Server;
 
 /** Groups from the user file. */
-public class TestPrincipalGroupsAndApop {
+public class TestPrincipalGroups {
 
 	private static List<String> names(Iterable<ParleyPrincipal> principals) {
 		List<String> ret = new ArrayList<String>();
