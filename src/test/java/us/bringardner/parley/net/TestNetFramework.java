@@ -26,6 +26,7 @@ package us.bringardner.parley.net;
 
 import java.io.IOException;
 import java.net.Socket;
+import java.nio.ByteBuffer;
 
 import javax.net.ssl.SSLContext;
 
@@ -43,6 +44,10 @@ import us.bringardner.parley.net.server.ICommand;
 import us.bringardner.parley.net.server.ICommandFactory;
 import us.bringardner.parley.net.server.ICommandProcessor;
 import us.bringardner.parley.net.server.IRequestContext;
+import us.bringardner.parley.net.nio.INioConnection;
+import us.bringardner.parley.net.nio.INioHandler;
+import us.bringardner.parley.net.nio.LineFrameDecoder;
+import us.bringardner.parley.net.nio.NioServer;
 import us.bringardner.parley.net.server.Server;
 
 public class TestNetFramework {
@@ -164,6 +169,66 @@ public class TestNetFramework {
 			svr.stop();
 		}
 
+	}
+
+	/**
+	 * The same echo server as {@link #testEchoServer()}, built on the NIO server. The handler
+	 * reads one line per frame and answers "Echo text" with "200 text", so the same blocking
+	 * CommandClient talks to both servers.
+	 */
+	@Test
+	public void testNioEchoServer() throws Exception {
+
+		// 0 = any free port, so tests don't collide with each other or other programs
+		int port = 0;
+
+		NioServer svr = new NioServer(port,"NioEchoServer");
+		svr.setDecoderFactory(LineFrameDecoder::new);
+		svr.setHandlerFactory(() -> new INioHandler() {
+
+			@Override
+			public void onMessage(INioConnection connection, ByteBuffer frame) throws Exception {
+				String line = LineFrameDecoder.toString(frame);
+				String text = null;
+				if( line.equals(ECHO_COMMAND) ) {
+					text = "";
+				} else if( line.startsWith(ECHO_COMMAND+" ") ) {
+					text = line.substring(ECHO_COMMAND.length()+1);
+				}
+
+				if( text != null ) {
+					connection.writeLine(IGenericResponseCode.REPLY_200_GENERIC_OK+" "+text);
+				} else {
+					connection.writeLine(IGenericResponseCode.REPLY_500_GENERIC_ERROR+" Not a valid command ("+line+").");
+				}
+			}
+		});
+
+		svr.startAndWait(5000);
+		try {
+			assertTrue(svr.isRunning());
+
+			String msgs [] = {
+					"text1",
+					"test2"
+			};
+
+			try(CommandClient client = new CommandClient("localhost",svr.getLocalPort())){
+				assertTrue(client.connect(), "Can't connect to nio echo server");
+				for (int idx = 0; idx < msgs.length; idx++) {
+
+					ICommandResponse resp = client.executeCommand(ECHO_COMMAND,msgs[idx]);
+					assertTrue(resp.isPositive(), "Did not get a positive response: "+resp);
+					assertEquals(msgs[idx],resp.getResponseText());
+				}
+
+				// A command the server doesn't know is refused
+				ICommandResponse resp = client.executeCommand("NoSuchCommand","text");
+				assertTrue(resp.isError(), "Unknown command should be an error: "+resp);
+			}
+		} finally {
+			svr.stop(5000, false);
+		}
 	}
 
 
