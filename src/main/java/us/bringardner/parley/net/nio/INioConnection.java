@@ -148,6 +148,22 @@ public interface INioConnection extends Closeable, LoginSession {
 	public void startTls() throws IOException;
 
 	/**
+	 * End TLS on this connection, the counterpart of {@link #startTls()} (FTP's CCC, RFC 4217).
+	 * It does not wait: data queued before this call is sent encrypted, then our close_notify;
+	 * data written after it goes out in clear text, and from the peer's close_notify on, input
+	 * arrives as clear text. Bytes the peer sent after its close_notify, already received, are
+	 * clear text too. The handler sees nothing special, only that later frames are clear.
+	 * <p>
+	 * If the peer's close_notify does not arrive within the server's tlsShutdownTimeout, the
+	 * connection goes on in clear text anyway and discards the TLS bytes it could not read.
+	 * {@link #isSecure()} is false from this call on.
+	 *
+	 * @throws IOException if the connection is closed
+	 * @throws IllegalStateException if TLS is not on, or is already being ended
+	 */
+	public void stopTls() throws IOException;
+
+	/**
 	 * @return true once a TLS handshake has finished on this connection
 	 */
 	public boolean isSecure();

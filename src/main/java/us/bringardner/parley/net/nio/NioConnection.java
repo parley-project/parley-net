@@ -84,6 +84,8 @@ public class NioConnection extends BaseObject implements INioConnection {
 	private static final AtomicLong NEXT_ID = new AtomicLong();
 	// Queued by startTls(): output after it is encrypted. Compared by identity.
 	private static final ByteBuffer START_TLS = ByteBuffer.allocate(0);
+	// Queued by stopTls(): everything before it is sent encrypted, then close_notify; after it, clear text
+	private static final ByteBuffer STOP_TLS = ByteBuffer.allocate(0);
 
 	private final long id = NEXT_ID.incrementAndGet();
 	/** The ID in front of this session's log lines; null for a client connection */
@@ -345,9 +347,29 @@ public class NioConnection extends BaseObject implements INioConnection {
 	}
 
 	@Override
+	public void stopTls() throws IOException {
+		if( closed.get() || closeAfterFlush ) {
+			throw new ClosedChannelException();
+		}
+		TlsLayer t = tls;
+		if( t == null ) {
+			throw new IllegalStateException("TLS is not on this connection.");
+		}
+		// The marker goes in with the flag, so no write lands between the two
+		synchronized (outOrder) {
+			if( t.stopRequested ) {
+				throw new IllegalStateException("TLS is already being ended on this connection.");
+			}
+			t.stopRequested = true;
+			out.add(STOP_TLS);
+		}
+		scheduleFlush();
+	}
+
+	@Override
 	public boolean isSecure() {
 		TlsLayer t = tls;
-		return t != null && t.handshakeDone;
+		return t != null && t.handshakeDone && !t.stopRequested;
 	}
 
 	@Override
@@ -886,7 +908,9 @@ public class NioConnection extends BaseObject implements INioConnection {
 			} finally {
 				inLock.unlock();
 			}
-			if( !readingPaused && !inputHeld && !full && !inputShutdown ) {
+			TlsLayer tt = tls;
+			boolean tlsInputEnded = tt != null && tt.peerClosed;
+			if( !readingPaused && !inputHeld && !full && !inputShutdown && !tlsInputEnded ) {
 				ops |= SelectionKey.OP_READ;
 			}
 			if( wantWrite() ) {
@@ -940,28 +964,34 @@ public class NioConnection extends BaseObject implements INioConnection {
 			return;
 		}
 		try {
-			if( !outputTls ) {
-				ByteBuffer b;
-				while( (b = out.peek()) != null ) {
-					if( b == START_TLS ) {
+			boolean again;
+			do {
+				again = false;
+				if( !outputTls ) {
+					ByteBuffer b;
+					while( (b = out.peek()) != null ) {
+						if( b == START_TLS ) {
+							out.poll();
+							outputTls = true;
+							tls.engine.beginHandshake();
+							break;
+						}
+						writeToChannel(b, true);
+						if( b.hasRemaining() ) {
+							// The socket buffer is full, OP_WRITE says when to go on
+							break;
+						}
 						out.poll();
-						outputTls = true;
-						tls.engine.beginHandshake();
-						break;
 					}
-					writeToChannel(b, true);
-					if( b.hasRemaining() ) {
-						// The socket buffer is full, OP_WRITE says when to go on
-						break;
+				}
+				if( outputTls ) {
+					if( !flushTls(tls) ) {
+						return;
 					}
-					out.poll();
+					// stopTls() ended the encrypted output: what is queued after it goes out in clear text
+					again = !outputTls;
 				}
-			}
-			if( outputTls ) {
-				if( !flushTls(tls) ) {
-					return;
-				}
-			}
+			} while( again );
 		} catch (IOException | RuntimeException e) {
 			fail(e);
 			return;
@@ -1024,6 +1054,18 @@ public class NioConnection extends BaseObject implements INioConnection {
 				src = TlsLayer.EMPTY;
 			} else if( !out.isEmpty() ) {
 				src = out.peek();
+				if( src == STOP_TLS ) {
+					if( !engine.isOutboundDone() ) {
+						// close_notify goes out next (NEED_WRAP)
+						engine.closeOutbound();
+						continue;
+					}
+					// everything before the marker and our close_notify are sent
+					out.poll();
+					outputTls = false;
+					tlsOutputEnded(t);
+					return true;
+				}
 			} else if( closeAfterFlush && !engine.isOutboundDone() ) {
 				// Everything is sent, end the session with close_notify
 				engine.closeOutbound();
@@ -1105,7 +1147,7 @@ public class NioConnection extends BaseObject implements INioConnection {
 						t.growNetIn(t.engine.getSession().getPacketBufferSize());
 					}
 				}
-				if( !inputShutdown ) {
+				if( !inputShutdown && !t.peerClosed ) {
 					n = channel.read(t.netIn);
 				}
 				if( n > 0 ) {
@@ -1191,6 +1233,12 @@ public class NioConnection extends BaseObject implements INioConnection {
 					t.growNetIn(engine.getSession().getPacketBufferSize()-t.netIn.position());
 					break;
 				}
+				if( r.getStatus() == SSLEngineResult.Status.CLOSED && t.stopRequested ) {
+					// the answer to stopTls(): what is left in netIn is clear text, switch once our close_notify is sent
+					t.peerClosed = true;
+					progress = true;
+					break;
+				}
 				if( r.getStatus() == SSLEngineResult.Status.CLOSED ) {
 					// close_notify from the peer: answer with ours once the handler has the input
 					inputShutdown = true;
@@ -1213,7 +1261,84 @@ public class NioConnection extends BaseObject implements INioConnection {
 		if( produced ) {
 			scheduleProcess();
 		}
+		if( t.peerClosed && t.ourClosed && tls == t ) {
+			endTlsInput(t, false);
+		}
 		return progress || produced;
+	}
+
+	/**
+	 * stopTls(): our close_notify is sent, so the output is clear text from here. The input
+	 * follows when the peer's close_notify is in, or when the tlsShutdownTimeout is over.
+	 * Reactor thread only.
+	 */
+	private void tlsOutputEnded(TlsLayer t) {
+		t.ourClosed = true;
+		if( t.peerClosed ) {
+			endTlsInput(t, false);
+			return;
+		}
+		long wait = server == null ? NioServer.DEFAULT_TLS_SHUTDOWN_TIMEOUT : server.getTlsShutdownTimeout();
+		if( wait <= 0 ) {
+			endTlsInput(t, true);
+			return;
+		}
+		reactor.schedule(() -> {
+			if( tls == t && !closed.get() ) {
+				logDebug(() -> "Connection "+id+": no TLS close_notify from the peer in "+wait+" ms, going on in clear text");
+				endTlsInput(t, true);
+			}
+		}, wait);
+	}
+
+	/**
+	 * The input is clear text from here: the bytes after the peer's close_notify go to the decoder.
+	 *
+	 * @param discard true if the peer's close_notify never came: what is in netIn is not clear
+	 * text (it is part of a TLS record), so it is dropped
+	 */
+	private void endTlsInput(TlsLayer t, boolean discard) {
+		try {
+			inLock.lock();
+			try {
+				if( tls != t ) {
+					return;
+				}
+				int left = discard ? 0 : t.netIn.position();
+				if( left > 0 ) {
+					if( in.remaining() < left ) {
+						makeRoom(left);
+					}
+					if( in.remaining() < left ) {
+						throw new IOException("No room in the input buffer for the clear text after TLS ended");
+					}
+					t.netIn.flip();
+					in.put(t.netIn);
+				}
+				t.netIn.clear();
+				tlsPartialSince = 0;
+				tls = null;
+			} finally {
+				inLock.unlock();
+			}
+		} catch (IOException | RuntimeException e) {
+			fail(e);
+			return;
+		}
+		scheduleProcess();
+		updateInterest();
+		if( !closed.get() ) {
+			// the peer may already have sent more
+			handleReadAfterTls();
+		}
+	}
+
+	private void handleReadAfterTls() {
+		try {
+			handleRead();
+		} catch (IOException | RuntimeException e) {
+			fail(e);
+		}
 	}
 
 	private void runDelegatedTasks(SSLEngine engine) {

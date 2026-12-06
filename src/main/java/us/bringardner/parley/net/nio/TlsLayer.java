@@ -58,6 +58,12 @@ final class TlsLayer {
 	/** Encrypted bytes to send, position to limit (ready for get()) */
 	ByteBuffer netOut;
 	volatile boolean handshakeDone;
+	/** stopTls() was called: the peer's close_notify ends the TLS input and does not close the connection */
+	volatile boolean stopRequested;
+	/** The peer's close_notify arrived; what follows in netIn is clear text. Reactor thread only. */
+	boolean peerClosed;
+	/** Our close_notify is sent (stopTls). Reactor thread only. */
+	boolean ourClosed;
 
 	TlsLayer(SSLEngine engine) {
 		this.engine = engine;

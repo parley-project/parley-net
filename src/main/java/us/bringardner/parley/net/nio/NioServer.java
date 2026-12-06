@@ -132,6 +132,11 @@ public class NioServer extends AbstractNetServer {
 	/** Property: the most time (ms) a frame may take to arrive once it has started, 0 = no limit */
 	public static final String PROPERTY_FRAME_TIMEOUT = "frameTimeout";
 	private volatile long frameTimeout = -1;
+	/** Property: how long (ms) a connection waits for the peer's TLS close_notify after {@link INioConnection#stopTls()} */
+	public static final String PROPERTY_TLS_SHUTDOWN_TIMEOUT = "tlsShutdownTimeout";
+	/** The default for {@value #PROPERTY_TLS_SHUTDOWN_TIMEOUT}, in milliseconds */
+	public static final long DEFAULT_TLS_SHUTDOWN_TIMEOUT = 2000;
+	private volatile long tlsShutdownTimeout = -1;
 	//  The client address of each connection, to give back its per-client place
 	private final Map<Long, InetAddress> clientAddresses = new ConcurrentHashMap<Long, InetAddress>();
 	private volatile Integer reactorCount;
@@ -561,6 +566,23 @@ public class NioServer extends AbstractNetServer {
 		return frameTimeout;
 	}
 
+	/**
+	 * @return the most time (ms) a connection waits for the peer's close_notify after
+	 *  {@link INioConnection#stopTls()}, before it goes on in clear text without it: the value set,
+	 *  else the {@value #PROPERTY_TLS_SHUTDOWN_TIMEOUT} property, else {@value #DEFAULT_TLS_SHUTDOWN_TIMEOUT}
+	 */
+	public long getTlsShutdownTimeout() {
+		if( tlsShutdownTimeout < 0 ) {
+			tlsShutdownTimeout = Math.max(0, getDuration(propertyName(PROPERTY_TLS_SHUTDOWN_TIMEOUT), DEFAULT_TLS_SHUTDOWN_TIMEOUT));
+		}
+		return tlsShutdownTimeout;
+	}
+
+	/** @param milliSeconds see {@link #getTlsShutdownTimeout()}; 0 does not wait */
+	public void setTlsShutdownTimeout(long milliSeconds) {
+		tlsShutdownTimeout = Math.max(0, milliSeconds);
+	}
+
 	/** @param milliSeconds see {@link #getFrameTimeout()}; applies to connections accepted after this */
 	public void setFrameTimeout(long milliSeconds) {
 		frameTimeout = Math.max(0, milliSeconds);
@@ -731,6 +753,15 @@ public class NioServer extends AbstractNetServer {
 				.advanced(true)
 				.setter(value -> setFrameTimeout(Durations.parse(value)))
 				.getter(() -> Durations.format(getFrameTimeout()))
+				.build());
+		ret.add(SettingDescriptor.builder(PROPERTY_TLS_SHUTDOWN_TIMEOUT, SettingType.TIME_SPAN)
+				.label("TLS shutdown timeout")
+				.description("How long to wait for the client's TLS close_notify after TLS is ended on a connection (FTP CCC) before going on in clear text. 0 does not wait.")
+				.defaultValue(Durations.format(DEFAULT_TLS_SHUTDOWN_TIMEOUT))
+				.min(0)
+				.advanced(true)
+				.setter(value -> setTlsShutdownTimeout(Durations.parse(value)))
+				.getter(() -> Durations.format(getTlsShutdownTimeout()))
 				.build());
 		ret.add(SettingDescriptor.builder(PROPERTY_INITIAL_INPUT_BUFFER, SettingType.WHOLE_NUMBER)
 				.label("First input buffer")
