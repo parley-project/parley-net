@@ -888,6 +888,9 @@ public class BlockingServer extends AbstractNetServer {
 	 */
 	public void setProcessors(ProcessorFactory processors) {
 		setProcessorFactory(() -> new ProcessorRunner(processors.newProcessor()));
+		if( connectionFactory == null ) {
+			connectionFactory = newConnectionFactory();
+		}
 	}
 
 	public IConnectionFactory getConnectionFactory() {

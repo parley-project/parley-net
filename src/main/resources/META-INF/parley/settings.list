@@ -25,5 +25,6 @@ parley.net.client.trustFile
 <server>.receiveBufferSize
 <server>.sendBufferSize
 <server>.virtualThreads
+<server>.implementation
 <server>.authenticationProvider
 <server>.userFile
