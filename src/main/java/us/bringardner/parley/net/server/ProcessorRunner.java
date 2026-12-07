@@ -227,6 +227,8 @@ public class ProcessorRunner extends BaseThread implements IProcessor {
 	/** The greeting the server's setting asks for, then the connect event; false if the session can't go on. */
 	private boolean startSession() {
 		try {
+			// wake up every poll to see whether the session is idle (a read that times out is not an error)
+			connection.setTimeout(AbstractCommandProcessor.IDLE_POLL_MS);
 			String greeting = pendingGreeting;
 			pendingGreeting = null;
 			if (greeting != null) {
