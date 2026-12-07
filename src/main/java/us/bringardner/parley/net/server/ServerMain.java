@@ -130,8 +130,8 @@ public final class ServerMain {
 
 			@Override
 			public int connections() {
-				if (server instanceof Server) {
-					java.util.Map<?, ?> m = ((Server) server).getActiveClients();
+				if (server instanceof BlockingServer) {
+					java.util.Map<?, ?> m = ((BlockingServer) server).getActiveClients();
 					return m == null ? 0 : m.size();
 				}
 				if (server instanceof us.bringardner.parley.net.nio.NioServer) {
@@ -143,8 +143,8 @@ public final class ServerMain {
 			@Override
 			public List<ParleyConnection> connectionList() {
 				List<ParleyConnection> ret = new ArrayList<ParleyConnection>();
-				if (server instanceof Server) {
-					java.util.Map<java.net.Socket, us.bringardner.parley.net.IProcessor> m = ((Server) server).getActiveClients();
+				if (server instanceof BlockingServer) {
+					java.util.Map<java.net.Socket, us.bringardner.parley.net.IProcessor> m = ((BlockingServer) server).getActiveClients();
 					if (m != null) {
 						for (java.util.Map.Entry<java.net.Socket, us.bringardner.parley.net.IProcessor> e : new java.util.LinkedHashMap<>(m).entrySet()) {
 							java.net.Socket s = e.getKey();

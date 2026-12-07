@@ -32,7 +32,7 @@ import us.bringardner.parley.net.server.ICommand;
 import us.bringardner.parley.net.server.ICommandFactory;
 import us.bringardner.parley.net.server.ICommandProcessor;
 import us.bringardner.parley.net.server.IRequestContext;
-import us.bringardner.parley.net.server.Server;
+import us.bringardner.parley.net.server.BlockingServer;
 
 /**
  * Shared helpers for tests that need a running server, TLS material or to wait for something.
@@ -74,7 +74,7 @@ public class ServerTestSupport {
 	/**
 	 * A Server that lets tests run the idle connection check on demand.
 	 */
-	public static class TestServer extends Server {
+	public static class TestServer extends BlockingServer {
 		public TestServer(String name) {
 			super(0, name);
 		}
@@ -185,7 +185,7 @@ public class ServerTestSupport {
 		return svr;
 	}
 
-	public static void stop(Server svr) {
+	public static void stop(BlockingServer svr) {
 		if( svr != null ) {
 			svr.stop();
 			waitFor(() -> !svr.isRunning(), 5000, "server did not stop");
@@ -227,17 +227,17 @@ public class ServerTestSupport {
 		return ret;
 	}
 
-	public static CommandClient connect(Server svr) throws IOException {
+	public static CommandClient connect(BlockingServer svr) throws IOException {
 		return connect(svr, "localhost");
 	}
 
-	public static CommandClient connect(Server svr, String host) throws IOException {
+	public static CommandClient connect(BlockingServer svr, String host) throws IOException {
 		CommandClient client = newClient(svr, host);
 		assertTrue(client.connect(), "connect failed: " + client.getLastConnectError());
 		return client;
 	}
 
-	public static CommandClient newClient(Server svr, String host) {
+	public static CommandClient newClient(BlockingServer svr, String host) {
 		CommandClient client = new CommandClient(host, svr.getLocalPort());
 		// Fail fast instead of hanging a test run
 		client.setTimeout(5000);

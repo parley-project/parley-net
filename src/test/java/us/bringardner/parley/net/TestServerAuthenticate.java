@@ -55,7 +55,7 @@ import us.bringardner.parley.net.server.FileUserRegistry;
 import us.bringardner.parley.net.server.ICommand;
 import us.bringardner.parley.net.server.ICommandProcessor;
 import us.bringardner.parley.net.server.IRequestContext;
-import us.bringardner.parley.net.server.Server;
+import us.bringardner.parley.net.server.BlockingServer;
 
 /** The server's authenticate door: proofs, made-up secrets, outcomes, and sessions that log in through it. */
 public class TestServerAuthenticate {
@@ -111,7 +111,7 @@ public class TestServerAuthenticate {
 	@Test
 	public void aProofRunsThroughTheServer() {
 		RecordingRegistry registry = new RecordingRegistry("plain, tanstaaf, READ");
-		Server svr = new Server(0, "ProofServer-" + System.nanoTime());
+		BlockingServer svr = new BlockingServer(0, "ProofServer-" + System.nanoTime());
 		svr.setUserRegistry(registry);
 
 		AuthenticationResult in = svr.authenticate(proof("plain", StoredCredentialType.PLAIN_TEXT, secretProof(true)));
@@ -136,7 +136,7 @@ public class TestServerAuthenticate {
 	@Test
 	public void anUnknownUserFailsTheSameWay() {
 		RecordingRegistry registry = new RecordingRegistry("plain, tanstaaf, READ");
-		Server svr = new Server(0, "UnknownServer-" + System.nanoTime());
+		BlockingServer svr = new BlockingServer(0, "UnknownServer-" + System.nanoTime());
 		svr.setUserRegistry(registry);
 
 		// a made-up secret: the verifier runs, and even a "yes" proves nothing
@@ -175,7 +175,7 @@ public class TestServerAuthenticate {
 				return super.findStoredCredential(user, type);
 			}
 		};
-		Server svr = new Server(0, "GroupProof-" + System.nanoTime());
+		BlockingServer svr = new BlockingServer(0, "GroupProof-" + System.nanoTime());
 		svr.setUserRegistry(registry);
 
 		CountingVerifier yes = new CountingVerifier(Boolean.TRUE);
@@ -188,7 +188,7 @@ public class TestServerAuthenticate {
 
 	@Test
 	public void madeUpSecrets() {
-		Server svr = new Server(0, "MadeUp-" + System.nanoTime());
+		BlockingServer svr = new BlockingServer(0, "MadeUp-" + System.nanoTime());
 		StoredCredential scram = svr.makeUpStoredCredential("x", StoredCredentialType.SCRAM_SHA_1);
 		assertTrue(scram.getValue() instanceof ScramCredentials);
 		assertEquals(((ScramCredentials) scram.getValue()).format(),
@@ -199,7 +199,7 @@ public class TestServerAuthenticate {
 
 	@Test
 	public void outagesAndMissingRegistries() {
-		Server svr = new Server(0, "Outage-" + System.nanoTime());
+		BlockingServer svr = new BlockingServer(0, "Outage-" + System.nanoTime());
 		// rule 9: no registry is an error, not UNSUPPORTED
 		assertThrows(IllegalStateException.class, () -> svr.authenticate(proof("x", StoredCredentialType.PLAIN_TEXT, new CountingVerifier(Boolean.TRUE))));
 		assertThrows(IllegalStateException.class, () -> svr.probe(proof("x", StoredCredentialType.PLAIN_TEXT, new CountingVerifier(Boolean.TRUE))));

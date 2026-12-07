@@ -26,7 +26,7 @@ import us.bringardner.parley.net.ServerTestSupport.TestServer;
 import us.bringardner.parley.net.client.CommandClient;
 import us.bringardner.parley.net.client.ICommandResponse;
 import us.bringardner.parley.net.server.ICommand;
-import us.bringardner.parley.net.server.Server;
+import us.bringardner.parley.net.server.BlockingServer;
 
 /**
  * A server that is TLS from the first byte (setSecure(true)), configured from a key store,
@@ -167,7 +167,7 @@ public class TestImplicitTls {
 	@ErrorsExpected
 	@Test
 	public void testMissingFactoriesFailStart() {
-		Server bad = new Server(0, "NoFactoriesServer");
+		BlockingServer bad = new BlockingServer(0, "NoFactoriesServer");
 		IOException e = assertThrows(IOException.class, () -> bad.startAndWait(5000));
 		assertTrue(e.getMessage().contains("factory"), e.getMessage());
 	}

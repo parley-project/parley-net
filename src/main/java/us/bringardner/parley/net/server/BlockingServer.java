@@ -53,7 +53,7 @@ import us.bringardner.parley.net.IConnectionFactory;
 import us.bringardner.parley.net.IProcessor;
 import us.bringardner.parley.net.IProcessorFactory;
 
-public class Server extends AbstractNetServer {
+public class BlockingServer extends AbstractNetServer {
 
 	/**
 	 * 
@@ -158,9 +158,9 @@ public class Server extends AbstractNetServer {
 
 
 
-	public Server() {
+	public BlockingServer() {
 	}
-	public Server(int port) {
+	public BlockingServer(int port) {
 		this();
 		setDefaultPort(port);
 	}
@@ -191,7 +191,7 @@ public class Server extends AbstractNetServer {
 		return super.prepareToStart();
 	}
 
-	public Server(int port, String name) {
+	public BlockingServer(int port, String name) {
 		this(port);
 		setName(name);
 		if( name != null && !name.isEmpty() ) {
@@ -211,7 +211,7 @@ public class Server extends AbstractNetServer {
 			public IConnection getConnection(Socket socket) throws IOException {
 				Connection ret = new Connection(socket, true);
 				// the server has one TLS context; the name a client asks for (TLS, SSL, ...) does not change it
-				ret.setContext(Server.this);
+				ret.setContext(BlockingServer.this);
 				return ret;
 			}
 		};

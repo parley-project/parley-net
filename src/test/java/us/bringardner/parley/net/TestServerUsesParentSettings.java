@@ -14,7 +14,7 @@ import javax.net.ServerSocketFactory;
 
 import org.junit.jupiter.api.Test;
 
-import us.bringardner.parley.net.server.Server;
+import us.bringardner.parley.net.server.BlockingServer;
 
 /**
  * Server used to keep its own copies of secure, backlog, the accept timeout, TCP_NODELAY and the
@@ -24,7 +24,7 @@ import us.bringardner.parley.net.server.Server;
 public class TestServerUsesParentSettings {
 
 	/** Gives the test access to the start up step without starting a thread or opening a port */
-	static class TestSrv extends Server {
+	static class TestSrv extends BlockingServer {
 		TestSrv(String name) {
 			super(0, name);
 		}
@@ -47,7 +47,7 @@ public class TestServerUsesParentSettings {
 	public void testAcceptTimeoutDefaultIsServersOwnDefault() {
 		TestSrv svr = new TestSrv("tsrvAcceptDefault");
 		svr.prepare();
-		assertEquals(Server.DEFAULT_ACCEPT_TIMEOUT, svr.getAcceptTimeout());
+		assertEquals(BlockingServer.DEFAULT_ACCEPT_TIMEOUT, svr.getAcceptTimeout());
 	}
 
 	@Test
@@ -70,14 +70,14 @@ public class TestServerUsesParentSettings {
 	@Test
 	public void testSecurePropertyReachesServer() {
 		withProperty("tsrvSecureProp.secure", "true", () -> {
-			assertTrue(new Server(0, "tsrvSecureProp").isSecure());
+			assertTrue(new BlockingServer(0, "tsrvSecureProp").isSecure());
 		});
-		assertFalse(new Server(0, "tsrvSecureOff").isSecure());
+		assertFalse(new BlockingServer(0, "tsrvSecureOff").isSecure());
 	}
 
 	@Test
 	public void testSetSecureResetsTheSocketFactory() throws Exception {
-		Server svr = new Server(0, "tsrvFactory");
+		BlockingServer svr = new BlockingServer(0, "tsrvFactory");
 		//  ServerSocketFactory.getDefault() is one shared instance, so use a factory of our own
 		ServerSocketFactory custom = new ServerSocketFactory() {
 			@Override
@@ -104,21 +104,21 @@ public class TestServerUsesParentSettings {
 
 	@Test
 	public void testBacklogDefaultAndProperty() {
-		assertEquals(0, new Server(0, "tsrvBacklogDefault").getBacklog());
+		assertEquals(0, new BlockingServer(0, "tsrvBacklogDefault").getBacklog());
 		withProperty("tsrvBacklogProp.backlog", "5", () -> {
-			assertEquals(5, new Server(0, "tsrvBacklogProp").getBacklog());
+			assertEquals(5, new BlockingServer(0, "tsrvBacklogProp").getBacklog());
 		});
 	}
 
 	@Test
 	public void testTcpNoDelayAndReuseAddressDefaultToTrue() {
-		Server svr = new Server(0, "tsrvOptions");
+		BlockingServer svr = new BlockingServer(0, "tsrvOptions");
 		assertTrue(svr.isTcpNoDelay());
 		assertTrue(svr.isReuseAddress());
 	}
 
 	@Test
 	public void testLocalPortIsMinusOneWhenNotListening() {
-		assertEquals(-1, new Server(0, "tsrvPort").getLocalPort());
+		assertEquals(-1, new BlockingServer(0, "tsrvPort").getLocalPort());
 	}
 }

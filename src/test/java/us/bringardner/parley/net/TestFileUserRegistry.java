@@ -24,7 +24,7 @@ import us.bringardner.parley.iam.Requester;
 import us.bringardner.parley.iam.UserRegistry;
 import us.bringardner.parley.iam.permission.BasicParleyPermission;
 import us.bringardner.parley.net.server.FileUserRegistry;
-import us.bringardner.parley.net.server.Server;
+import us.bringardner.parley.net.server.BlockingServer;
 import us.bringardner.parley.net.server.PropertiesUserRegistry;
 
 /**
@@ -50,7 +50,7 @@ public class TestFileUserRegistry {
 	@AfterEach
 	public void clearProperties() {
 		// System properties are JVM wide, don't leak them into other tests
-		System.clearProperty("TestSetver."+Server.AUTHENTICATION_PROVIDER_PROPERTY);
+		System.clearProperty("TestSetver."+BlockingServer.AUTHENTICATION_PROVIDER_PROPERTY);
 		System.clearProperty("TestSetver.user0");
 		System.clearProperty("TestSetver.user1");
 		System.clearProperty("TestSetver.userFile");
@@ -60,7 +60,7 @@ public class TestFileUserRegistry {
 	public void testPropertiesUserRegistry() throws Exception {
 		String serverName = "TestSetver";
 
-		System.setProperty(serverName+"."+Server.AUTHENTICATION_PROVIDER_PROPERTY, PropertiesUserRegistry.class.getCanonicalName());
+		System.setProperty(serverName+"."+BlockingServer.AUTHENTICATION_PROVIDER_PROPERTY, PropertiesUserRegistry.class.getCanonicalName());
 		System.setProperty(serverName+".user0","echoUser, password  , Echo|Login, key1=val1|key2=val2");
 		System.setProperty(serverName+".user1","user1  , password   , one|two|three|four|five, key3=val3|key4=val4");
 		validateRegistry(serverName, PropertiesUserRegistry.class);
@@ -70,7 +70,7 @@ public class TestFileUserRegistry {
 	public void testFileUserRegistry() throws Exception {
 		String serverName = "TestSetver";
 
-		System.setProperty(serverName+"."+Server.AUTHENTICATION_PROVIDER_PROPERTY, FileUserRegistry.class.getCanonicalName());
+		System.setProperty(serverName+"."+BlockingServer.AUTHENTICATION_PROVIDER_PROPERTY, FileUserRegistry.class.getCanonicalName());
 		System.setProperty(serverName+".userFile","FileBasedAcl.txt");
 
 		validateRegistry(serverName, FileUserRegistry.class);
@@ -173,7 +173,7 @@ public class TestFileUserRegistry {
 		};
 		assertEquals(Arrays.asList("Read", "smtp.send"), ServerTestSupport.names(registry.findPermissions(nobody, tony, file)), "server-wide permissions hold on a resource");
 
-		Server svr = new Server(0, "PermServer-" + System.nanoTime());
+		BlockingServer svr = new BlockingServer(0, "PermServer-" + System.nanoTime());
 		svr.setUserRegistry(registry);
 		AuthenticationResult in = ServerTestSupport.login(svr, "tony", "pw");
 		Requester tonyIn = nobody.loggedIn(in);
@@ -228,7 +228,7 @@ public class TestFileUserRegistry {
 	}
 
 	private void validateRegistry(String serverName, Class<?> expected) throws Exception {
-		Server svr = new Server(1000, serverName);
+		BlockingServer svr = new BlockingServer(1000, serverName);
 		TestLogging.setLevel(svr, System.Logger.Level.WARNING);
 		UserRegistry registry = svr.getUserRegistry();
 		assertNotNull(registry, "the registry was not found");

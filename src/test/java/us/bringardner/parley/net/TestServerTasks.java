@@ -22,7 +22,7 @@ import us.bringardner.parley.net.ServerTestSupport.TestServer;
 import us.bringardner.parley.net.client.CommandClient;
 import us.bringardner.parley.net.client.ICommandResponse;
 import us.bringardner.parley.net.server.ICommand;
-import us.bringardner.parley.net.server.Server.VirtualThreads;
+import us.bringardner.parley.net.server.BlockingServer.VirtualThreads;
 
 /**
  * The server manages the threads a session starts (startTask) and runs scheduled work

@@ -31,7 +31,7 @@ import us.bringardner.parley.iam.AuthorizationResult;
 import us.bringardner.parley.iam.ParleyPermission;
 import us.bringardner.parley.iam.ProtectedResource;
 import us.bringardner.parley.net.server.LoginSession;
-import us.bringardner.parley.net.server.Server;
+import us.bringardner.parley.net.server.BlockingServer;
 
 
 
@@ -76,12 +76,12 @@ public interface IProcessor extends Runnable, LoginSession {
 	 * 
 	 * @param server
 	 */
-	public void setServer(Server server);
+	public void setServer(BlockingServer server);
 	
 	/**
 	 * @return The Server that accepted this connection.
 	 */
-	public Server getServer();
+	public BlockingServer getServer();
 
 	/** @return what this session knows about itself: its ID, close reason, requester and failed logins */
 	public us.bringardner.parley.net.server.SessionState getSession();
@@ -115,7 +115,7 @@ public interface IProcessor extends Runnable, LoginSession {
 	 * its own way (FTP and SMTP: 421). The default sends nothing, which is what POP3 does (RFC 1939).
 	 * <p>
 	 * It is called on a thread of its own, and the connection is closed after it returns or after
-	 * {@link us.bringardner.parley.net.server.Server#GOODBYE_WAIT_MS} ms, whichever is first, so a
+	 * {@link us.bringardner.parley.net.server.BlockingServer#GOODBYE_WAIT_MS} ms, whichever is first, so a
 	 * client that doesn't read can't hold the server up.
 	 *
 	 * @param reason why the session is being closed
@@ -139,7 +139,7 @@ public interface IProcessor extends Runnable, LoginSession {
 	 */
 	public java.util.concurrent.locks.ReentrantLock getOutputLock();
 
-	/** Asks the server ({@link Server#checkPermission}) with {@link #getRequester()}. */
+	/** Asks the server ({@link BlockingServer#checkPermission}) with {@link #getRequester()}. */
 	@Override
 	public default AuthorizationResult checkPermission(ParleyPermission needed, ProtectedResource resource) {
 		return getServer().checkPermission(getRequester(), needed, resource);

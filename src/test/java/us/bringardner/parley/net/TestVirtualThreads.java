@@ -17,8 +17,8 @@ import us.bringardner.parley.core.BaseThread;
 import us.bringardner.parley.net.ServerTestSupport.TestServer;
 import us.bringardner.parley.net.client.CommandClient;
 import us.bringardner.parley.net.client.ICommandResponse;
-import us.bringardner.parley.net.server.Server;
-import us.bringardner.parley.net.server.Server.VirtualThreads;
+import us.bringardner.parley.net.server.BlockingServer;
+import us.bringardner.parley.net.server.BlockingServer.VirtualThreads;
 
 /**
  * Server.setVirtualThreads(OFF | ON | AUTO) decides what runs each session. The tests
@@ -62,8 +62,8 @@ public class TestVirtualThreads {
 
 	@Test
 	public void autoByDefault() {
-		Server svr = server("VtDefault");
-		assertEquals(VirtualThreads.AUTO, Server.DEFAULT_VIRTUAL_THREADS);
+		BlockingServer svr = server("VtDefault");
+		assertEquals(VirtualThreads.AUTO, BlockingServer.DEFAULT_VIRTUAL_THREADS);
 		assertEquals(VirtualThreads.AUTO, svr.getVirtualThreads());
 		// virtual threads where they pay off (Java 24+), platform threads before that
 		assertEquals(Runtime.version().feature() >= 24, svr.isUsingVirtualThreads());
@@ -71,7 +71,7 @@ public class TestVirtualThreads {
 
 	@Test
 	public void settingFollowsTheJvm() {
-		Server svr = server("VtSetting");
+		BlockingServer svr = server("VtSetting");
 		svr.setVirtualThreads(VirtualThreads.ON);
 		assertEquals(BaseThread.isVirtualSupported(), svr.isUsingVirtualThreads());
 		svr.setVirtualThreads(VirtualThreads.AUTO);
@@ -84,19 +84,19 @@ public class TestVirtualThreads {
 	@ErrorsExpected
 	@Test
 	public void propertySetsIt() {
-		Server svr = server("VtProperty");
+		BlockingServer svr = server("VtProperty");
 		try {
-			System.setProperty(svr.propertyName(Server.PROPERTY_VIRTUAL_THREADS), "on");
+			System.setProperty(svr.propertyName(BlockingServer.PROPERTY_VIRTUAL_THREADS), "on");
 			svr.setVirtualThreads(null); // read the property again
 			assertEquals(VirtualThreads.ON, svr.getVirtualThreads());
-			System.setProperty(svr.propertyName(Server.PROPERTY_VIRTUAL_THREADS), " Auto ");
+			System.setProperty(svr.propertyName(BlockingServer.PROPERTY_VIRTUAL_THREADS), " Auto ");
 			svr.setVirtualThreads(null);
 			assertEquals(VirtualThreads.AUTO, svr.getVirtualThreads());
-			System.setProperty(svr.propertyName(Server.PROPERTY_VIRTUAL_THREADS), "nonsense");
+			System.setProperty(svr.propertyName(BlockingServer.PROPERTY_VIRTUAL_THREADS), "nonsense");
 			svr.setVirtualThreads(null);
-			assertEquals(Server.DEFAULT_VIRTUAL_THREADS, svr.getVirtualThreads(), "an invalid value falls back to the default");
+			assertEquals(BlockingServer.DEFAULT_VIRTUAL_THREADS, svr.getVirtualThreads(), "an invalid value falls back to the default");
 		} finally {
-			System.clearProperty(svr.propertyName(Server.PROPERTY_VIRTUAL_THREADS));
+			System.clearProperty(svr.propertyName(BlockingServer.PROPERTY_VIRTUAL_THREADS));
 		}
 	}
 

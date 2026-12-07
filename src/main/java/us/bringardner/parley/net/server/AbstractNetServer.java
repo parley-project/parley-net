@@ -51,7 +51,7 @@ import us.bringardner.parley.net.sasl.ScramMechanism;
 
 /**
  * What every Parley network server has, whatever way it serves its connections: the
- * thread-per-connection {@link Server} and the non-blocking
+ * thread-per-connection {@link BlockingServer} and the non-blocking
  * {@link us.bringardner.parley.net.nio.NioServer}.
  * <p>
  * On top of {@link AbstractCoreServer} it has a start that records why it failed
@@ -864,7 +864,7 @@ public abstract class AbstractNetServer extends AbstractCoreServer {
 
 	/**
 	 * The settings of AbstractCoreServer and, added here, the one every server of parley-net has
-	 * (the idle time): its class, {@link Server} or {@link us.bringardner.parley.net.nio.NioServer},
+	 * (the idle time): its class, {@link BlockingServer} or {@link us.bringardner.parley.net.nio.NioServer},
 	 * adds its own after it. (A lambda such as {@code value -> setMaxIdleTime(Durations.parse(value))}
 	 * is a setter: it is called with the value as text and gives it to the server.)
 	 */

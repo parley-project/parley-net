@@ -414,17 +414,17 @@ public abstract  class AbstractCommandProcessor extends AbstractProcessor implem
 
 	/**
 	 * @return true once the client has been quiet for longer than the server's idle limit
-	 * ({@link Server#getMaxIdleConnection()}, measured from {@link #getLastActivityTime()}), unless
+	 * ({@link BlockingServer#getMaxIdleConnection()}, measured from {@link #getLastActivityTime()}), unless
 	 * the session has a task running (an FTP transfer): such a session isn't idle. A session checks
 	 * this itself while it waits for a request; the server's admin check leaves it alone.
 	 * @since 2.0.0
 	 */
 	public boolean isIdleTooLong() {
-		Server server = getServer();
-		if( !(server instanceof Server) ) {
+		BlockingServer server = getServer();
+		if( !(server instanceof BlockingServer) ) {
 			return false;
 		}
-		Server s = (Server) server;
+		BlockingServer s = (BlockingServer) server;
 		long limit = s.getMaxIdleConnection();
 		if( limit <= 0 || System.currentTimeMillis() - getLastActivityTime() <= limit ) {
 			return false;

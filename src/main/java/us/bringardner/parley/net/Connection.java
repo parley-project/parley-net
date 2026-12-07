@@ -45,7 +45,7 @@ import us.bringardner.parley.io.ILineReader;
 import us.bringardner.parley.io.ILineWriter;
 import us.bringardner.parley.io.LFLineReader;
 import us.bringardner.parley.io.LFLineWriter;
-import us.bringardner.parley.net.server.Server;
+import us.bringardner.parley.net.server.BlockingServer;
 import us.bringardner.parley.io.IoUtils;
 
 public class Connection extends BaseObject implements IConnection {

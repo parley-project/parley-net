@@ -48,7 +48,7 @@ import us.bringardner.parley.net.nio.INioConnection;
 import us.bringardner.parley.net.nio.INioHandler;
 import us.bringardner.parley.net.nio.LineFrameDecoder;
 import us.bringardner.parley.net.nio.NioServer;
-import us.bringardner.parley.net.server.Server;
+import us.bringardner.parley.net.server.BlockingServer;
 
 public class TestNetFramework {
 
@@ -63,7 +63,7 @@ public class TestNetFramework {
 		/**
 		 * Create a simple server that will echo all commands back to the client.
 		 */
-		Server svr = new Server(port,"EchoServer");
+		BlockingServer svr = new BlockingServer(port,"EchoServer");
 			
 		svr.setConnectionFactory(new IConnectionFactory() {
 

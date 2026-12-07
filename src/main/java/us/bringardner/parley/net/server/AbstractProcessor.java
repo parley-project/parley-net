@@ -42,7 +42,7 @@ import us.bringardner.parley.net.IProcessor;
 public abstract class AbstractProcessor extends BaseThread implements IProcessor {
 
 	private IConnection connection;
-	private Server server;
+	private BlockingServer server;
 	private Map<String, Object> sessionValues = new HashMap<String, Object>();
 	private final SessionState session = new SessionState();
 	private volatile String pendingGreeting;
@@ -59,7 +59,7 @@ public abstract class AbstractProcessor extends BaseThread implements IProcessor
 	}
 
 	
-	public Server getServer() {
+	public BlockingServer getServer() {
 		return server;
 	}
 
@@ -87,7 +87,7 @@ public abstract class AbstractProcessor extends BaseThread implements IProcessor
 		Socket socket = con == null ? null : con.getSocket();
 		InetAddress client = socket == null ? null : socket.getInetAddress();
 		int localPort = socket == null ? 0 : socket.getLocalPort();
-		Server svr = getServer();
+		BlockingServer svr = getServer();
 		String serverName = svr == null || svr.getPropertyPrefix() == null ? "" : svr.getPropertyPrefix();
 		return Requester.connected(client, localPort, isConnectionSecure(), Requester.Transport.TCP, serverName);
 	}
@@ -100,7 +100,7 @@ public abstract class AbstractProcessor extends BaseThread implements IProcessor
 
 	@Override
 	public final AuthenticationResult authenticate(Credential credential) {
-		Server svr = getServer();
+		BlockingServer svr = getServer();
 		if( svr == null ) {
 			throw new IllegalStateException("No server: a session logs in through its server");
 		}
@@ -180,7 +180,7 @@ public abstract class AbstractProcessor extends BaseThread implements IProcessor
 		session.loggedOut();
 	}
 
-	public void setServer(Server server) {
+	public void setServer(BlockingServer server) {
 		setSecure(server.isSecure());
 		this.server = server;
 	}

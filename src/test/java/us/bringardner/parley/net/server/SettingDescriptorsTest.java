@@ -29,8 +29,8 @@ public class SettingDescriptorsTest {
 
 	private static final String PREFIX = "parley.test";
 
-	private static Server blocking() {
-		Server ret = new Server(0);
+	private static BlockingServer blocking() {
+		BlockingServer ret = new BlockingServer(0);
 		ret.setPropertyPrefix(PREFIX);
 		return ret;
 	}
@@ -80,7 +80,7 @@ public class SettingDescriptorsTest {
 
 	@Test
 	public void blockingServerConfiguresItselfFromValues() {
-		Server s = blocking();
+		BlockingServer s = blocking();
 		Map<String, String> values = new HashMap<>();
 		values.put(PREFIX + ".port", "2525");
 		values.put(PREFIX + ".tcpNoDelay", "false");
@@ -92,7 +92,7 @@ public class SettingDescriptorsTest {
 		assertEquals(2525, s.getPort());
 		assertFalse(s.isTcpNoDelay());
 		assertFalse(s.isReuseAddress());
-		assertEquals(Server.VirtualThreads.OFF, s.getVirtualThreads());
+		assertEquals(BlockingServer.VirtualThreads.OFF, s.getVirtualThreads());
 	}
 
 	@Test

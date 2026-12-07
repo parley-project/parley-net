@@ -88,8 +88,8 @@ public class ServerMainTest {
 	// ------------------------------------------------------------------ the process
 
 	/** A server that accepts connections (and does nothing with them) */
-	private static Server server(int port, String name) {
-		Server s = new Server(port, name) {
+	private static BlockingServer server(int port, String name) {
+		BlockingServer s = new BlockingServer(port, name) {
 			@Override
 			protected String getSettingsFileName() {
 				return "parley-test.properties";
@@ -145,7 +145,7 @@ public class ServerMainTest {
 	 */
 	public static void main(String[] args) throws Exception {
 		ServerMain.run("TestServer", args, () -> {
-			Server one = server(0, "one");
+			BlockingServer one = server(0, "one");
 			NioServer two = nioServer(0, "two");
 			if (Boolean.getBoolean("test.sm.stopByThemselves")) {
 				// both stop a moment after starting, as a server that fails while running would

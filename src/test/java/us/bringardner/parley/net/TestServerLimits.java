@@ -15,7 +15,7 @@ import us.bringardner.parley.net.ServerTestSupport.TestServer;
 import us.bringardner.parley.net.client.CommandClient;
 import us.bringardner.parley.net.client.ICommandResponse;
 import us.bringardner.parley.net.nio.NioServer;
-import us.bringardner.parley.net.server.Server;
+import us.bringardner.parley.net.server.BlockingServer;
 import us.bringardner.parley.logging.testing.ErrorsExpected;
 
 /**
@@ -210,7 +210,7 @@ public class TestServerLimits {
 	@Test
 	public void testStopIsImmediateWithDefaultAcceptTimeout() {
 		TestServer svr = ServerTestSupport.create("QuickStopServer", ServerTestSupport.standardCommands(), null);
-		svr.setAcceptTimeout(us.bringardner.parley.net.server.Server.DEFAULT_ACCEPT_TIMEOUT);
+		svr.setAcceptTimeout(us.bringardner.parley.net.server.BlockingServer.DEFAULT_ACCEPT_TIMEOUT);
 		ServerTestSupport.start(svr);
 		long start = System.currentTimeMillis();
 		svr.stop();
@@ -361,11 +361,11 @@ public class TestServerLimits {
 	@Test
 	public void tcpNoDelayComesFromThePropertyWhenNotSet() {
 		String name = "server-nodelay-test";
-		assertTrue(new Server(0, name).isTcpNoDelay(), "default true");
+		assertTrue(new BlockingServer(0, name).isTcpNoDelay(), "default true");
 		System.setProperty(name+".tcpNoDelay", "false");
 		try {
-			assertFalse(new Server(0, name).isTcpNoDelay(), "from the property");
-			Server set = new Server(0, name);
+			assertFalse(new BlockingServer(0, name).isTcpNoDelay(), "from the property");
+			BlockingServer set = new BlockingServer(0, name);
 			set.setTcpNoDelay(true);
 			assertTrue(set.isTcpNoDelay(), "a set value wins over the property");
 		} finally {
@@ -399,22 +399,22 @@ public class TestServerLimits {
 	@Test
 	public void maxIdleTimeAndReuseAddressComeFromThePropertiesWhenNotSet() {
 		String name = "server-settings-test";
-		Server defaults = new Server(0, name);
-		assertEquals(Server.DEFAULT_MAX_IDLE_CONNECTION, defaults.getMaxIdleConnection());
+		BlockingServer defaults = new BlockingServer(0, name);
+		assertEquals(BlockingServer.DEFAULT_MAX_IDLE_CONNECTION, defaults.getMaxIdleConnection());
 		assertTrue(defaults.isReuseAddress());
 		NioServer nioDefaults = new NioServer(0, name);
 		assertTrue(nioDefaults.isReuseAddress());
 		System.setProperty(name+".maxIdleTime", "10m");
 		System.setProperty(name+".reuseAddress", "false");
 		try {
-			Server svr = new Server(0, name);
+			BlockingServer svr = new BlockingServer(0, name);
 			assertEquals(10*60*1000L, svr.getMaxIdleConnection(), "from the property");
 			assertFalse(svr.isReuseAddress(), "from the property");
 			NioServer nio = new NioServer(0, name);
 			assertEquals(10*60*1000L, nio.getMaxIdleTime(), "the same name for NioServer");
 			assertFalse(nio.isReuseAddress());
 
-			Server set = new Server(0, name);
+			BlockingServer set = new BlockingServer(0, name);
 			set.setMaxIdleConnection(5000);
 			set.setReuseAddress(true);
 			assertEquals(5000, set.getMaxIdleConnection(), "a set value wins over the property");

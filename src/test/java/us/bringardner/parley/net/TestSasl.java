@@ -54,7 +54,7 @@ import us.bringardner.parley.net.sasl.ServerSaslAuthenticator;
 import us.bringardner.parley.net.sasl.XOAuth2Mechanism;
 import us.bringardner.parley.net.server.FileUserRegistry;
 import us.bringardner.parley.net.server.LoginSession;
-import us.bringardner.parley.net.server.Server;
+import us.bringardner.parley.net.server.BlockingServer;
 
 /**
  * SASL mechanisms against the published test vectors, then end to end through the driver.
@@ -425,17 +425,17 @@ public class TestSasl {
 
 	/** A session for these tests: logs in only through its server, as a real one does. */
 	private static final class Session implements LoginSession {
-		private final Server server;
+		private final BlockingServer server;
 		private Requester requester = ServerTestSupport.requester();
 		int logins;
 		int refusals;
 
-		Session(Server server) {
+		Session(BlockingServer server) {
 			this.server = server;
 		}
 
 		@Override
-		public Server getServer() {
+		public BlockingServer getServer() {
 			return server;
 		}
 
@@ -478,7 +478,7 @@ public class TestSasl {
 
 	@Test
 	public void serverAuthenticatorUsesTheServersUsers() throws Exception {
-		Server svr = ServerTestSupport.create("SaslServer", ServerTestSupport.standardCommands(), null);
+		BlockingServer svr = ServerTestSupport.create("SaslServer", ServerTestSupport.standardCommands(), null);
 		svr.setUserRegistry(ServerTestSupport.registry("bob, bobpw, Secret"));
 		Session session = new Session(svr);
 		ServerSaslAuthenticator auth = new ServerSaslAuthenticator(svr, session);
@@ -505,7 +505,7 @@ public class TestSasl {
 
 	@Test
 	public void nothingIsServedWithoutARegistry() {
-		Server svr = new Server(0, "SaslNoRegistry-" + System.nanoTime());
+		BlockingServer svr = new BlockingServer(0, "SaslNoRegistry-" + System.nanoTime());
 		ServerSaslAuthenticator auth = new ServerSaslAuthenticator(svr, ServerTestSupport.requester());
 		assertFalse(auth.supports("PLAIN"));
 		assertFalse(auth.supports("SCRAM-SHA-256"));
@@ -561,7 +561,7 @@ public class TestSasl {
 		assertEquals(AuthenticationResult.Status.REFUSED, ServerTestSupport.login(registry, "carol", "wrong").getStatus());
 		assertFalse(registry.supports(ProofCredential.class, StoredCredentialType.PLAIN_TEXT), "a hashed password can't serve APOP");
 
-		Server svr = ServerTestSupport.create("SaslScram", ServerTestSupport.standardCommands(), null);
+		BlockingServer svr = ServerTestSupport.create("SaslScram", ServerTestSupport.standardCommands(), null);
 		svr.setUserRegistry(registry);
 		for (ScramMechanism m : new ScramMechanism[] {ScramMechanism.SHA_256, ScramMechanism.SHA_1}) {
 			Session session = new Session(svr);
@@ -595,7 +595,7 @@ public class TestSasl {
 	/** Credentials that change between the exchange and verified() (a new password) don't log in. */
 	@Test
 	public void changedCredentialsAreNotVerified() throws Exception {
-		Server svr = ServerTestSupport.create("SaslChanged", ServerTestSupport.standardCommands(), null);
+		BlockingServer svr = ServerTestSupport.create("SaslChanged", ServerTestSupport.standardCommands(), null);
 		svr.setUserRegistry(ServerTestSupport.registry("carol, " + FileUserRegistry.hashPasswordWithScram("one".toCharArray()) + ", READ"));
 		Session session = new Session(svr);
 		ServerSaslAuthenticator auth = new ServerSaslAuthenticator(svr, session);
@@ -616,7 +616,7 @@ public class TestSasl {
 		assertFalse(mixed.supports(ProofCredential.class, StoredCredentialType.SCRAM_SHA_256), "dave has no SCRAM credentials");
 		assertNotNull(mixed.findStoredCredential("carol", StoredCredentialType.SCRAM_SHA_256));
 		assertNull(mixed.findStoredCredential("dave", StoredCredentialType.SCRAM_SHA_256));
-		Server svr = ServerTestSupport.create("SaslMixed", ServerTestSupport.standardCommands(), null);
+		BlockingServer svr = ServerTestSupport.create("SaslMixed", ServerTestSupport.standardCommands(), null);
 		svr.setUserRegistry(mixed);
 		assertEquals(Arrays.asList("PLAIN", "LOGIN"), SaslMechanisms.standard().offered(new ServerSaslAuthenticator(svr, ServerTestSupport.requester()), true));
 
@@ -646,7 +646,7 @@ public class TestSasl {
 		assertArrayEquals(first.getSalt(), scram(reloaded, "bob", StoredCredentialType.SCRAM_SHA_256).getSalt(), "and after the file is read again");
 		assertEquals(AuthenticationResult.Status.AUTHENTICATED, ServerTestSupport.login(registry, "bob", "pass;word").getStatus(),
 				"a ; in a plain text password is part of it");
-		Server svr = ServerTestSupport.create("SaslPlainText", ServerTestSupport.standardCommands(), null);
+		BlockingServer svr = ServerTestSupport.create("SaslPlainText", ServerTestSupport.standardCommands(), null);
 		svr.setUserRegistry(registry);
 		ServerSaslAuthenticator auth = new ServerSaslAuthenticator(svr, ServerTestSupport.requester());
 		assertEquals(first.format(), auth.getScramCredentials("bob", "sha-256").format(), "the hash in any case");
@@ -666,7 +666,7 @@ public class TestSasl {
 
 	@Test
 	public void aRegistryThatCantAnswerIsNotAWrongPassword() throws Exception {
-		Server svr = ServerTestSupport.create("SaslDown", ServerTestSupport.standardCommands(), null);
+		BlockingServer svr = ServerTestSupport.create("SaslDown", ServerTestSupport.standardCommands(), null);
 		TestLogging.setLevel(svr, System.Logger.Level.OFF);
 		svr.setUserRegistry(down());
 		assertEquals(AuthenticationResult.Status.UNAVAILABLE, ServerTestSupport.login(svr, "bob", "pw").getStatus());
@@ -728,7 +728,7 @@ public class TestSasl {
 
 	@Test
 	public void authenticateReturnsTheLoginsResult() throws Exception {
-		Server svr = ServerTestSupport.create("SaslWhole", ServerTestSupport.standardCommands(), null);
+		BlockingServer svr = ServerTestSupport.create("SaslWhole", ServerTestSupport.standardCommands(), null);
 		svr.setUserRegistry(ServerTestSupport.registry("carol, " + FileUserRegistry.hashPasswordWithScram("s3cret".toCharArray()) + ", READ"));
 
 		// PLAIN: the password check's result; the session is logged in
@@ -779,7 +779,7 @@ public class TestSasl {
 
 	@Test
 	public void authenticateWithoutALoginReturnsNull() throws Exception {
-		Server svr = ServerTestSupport.create("SaslNoLogin", ServerTestSupport.standardCommands(), null);
+		BlockingServer svr = ServerTestSupport.create("SaslNoLogin", ServerTestSupport.standardCommands(), null);
 		svr.setUserRegistry(ServerTestSupport.registry("bob, pw, READ"));
 		Session session = new Session(svr);
 
@@ -806,7 +806,7 @@ public class TestSasl {
 
 	@Test
 	public void authenticateWhenTheRegistryCantAnswer() throws Exception {
-		Server svr = ServerTestSupport.create("SaslWholeDown", ServerTestSupport.standardCommands(), null);
+		BlockingServer svr = ServerTestSupport.create("SaslWholeDown", ServerTestSupport.standardCommands(), null);
 		TestLogging.setLevel(svr, System.Logger.Level.OFF);
 		svr.setUserRegistry(down());
 		Session session = new Session(svr);

@@ -60,12 +60,12 @@ import us.bringardner.parley.core.util.SocketOptions;
 import us.bringardner.parley.iam.UserRegistry;
 import us.bringardner.parley.io.IoUtils;
 import us.bringardner.parley.net.server.AbstractNetServer;
-import us.bringardner.parley.net.server.Server;
+import us.bringardner.parley.net.server.BlockingServer;
 import us.bringardner.parley.net.server.SessionLog;
 
 /**
  * A non-blocking server, the NIO counterpart of the framework's Server. Both are an
- * {@link AbstractNetServer}; the thread-per-connection parts of {@link us.bringardner.parley.net.server.Server}
+ * {@link AbstractNetServer}; the thread-per-connection parts of {@link us.bringardner.parley.net.server.BlockingServer}
  * (processors, connection factories, accept timeout) have no meaning here.
  * <p>
  * The server thread accepts connections on a non-blocking ServerSocketChannel and hands

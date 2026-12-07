@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 import us.bringardner.parley.iam.UserRegistry;
 import us.bringardner.parley.net.nio.NioServer;
 import us.bringardner.parley.net.server.AbstractNetServer;
-import us.bringardner.parley.net.server.Server;
+import us.bringardner.parley.net.server.BlockingServer;
 
 /**
  * What Server and NioServer now share through AbstractNetServer. No socket is opened.
@@ -21,13 +21,13 @@ public class TestAbstractNetServer {
 
 	@Test
 	public void testBothServersAreAbstractNetServers() {
-		assertTrue(AbstractNetServer.class.isAssignableFrom(Server.class));
+		assertTrue(AbstractNetServer.class.isAssignableFrom(BlockingServer.class));
 		assertTrue(AbstractNetServer.class.isAssignableFrom(NioServer.class));
 	}
 
 	@Test
 	public void testBusyMessageIsSharedState() {
-		for (AbstractNetServer svr : new AbstractNetServer[] { new Server(0, "tabsBusy1"), new NioServer(0, "tabsBusy2") }) {
+		for (AbstractNetServer svr : new AbstractNetServer[] { new BlockingServer(0, "tabsBusy1"), new NioServer(0, "tabsBusy2") }) {
 			assertNull(svr.getServerBusyMessage());
 			svr.setServerBusyMessage("421 busy");
 			assertEquals("421 busy", svr.getServerBusyMessage());
@@ -36,13 +36,13 @@ public class TestAbstractNetServer {
 
 	@Test
 	public void testNoStartupErrorBeforeStart() {
-		assertNull(new Server(0, "tabsStart1").getStartupError());
+		assertNull(new BlockingServer(0, "tabsStart1").getStartupError());
 		assertNull(new NioServer(0, "tabsStart2").getStartupError());
 	}
 
 	@Test
 	public void testRegistryGivenWithSetUserRegistryIsLeftAlone() throws IOException {
-		for (AbstractNetServer svr : new AbstractNetServer[] { new Server(0, "tabsReg1"), new NioServer(0, "tabsReg2") }) {
+		for (AbstractNetServer svr : new AbstractNetServer[] { new BlockingServer(0, "tabsReg1"), new NioServer(0, "tabsReg2") }) {
 			UserRegistry reg = new us.bringardner.parley.net.server.PropertiesUserRegistry(svr);
 			svr.setUserRegistry(reg);
 			assertSame(reg, svr.getUserRegistry());
@@ -54,12 +54,12 @@ public class TestAbstractNetServer {
 
 	@Test
 	public void testNoRegistryNamedGivesNull() {
-		assertNull(new Server(0, "tabsNoReg").getUserRegistry());
+		assertNull(new BlockingServer(0, "tabsNoReg").getUserRegistry());
 	}
 
 	@Test
 	public void testMaxIdleTimeIsOneSettingInBothServers() {
-		Server old = new Server(0, "tabsIdle1");
+		BlockingServer old = new BlockingServer(0, "tabsIdle1");
 		NioServer nio = new NioServer(0, "tabsIdle2");
 		assertEquals(AbstractNetServer.DEFAULT_MAX_IDLE_TIME, old.getMaxIdleTime());
 		assertEquals(AbstractNetServer.DEFAULT_MAX_IDLE_TIME, nio.getMaxIdleTime());
@@ -72,7 +72,7 @@ public class TestAbstractNetServer {
 
 	@Test
 	public void testAProtocolMayHaveItsOwnDefaultIdleTime() {
-		Server svr = new Server(0, "tabsOwnIdle") {
+		BlockingServer svr = new BlockingServer(0, "tabsOwnIdle") {
 			@Override
 			protected long getDefaultMaxIdleTime() {
 				return 10 * 60 * 1000L;
@@ -88,7 +88,7 @@ public class TestAbstractNetServer {
 
 	@Test
 	public void testServerReadTimeoutIsTheParents() {
-		Server svr = new Server(0, "tabsTimeout");
+		BlockingServer svr = new BlockingServer(0, "tabsTimeout");
 		assertEquals(60000, svr.getSocketTimeout());
 		svr.setSocketTimeout(1234);
 		assertEquals(1234, svr.getSocketTimeout());

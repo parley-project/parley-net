@@ -30,7 +30,7 @@ import us.bringardner.parley.iam.ParleyPrincipal;
 
 /**
  * The words of the standard lines every server logs about a session, at INFO: that it connected,
- * each login, and that it disconnected. {@link Server} and the NIO server use the same words, so a
+ * each login, and that it disconnected. {@link BlockingServer} and the NIO server use the same words, so a
  * log reads the same whichever kind of server wrote it. Each line starts with the session's ID
  * ({@link us.bringardner.parley.core.LogContext}):
  *

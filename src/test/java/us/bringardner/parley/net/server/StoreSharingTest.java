@@ -30,7 +30,7 @@ public class StoreSharingTest {
 		System.clearProperty(ID);
 	}
 
-	private static class TestServer extends Server {
+	private static class TestServer extends BlockingServer {
 		private final boolean required;
 		private final Sharing dflt;
 

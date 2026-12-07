@@ -41,8 +41,8 @@ public class ServerSettingsAtStartTest {
 	}
 
 	/** a server whose settings folder is the temp folder, with a shared file parley-test-shared.properties and default file parley-test.properties */
-	private Server folderServer() {
-		Server s = new Server(0, "sas") {
+	private BlockingServer folderServer() {
+		BlockingServer s = new BlockingServer(0, "sas") {
 			@Override
 			protected String getSettingsFolder() {
 				return tempDir.toString();
@@ -68,7 +68,7 @@ public class ServerSettingsAtStartTest {
 		int port = free();
 		file("parley-test-shared.properties", "sas.greeting=shared", "sas.other=shared", "sas.port=" + free());
 		file("parley-test.properties", "sas.greeting=own", "sas.port=" + port);
-		Server s = folderServer();
+		BlockingServer s = folderServer();
 		try {
 			s.startAndWait(10000);
 			assertEquals("own", s.getProperty("sas.greeting"));
@@ -82,7 +82,7 @@ public class ServerSettingsAtStartTest {
 	@Test
 	public void onlyTheSharedFileIsFine() throws Exception {
 		file("parley-test-shared.properties", "sas.other=shared");
-		Server s = folderServer();
+		BlockingServer s = folderServer();
 		try {
 			s.startAndWait(10000);
 			assertEquals("shared", s.getProperty("sas.other"));
@@ -92,8 +92,8 @@ public class ServerSettingsAtStartTest {
 	}
 
 	/** a server on the default port 0 (any free port) whose settings file is named by test.sas.configFile */
-	private static Server server(List<String> checked) {
-		Server s = new Server(0, "sas") {
+	private static BlockingServer server(List<String> checked) {
+		BlockingServer s = new BlockingServer(0, "sas") {
 			@Override
 			protected String getSettingsFileProperty() {
 				return CONFIG;
@@ -128,7 +128,7 @@ public class ServerSettingsAtStartTest {
 	public void theFilesPortReplacesTheConstructorsDefault() throws Exception {
 		int port = free();
 		System.setProperty(CONFIG, file("a.properties", "sas.port=" + port).toString());
-		Server s = server(null);
+		BlockingServer s = server(null);
 		assertEquals(0, s.getPort(), "before start the file isn't read");
 		try {
 			s.startAndWait(10000);
@@ -145,7 +145,7 @@ public class ServerSettingsAtStartTest {
 		int fromD = free();
 		System.setProperty(CONFIG, file("a.properties", "sas.port=" + fromFile).toString());
 		System.setProperty("sas.port", "" + fromD);
-		Server s = server(null);
+		BlockingServer s = server(null);
 		try {
 			s.startAndWait(10000);
 			assertEquals(fromD, s.getLocalPort());
@@ -158,7 +158,7 @@ public class ServerSettingsAtStartTest {
 	@Test
 	public void aFileThatIsNamedHasToBeThere() throws Exception {
 		System.setProperty(CONFIG, tempDir.resolve("missing.properties").toString());
-		Server s = server(null);
+		BlockingServer s = server(null);
 		IOException e = assertThrows(IOException.class, () -> s.startAndWait(2000));
 		assertTrue(e.getMessage().contains("missing.properties"), e.getMessage());
 		assertTrue(e.getMessage().contains("isn't there"), e.getMessage());
@@ -166,7 +166,7 @@ public class ServerSettingsAtStartTest {
 
 	@Test
 	public void noFileIsFine() throws Exception {
-		Server s = server(null);
+		BlockingServer s = server(null);
 		try {
 			s.startAndWait(10000);
 			assertTrue(s.getLocalPort() > 0);
@@ -180,7 +180,7 @@ public class ServerSettingsAtStartTest {
 		int port = free();
 		file("base.properties", "sas.port=" + port);
 		System.setProperty(CONFIG, file("a.properties", "parley.include=base.properties").toString());
-		Server s = server(null);
+		BlockingServer s = server(null);
 		try {
 			s.startAndWait(10000);
 			assertEquals(port, s.getLocalPort());
@@ -192,7 +192,7 @@ public class ServerSettingsAtStartTest {
 	@Test
 	public void theFileIsUtf8() throws Exception {
 		System.setProperty(CONFIG, file("a.properties", "sas.greeting=Grüße — café").toString());
-		Server s = server(null);
+		BlockingServer s = server(null);
 		try {
 			s.startAndWait(10000);
 			assertEquals("Grüße — café", s.getProperty("sas.greeting"));
@@ -205,7 +205,7 @@ public class ServerSettingsAtStartTest {
 	@Test
 	public void everyProblemIsReportedAndTheServerDoesNotStart() throws Exception {
 		System.setProperty(CONFIG, file("a.properties", "sas.port=70000").toString());
-		Server s = server(List.of("sas.root isn't set: it names the folder to serve"));
+		BlockingServer s = server(List.of("sas.root isn't set: it names the folder to serve"));
 		PrintStream before = System.err;
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		System.setErr(new PrintStream(out, true, "UTF-8"));
@@ -230,7 +230,7 @@ public class ServerSettingsAtStartTest {
 	public void aNameNothingReadsInTheFileIsWarnedAbout() throws Exception {
 		Path f = file("a.properties", "parley.fake.vlaue=x");
 		System.setProperty(CONFIG, f.toString());
-		Server s = server(null);
+		BlockingServer s = server(null);
 		PrintStream before = System.err;
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		System.setErr(new PrintStream(out, true, "UTF-8"));
@@ -248,7 +248,7 @@ public class ServerSettingsAtStartTest {
 	public void theWarningNamesTheIncludedFileThatHasTheName() throws Exception {
 		Path base = file("base.properties", "parley.fake.vlaue=x");
 		System.setProperty(CONFIG, file("a.properties", "parley.include=base.properties").toString());
-		Server s = server(null);
+		BlockingServer s = server(null);
 		PrintStream before = System.err;
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		System.setErr(new PrintStream(out, true, "UTF-8"));

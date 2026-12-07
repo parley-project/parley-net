@@ -17,7 +17,7 @@ import us.bringardner.parley.iam.Requester;
 import us.bringardner.parley.iam.UserRegistry;
 import us.bringardner.parley.iam.permission.BasicParleyPermission;
 import us.bringardner.parley.net.server.FileUserRegistry;
-import us.bringardner.parley.net.server.Server;
+import us.bringardner.parley.net.server.BlockingServer;
 
 /**
  * With no user registry configured, the setting is looked at once, not on every command.
@@ -43,7 +43,7 @@ import us.bringardner.parley.net.server.Server;
  */
 public class TestUserRegistryLookup {
 
-	private static final class CountingServer extends Server {
+	private static final class CountingServer extends BlockingServer {
 		final AtomicInteger lookups = new AtomicInteger();
 
 		CountingServer() {
@@ -52,7 +52,7 @@ public class TestUserRegistryLookup {
 
 		@Override
 		public String getProperty(String name, String defaultValue) {
-			if (propertyName(Server.AUTHENTICATION_PROVIDER_PROPERTY).equals(name)) {
+			if (propertyName(BlockingServer.AUTHENTICATION_PROVIDER_PROPERTY).equals(name)) {
 				lookups.incrementAndGet();
 			}
 			return super.getProperty(name, defaultValue);
@@ -61,8 +61,8 @@ public class TestUserRegistryLookup {
 
 	@Test
 	public void noProviderIsLookedUpOnce() {
-		System.clearProperty(Server.AUTHENTICATION_PROVIDER_PROPERTY);
-		System.clearProperty("AclLookup." + Server.AUTHENTICATION_PROVIDER_PROPERTY);
+		System.clearProperty(BlockingServer.AUTHENTICATION_PROVIDER_PROPERTY);
+		System.clearProperty("AclLookup." + BlockingServer.AUTHENTICATION_PROVIDER_PROPERTY);
 		CountingServer svr = new CountingServer();
 		ParleyPermission read = new BasicParleyPermission("read", null);
 		for (int i = 0; i < 1000; i++) {
@@ -88,7 +88,7 @@ public class TestUserRegistryLookup {
 	/** The registry answers the check (rule 5); the server only passes its answer on. */
 	@Test
 	public void theRegistryDecides() {
-		Server svr = new Server(0, "RegistryDecides-" + System.nanoTime());
+		BlockingServer svr = new BlockingServer(0, "RegistryDecides-" + System.nanoTime());
 		ParleyPermission x = new BasicParleyPermission("x", null);
 		svr.setUserRegistry(new FileUserRegistry() {
 			@Override
