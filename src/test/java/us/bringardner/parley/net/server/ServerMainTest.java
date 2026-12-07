@@ -100,7 +100,7 @@ public class ServerMainTest {
 				return "test.sm.configFile";
 			}
 		};
-		s.setConnectionFactory(socket -> new us.bringardner.parley.net.Connection(socket, true));
+		s.setConnectionFactory(socket -> new us.bringardner.parley.net.SocketConnection(socket, true));
 		s.setProcessorFactory(() -> new AbstractCommandProcessor() {
 			private static final long serialVersionUID = 1L;
 

@@ -54,7 +54,7 @@ public class GoodbyeAfterReplyTest {
 		}));
 		TestServer svr = new TestServer("GoodbyeServer");
 		svr.setAcceptTimeout(200);
-		svr.setConnectionFactory(socket -> new Connection(socket, true));
+		svr.setConnectionFactory(socket -> new SocketConnection(socket, true));
 		svr.setProcessorFactory(() -> new AbstractCommandProcessor() {
 			private static final long serialVersionUID = 1L;
 

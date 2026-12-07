@@ -58,7 +58,7 @@ public class ServerSettingsAtStartTest {
 				return "parley-test.properties";
 			}
 		};
-		s.setConnectionFactory(socket -> new us.bringardner.parley.net.Connection(socket, true));
+		s.setConnectionFactory(socket -> new us.bringardner.parley.net.SocketConnection(socket, true));
 		s.setProcessorFactory(() -> null);
 		return s;
 	}
@@ -107,7 +107,7 @@ public class ServerSettingsAtStartTest {
 				}
 			}
 		};
-		s.setConnectionFactory(socket -> new us.bringardner.parley.net.Connection(socket, true));
+		s.setConnectionFactory(socket -> new us.bringardner.parley.net.SocketConnection(socket, true));
 		s.setProcessorFactory(() -> null);
 		return s;
 	}

@@ -47,7 +47,7 @@ import us.bringardner.parley.core.BaseThread;
 import us.bringardner.parley.core.LogContext;
 import us.bringardner.parley.core.NamedThreadFactory;
 import us.bringardner.parley.io.IoUtils;
-import us.bringardner.parley.net.Connection;
+import us.bringardner.parley.net.SocketConnection;
 import us.bringardner.parley.net.IConnection;
 import us.bringardner.parley.net.IConnectionFactory;
 import us.bringardner.parley.net.IProcessor;
@@ -209,7 +209,7 @@ public class BlockingServer extends AbstractNetServer {
 		return new IConnectionFactory() {
 			@Override
 			public IConnection getConnection(Socket socket) throws IOException {
-				Connection ret = new Connection(socket, true);
+				SocketConnection ret = new SocketConnection(socket, true);
 				// the server has one TLS context; the name a client asks for (TLS, SSL, ...) does not change it
 				ret.setContext(BlockingServer.this);
 				return ret;
@@ -367,8 +367,8 @@ public class BlockingServer extends AbstractNetServer {
 				conn.setSecure(true);
 			}
 
-			if( conn instanceof Connection ) {
-				((Connection) conn).setMaxLineLength(getMaxLineLength());
+			if( conn instanceof SocketConnection ) {
+				((SocketConnection) conn).setMaxLineLength(getMaxLineLength());
 			}
 
 			IProcessor proc = getProcessor();

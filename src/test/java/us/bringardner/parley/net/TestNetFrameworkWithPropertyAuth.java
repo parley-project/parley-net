@@ -154,7 +154,7 @@ public class TestNetFrameworkWithPropertyAuth {
 
 			public IConnection getConnection(Socket socket) throws IOException {
 
-				return new Connection(socket, true);
+				return new SocketConnection(socket, true);
 			}
 		});
 

@@ -37,13 +37,13 @@ import javax.net.ssl.TrustManager;
 import us.bringardner.parley.core.util.TrustAllCertificates;
 import us.bringardner.parley.core.SecureBaseObject;
 import us.bringardner.parley.core.util.TlsSockets;
-import us.bringardner.parley.net.Connection;
+import us.bringardner.parley.net.SocketConnection;
 import us.bringardner.parley.io.IoUtils;
 
 
 
 
-public class Client extends Connection implements IClient {
+public class Client extends SocketConnection implements IClient {
 
 	public static final int DEFAULT_CONNECT_TIMEOUT = 30000;
 	/** Default read timeout for new clients: 5 minutes, generous so slow commands still complete. */
