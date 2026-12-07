@@ -62,7 +62,7 @@ import us.bringardner.parley.net.sasl.ScramMechanism;
  * @since 2.0.0
  * @author Tony Bringardner
  */
-public abstract class AbstractNetServer extends AbstractCoreServer {
+public abstract class AbstractNetServer extends AbstractCoreServer implements Server, ServerLimits, ServerSecurity, ServerStore {
 
 
 	/**

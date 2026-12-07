@@ -1,0 +1,102 @@
+/**
+ * <PRE>
+ * 
+ * Copyright 2026 <A href="http://bringardner.us/tony">Tony Bringardner</A>
+ * 
+ *
+ *   Licensed under the Apache License, Version 2.0 (the "License");
+ *   you may not use this file except in compliance with the License.
+ *   You may obtain a copy of the License at
+ *
+ *       <A href="http://www.apache.org/licenses/LICENSE-2.0">http://www.apache.org/licenses/LICENSE-2.0</A>
+ *
+ *   Unless required by applicable law or agreed to in writing, software
+ *   distributed under the License is distributed on an "AS IS" BASIS,
+ *   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *   See the License for the specific language governing permissions and
+ *   limitations under the License.
+ *  </PRE>
+ *   
+ *   
+ *	@author Tony Bringardner   
+ *
+ *
+ */
+package us.bringardner.parley.net.server;
+
+import java.io.IOException;
+import java.util.List;
+import java.util.Map;
+
+import us.bringardner.parley.core.setting.SettingDescriptor;
+import us.bringardner.parley.core.setting.SettingProblem;
+
+/**
+ * The contract of a server: what code that starts, configures or looks at a server may rely on,
+ * whichever implementation it is ({@link BlockingServer}, {@link us.bringardner.parley.net.nio.NioServer}
+ * or a later one). It says nothing about threads: how connections are read and run is each
+ * implementation's business.
+ * <p>
+ * Only what both implementations give real behavior is here. The narrower contracts are separate
+ * interfaces: {@link ServerLimits}, {@link ServerSecurity} and {@link ServerStore}.
+ *
+ * @since 2.0.0
+ */
+public interface Server {
+
+	/** @return the name the server's settings are found under */
+	String getName();
+
+	/** @return the id of this server among the servers that share its store */
+	String getServerId();
+
+	/** @return the port asked for; 0 lets the system choose */
+	int getPort();
+
+	/** @return the port the server is listening on, or -1 when it is not */
+	int getLocalPort();
+
+	/** @return true when connections start in TLS */
+	boolean isSecure();
+
+	/** Start the server. It does not wait for it to be listening: see {@link #startAndWait(long)}. */
+	void start();
+
+	/**
+	 * Start the server and wait until it is listening or has failed.
+	 *
+	 * @param timeoutMillis how long to wait
+	 * @throws IOException when the server could not start, or did not within the time
+	 */
+	void startAndWait(long timeoutMillis) throws IOException;
+
+	/** Stop the server and close the connections it has. */
+	void stop();
+
+	/** @return true while the server is running */
+	boolean isRunning();
+
+	/** @return why the server could not start, or null */
+	Throwable getStartupError();
+
+	/** @return the settings the server understands */
+	List<SettingDescriptor> getSettingDescriptors();
+
+	/**
+	 * @param values setting values by name
+	 * @return what is wrong with them; empty when they are all good
+	 */
+	List<SettingProblem> validateSettings(Map<String, String> values);
+
+	/** @param values setting values by name, applied after they validate */
+	void applySettings(Map<String, String> values);
+
+	/** @return a value the owner of the server attached to it, or null */
+	Object getAttribute(String name);
+
+	/** Attach a value to the server. */
+	void setAttribute(String name, Object attribute);
+
+	/** @return the value that was attached, or null */
+	Object removeAttribute(String name);
+}
