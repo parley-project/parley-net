@@ -66,6 +66,13 @@ import us.bringardner.parley.net.sasl.ScramMechanism;
  */
 public abstract class AbstractNetServer extends AbstractCoreServer implements Server, ServerLimits, ServerSecurity, ServerStore {
 
+	/** {@inheritDoc} Ends the server's thread without interrupting it. */
+	@Override
+	public boolean stop(long timeoutMillis) throws InterruptedException {
+		return stop(timeoutMillis, false);
+	}
+
+
 
 	/**
 	 * The JMX domain of Parley's management beans ({@code us.bringardner.parley:type=...,name=...})

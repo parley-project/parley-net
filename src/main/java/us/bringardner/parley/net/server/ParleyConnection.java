@@ -46,4 +46,9 @@ public final class ParleyConnection implements Serializable {
 	public String toString() {
 		return remote + (user != null ? " " + user : "") + (secure ? " (TLS)" : "");
 	}
+
+	/** @return host:port of an address, without the leading / of an InetSocketAddress with no host name */
+	public static String address(java.net.SocketAddress a) {
+		return a == null ? "" : a.toString().replaceFirst("^/", "");
+	}
 }

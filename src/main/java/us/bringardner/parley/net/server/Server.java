@@ -73,8 +73,26 @@ public interface Server {
 	/** Stop the server and close the connections it has. */
 	void stop();
 
+	/**
+	 * Stop the server, close the connections it has and wait for it to end.
+	 *
+	 * @param timeoutMillis how long to wait, 0 for as long as it takes
+	 * @return true if the server had ended when this returns
+	 * @throws InterruptedException if the wait is interrupted
+	 */
+	boolean stop(long timeoutMillis) throws InterruptedException;
+
 	/** @return true while the server is running */
 	boolean isRunning();
+
+	/** @return how many connections the server has now */
+	int getConnectionCount();
+
+	/**
+	 * @return a description of each connection the server has now (who, as whom, secure or not), for
+	 * monitoring; a copy, so it does not change as connections come and go
+	 */
+	java.util.List<ParleyConnection> getConnectionList();
 
 	/** @return why the server could not start, or null */
 	Throwable getStartupError();

@@ -25,6 +25,7 @@
 package us.bringardner.parley.net.server;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -299,6 +300,37 @@ abstract class ServerConformanceTest {
 		assertEquals("hello", readLine(s.getInputStream()));
 		server.stop();
 		assertTrue(closed.await(10, TimeUnit.SECONDS));
+	}
+
+	@Test
+	void theServerCountsAndListsItsConnections() throws Exception {
+		start();
+		assertEquals(0, server.getConnectionCount());
+		Socket s = connect();
+		assertEquals("hello", readLine(s.getInputStream()));
+		assertEquals(1, server.getConnectionCount());
+		List<ParleyConnection> list = server.getConnectionList();
+		assertEquals(1, list.size());
+		assertFalse(list.get(0).isSecure());
+		assertTrue(list.get(0).getRemote().startsWith("127.0.0.1:") || list.get(0).getRemote().contains(":"), list.get(0).getRemote());
+		s.close();
+		assertTrue(closed.await(5, TimeUnit.SECONDS));
+		long end = System.currentTimeMillis() + 5000;
+		while (server.getConnectionCount() > 0 && System.currentTimeMillis() < end) {
+			Thread.sleep(20);
+		}
+		assertEquals(0, server.getConnectionCount());
+		assertTrue(server.getConnectionList().isEmpty());
+	}
+
+	@Test
+	void stopWithATimeoutWaitsForTheServerToEnd() throws Exception {
+		start();
+		Socket s = connect();
+		assertEquals("hello", readLine(s.getInputStream()));
+		assertTrue(server.stop(10000), "the server ended within the time");
+		assertFalse(server.isRunning());
+		assertTrue(closed.await(5, TimeUnit.SECONDS));
 	}
 
 	// ---------------------------------------------------------------- idle and deadline

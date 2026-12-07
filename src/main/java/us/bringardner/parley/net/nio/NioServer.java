@@ -514,8 +514,20 @@ public class NioServer extends AbstractNetServer {
 		return Collections.unmodifiableCollection(connections.values());
 	}
 
+	@Override
 	public int getConnectionCount() {
 		return connections.size();
+	}
+
+	@Override
+	public java.util.List<us.bringardner.parley.net.server.ParleyConnection> getConnectionList() {
+		java.util.List<us.bringardner.parley.net.server.ParleyConnection> ret = new java.util.ArrayList<>();
+		for (NioConnection c : connections.values()) {
+			us.bringardner.parley.iam.ParleyPrincipal p = c.getPrincipal();
+			ret.add(new us.bringardner.parley.net.server.ParleyConnection(
+					us.bringardner.parley.net.server.ParleyConnection.address(c.getRemoteAddress()), p == null ? null : p.getName(), c.isSecure()));
+		}
+		return ret;
 	}
 
 	/**

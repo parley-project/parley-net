@@ -988,6 +988,28 @@ public class BlockingServer extends AbstractNetServer {
 		return activeClients;
 	}
 
+	@Override
+	public int getConnectionCount() {
+		return activeClients.size();
+	}
+
+	@Override
+	public java.util.List<ParleyConnection> getConnectionList() {
+		java.util.List<ParleyConnection> ret = new java.util.ArrayList<ParleyConnection>();
+		for (Map.Entry<Socket, IProcessor> e : new java.util.LinkedHashMap<>(activeClients).entrySet()) {
+			Socket s = e.getKey();
+			us.bringardner.parley.iam.ParleyPrincipal p = null;
+			try {
+				p = e.getValue() == null ? null : e.getValue().getPrincipal();
+			} catch (RuntimeException ex) {
+				// not known
+			}
+			ret.add(new ParleyConnection(ParleyConnection.address(s.getRemoteSocketAddress()), p == null ? null : p.getName(),
+					s instanceof javax.net.ssl.SSLSocket));
+		}
+		return ret;
+	}
+
 	/** The settings of AbstractNetServer and, added here, the one only this server has. */
 	@Override
 	public List<SettingDescriptor> getSettingDescriptors() {

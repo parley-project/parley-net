@@ -130,48 +130,19 @@ public final class ServerMain {
 
 			@Override
 			public int connections() {
-				if (server instanceof BlockingServer) {
-					java.util.Map<?, ?> m = ((BlockingServer) server).getActiveClients();
-					return m == null ? 0 : m.size();
-				}
-				if (server instanceof us.bringardner.parley.net.nio.NioServer) {
-					return ((us.bringardner.parley.net.nio.NioServer) server).getConnectionCount();
-				}
-				return 0;
+				return server.getConnectionCount();
 			}
 
 			@Override
 			public List<ParleyConnection> connectionList() {
-				List<ParleyConnection> ret = new ArrayList<ParleyConnection>();
-				if (server instanceof BlockingServer) {
-					java.util.Map<java.net.Socket, us.bringardner.parley.net.IProcessor> m = ((BlockingServer) server).getActiveClients();
-					if (m != null) {
-						for (java.util.Map.Entry<java.net.Socket, us.bringardner.parley.net.IProcessor> e : new java.util.LinkedHashMap<>(m).entrySet()) {
-							java.net.Socket s = e.getKey();
-							ParleyPrincipal p = null;
-							try {
-								p = e.getValue() == null ? null : e.getValue().getPrincipal();
-							} catch (RuntimeException ex) {
-								// not known
-							}
-							ret.add(new ParleyConnection(address(s.getRemoteSocketAddress()), p == null ? null : p.getName(),
-									s instanceof javax.net.ssl.SSLSocket));
-						}
-					}
-				} else if (server instanceof us.bringardner.parley.net.nio.NioServer) {
-					for (us.bringardner.parley.net.nio.INioConnection c : ((us.bringardner.parley.net.nio.NioServer) server).getConnections()) {
-						ParleyPrincipal p = c.getPrincipal();
-						ret.add(new ParleyConnection(address(c.getRemoteAddress()), p == null ? null : p.getName(), c.isSecure()));
-					}
-				}
-				return ret;
+				return server.getConnectionList();
 			}
 		};
 	}
 
 	/** host:port of an address, without the leading / of an InetSocketAddress with no host name */
 	static String address(java.net.SocketAddress a) {
-		return a == null ? "" : a.toString().replaceFirst("^/", "");
+		return ParleyConnection.address(a);
 	}
 
 	/**
