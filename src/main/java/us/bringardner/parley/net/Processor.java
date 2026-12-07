@@ -30,6 +30,8 @@ import java.util.concurrent.locks.ReentrantLock;
 import us.bringardner.parley.iam.AuthorizationResult;
 import us.bringardner.parley.iam.ParleyPermission;
 import us.bringardner.parley.iam.ProtectedResource;
+import us.bringardner.parley.net.frame.FrameDecoder;
+import us.bringardner.parley.net.frame.LineDecoder;
 import us.bringardner.parley.net.server.AbstractNetServer;
 import us.bringardner.parley.net.server.CloseReason;
 import us.bringardner.parley.net.server.LoginSession;
@@ -89,6 +91,17 @@ public interface Processor extends ProcessorListener, LoginSession {
 	 * the session never mix. One per session.
 	 */
 	ReentrantLock getOutputLock();
+
+	/**
+	 * How the input is cut into the frames {@link #onFrame} gets. The default is lines, of the
+	 * longest length the server accepts; a protocol with other frames overrides it. It is asked
+	 * once, when the connection is made, and the decoder is used for this connection only.
+	 */
+	default FrameDecoder newFrameDecoder() {
+		AbstractNetServer server = getServer();
+		int max = server == null ? LineDecoder.DEFAULT_MAX_LINE_LENGTH : server.getMaxLineLength();
+		return new LineDecoder(max > 0 ? max : LineDecoder.DEFAULT_MAX_LINE_LENGTH);
+	}
 
 	@Override
 	default AuthorizationResult checkPermission(ParleyPermission needed, ProtectedResource resource) {

@@ -52,6 +52,8 @@ import us.bringardner.parley.net.IConnection;
 import us.bringardner.parley.net.IConnectionFactory;
 import us.bringardner.parley.net.IProcessor;
 import us.bringardner.parley.net.IProcessorFactory;
+import us.bringardner.parley.net.Processor;
+import us.bringardner.parley.net.ProcessorFactory;
 
 public class BlockingServer extends AbstractNetServer {
 
@@ -73,7 +75,6 @@ public class BlockingServer extends AbstractNetServer {
 	private volatile long lastAdmin=0;
 
 	// Shared by all processor threads
-	private volatile Map<String,Object> runtimeValues = new ConcurrentHashMap<String, Object>();
 	// Used by the accept thread, every processor thread and doAdmin(), so it must be thread safe.
 	// Entries are removed explicitly in removeClient() / doAdmin(), so weak keys are not needed.
 	private final Map<Socket, IProcessor> activeClients = new ConcurrentHashMap<Socket, IProcessor>();
@@ -380,6 +381,8 @@ public class BlockingServer extends AbstractNetServer {
 				if( proc instanceof AbstractProcessor ) {
 					// Sent from the processor's own thread so a slow client or a TLS handshake can't stall accept().
 					((AbstractProcessor) proc).setPendingGreeting(serverGreating);
+				} else if( proc instanceof ProcessorRunner ) {
+					((ProcessorRunner) proc).setPendingGreeting(serverGreating);
 				} else {
 					// Legacy behavior for IProcessor implementations that don't extend AbstractProcessor.
 					conn.writeLine(serverGreating);
@@ -875,6 +878,18 @@ public class BlockingServer extends AbstractNetServer {
 		this.processorFactory = processorFactory;
 	}
 
+	/**
+	 * Run thread-free {@link Processor}s: each connection gets one from the factory, run on a thread
+	 * of its own by a {@link ProcessorRunner}. This is {@link #setProcessorFactory(IProcessorFactory)}
+	 * for the new contract; the connections are plain sockets made by the default connection factory
+	 * unless one was set.
+	 *
+	 * @param processors makes the processor of each connection
+	 */
+	public void setProcessors(ProcessorFactory processors) {
+		setProcessorFactory(() -> new ProcessorRunner(processors.newProcessor()));
+	}
+
 	public IConnectionFactory getConnectionFactory() {
 
 		return connectionFactory;
@@ -882,48 +897,6 @@ public class BlockingServer extends AbstractNetServer {
 
 	public void setConnectionFactory(IConnectionFactory connectionFactory) {
 		this.connectionFactory = connectionFactory;
-	}
-
-	public Map<String, Object> getRuntimeValues() {
-		return runtimeValues;
-	}
-
-
-	/**
-	 * The values are copied into a thread safe map.
-	 */
-	public void setRuntimeValues(Map<String, Object> runtimeValues) {
-		Map<String, Object> tmp = new ConcurrentHashMap<String, Object>();
-		if( runtimeValues != null ) {
-			for (Map.Entry<String, Object> e : runtimeValues.entrySet()) {
-				if( e.getKey() != null && e.getValue() != null ) {
-					tmp.put(e.getKey(), e.getValue());
-				}
-			}
-		}
-		this.runtimeValues = tmp;
-	}
-
-	public Object getRuntimeValue(String name) {
-		return name == null ? null : getRuntimeValues().get(name);
-	}
-
-	/**
-	 * Setting a null value removes the name.
-	 */
-	public void setRuntimeValue(String name, Object value) {
-		if( name == null ) {
-			return;
-		}
-		if( value == null ) {
-			getRuntimeValues().remove(name);
-		} else {
-			getRuntimeValues().put(name, value);
-		}
-	}
-
-	public Object removeRuntimeValue(String name) {
-		return name == null ? null : getRuntimeValues().remove(name);
 	}
 
 	// ------------------------------------------------------------------ session IDs and their log lines

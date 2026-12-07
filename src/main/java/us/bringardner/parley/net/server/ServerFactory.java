@@ -24,7 +24,7 @@
  */
 package us.bringardner.parley.net.server;
 
-import us.bringardner.parley.net.IProcessorFactory;
+import us.bringardner.parley.net.ProcessorFactory;
 
 /**
  * Builds the implementation of {@link Server} that a setting names. A protocol gives it a
@@ -41,5 +41,5 @@ public interface ServerFactory {
 	 * @return a server that is not started
 	 * @throws IllegalArgumentException when the setting names an implementation that is not there
 	 */
-	Server newServer(String name, int port, IProcessorFactory processors);
+	Server newServer(String name, int port, ProcessorFactory processors);
 }
