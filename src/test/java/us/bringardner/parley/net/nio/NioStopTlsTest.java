@@ -74,10 +74,14 @@ public class NioStopTlsTest {
 	 * "write-after" ends TLS with a reply written in the same call, anything else is echoed with
 	 * the connection's TLS state.
 	 */
+	/** The server's end of the last connection, to resume reading from the test */
+	private volatile INioConnection serverSide;
+
 	private class Handler implements INioHandler {
 
 		@Override
 		public void onConnect(INioConnection connection) throws Exception {
+			serverSide = connection;
 			connection.writeLine("220 ready");
 		}
 
@@ -98,6 +102,10 @@ public class NioStopTlsTest {
 				break;
 			case "AGAIN":
 				connection.stopTls();
+				break;
+			case "PAUSE":
+				connection.pauseReading();
+				connection.writeLine("paused");
 				break;
 			case "DOUBLE":
 				connection.stopTls();
@@ -294,6 +302,27 @@ public class NioStopTlsTest {
 
 		writeLine(ssl.getOutputStream(), "DOUBLE");
 		ssl.shutdownOutput();
+		assertEquals(-1, ssl.getInputStream().read());
+		assertEquals("second refused", readLine(raw.getInputStream()));
+	}
+
+	/**
+	 * A request and the client's close_notify arrive in one read: the handler still gets the request
+	 * before the connection is closed after the flush (it was handed it after the close was queued).
+	 */
+	@Test
+	public void aRequestInTheSameReadAsCloseNotifyIsHandled() throws Exception {
+		startServer(2000);
+		Socket raw = connect();
+		SSLSocket ssl = secure(raw, null);
+
+		writeLine(ssl.getOutputStream(), "PAUSE");
+		assertEquals("paused", readLine(ssl.getInputStream()));
+		writeLine(ssl.getOutputStream(), "DOUBLE");
+		ssl.shutdownOutput();
+		// both are in the server's socket buffer when it reads again
+		Thread.sleep(300);
+		serverSide.resumeReading();
 		assertEquals(-1, ssl.getInputStream().read());
 		assertEquals("second refused", readLine(raw.getInputStream()));
 	}

@@ -1196,6 +1196,7 @@ public class NioConnection extends BaseObject implements INioConnection {
 	private boolean unwrapTls(TlsLayer t) throws IOException {
 		boolean progress = false;
 		boolean produced = false;
+		boolean peerCloseNotify = false;
 		inLock.lock();
 		try {
 			SSLEngine engine = t.engine;
@@ -1243,14 +1244,11 @@ public class NioConnection extends BaseObject implements INioConnection {
 					break;
 				}
 				if( r.getStatus() == SSLEngineResult.Status.CLOSED ) {
-					// close_notify from the peer: answer with ours once the handler has the input
+					// close_notify from the peer: answer with ours once the handler has the input,
+					// including what came in the same read (queued after the loop, behind it)
 					inputShutdown = true;
 					progress = true;
-					dispatch(() -> {
-						if( !closed.get() ) {
-							closeAfterFlush();
-						}
-					});
+					peerCloseNotify = true;
 					break;
 				}
 				if( r.bytesConsumed() == 0 && r.bytesProduced() == 0 ) {
@@ -1263,6 +1261,13 @@ public class NioConnection extends BaseObject implements INioConnection {
 		}
 		if( produced ) {
 			scheduleProcess();
+		}
+		if( peerCloseNotify ) {
+			dispatch(() -> {
+				if( !closed.get() ) {
+					closeAfterFlush();
+				}
+			});
 		}
 		if( t.peerClosed && t.ourClosed && tls == t ) {
 			endTlsInput(t, false);
