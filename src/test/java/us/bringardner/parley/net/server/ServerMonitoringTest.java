@@ -50,7 +50,7 @@ import us.bringardner.parley.net.nio.LineFrameDecoder;
 import us.bringardner.parley.net.nio.NioServer;
 
 /**
- * What an application that holds a {@link Server} asks of it: how many connections there are,
+ * What an application that holds a {@link Server} asks of it: how many connections there are, the limit on them,
  * who they are, and a stop that waits. Each server gives it its own way, so it is tested on both.
  */
 class ServerMonitoringTest {
@@ -193,5 +193,60 @@ class ServerMonitoringTest {
 	void nioServerStopWithATimeout() throws Exception {
 		startNio();
 		stopWithATimeoutWaitsForTheServerToEnd();
+	}
+
+	// ---------------------------------------------------------------- the limit on connections
+
+	/** A server of this framework has a limit unless the deployer turns it off */
+	private void hasANonZeroDefaultLimit(AbstractNetServer s) {
+		assertEquals(1000, AbstractNetServer.DEFAULT_NET_MAX_CONNECTIONS);
+		assertEquals(AbstractNetServer.DEFAULT_NET_MAX_CONNECTIONS, s.getMaxConnections());
+		String shown = null;
+		for (us.bringardner.parley.core.setting.SettingDescriptor d : s.getSettingDescriptors()) {
+			if (AbstractNetServer.PROPERTY_MAX_CONNECTIONS.equals(d.getKey())) {
+				shown = d.getDefaultValue();
+			}
+		}
+		assertEquals("1000", shown, "the setting shows the default");
+	}
+
+	@Test
+	void blockingServerHasANonZeroDefaultLimit() {
+		hasANonZeroDefaultLimit(new BlockingServer(0, "DefaultLimitBlocking"));
+	}
+
+	@Test
+	void nioServerHasANonZeroDefaultLimit() {
+		hasANonZeroDefaultLimit(new NioServer(0, "DefaultLimitNio"));
+	}
+
+	private void refusesAConnectionOverTheLimit() throws Exception {
+		((AbstractNetServer) server).setMaxConnections(2);
+		connect();
+		connect();
+		waitForCount(2);
+		Socket over = new Socket("127.0.0.1", port());
+		sockets.add(over);
+		over.setSoTimeout(5000);
+		int first;
+		try {
+			first = over.getInputStream().read();
+		} catch (java.net.SocketException e) {
+			first = -1; // the server closed it with unread data on its side
+		}
+		assertEquals(-1, first, "the connection over the limit is closed without a greeting");
+		assertEquals(2, server.getConnectionCount(), "the refused connection is not counted");
+	}
+
+	@Test
+	void blockingServerRefusesAConnectionOverTheLimit() throws Exception {
+		startBlocking();
+		refusesAConnectionOverTheLimit();
+	}
+
+	@Test
+	void nioServerRefusesAConnectionOverTheLimit() throws Exception {
+		startNio();
+		refusesAConnectionOverTheLimit();
 	}
 }

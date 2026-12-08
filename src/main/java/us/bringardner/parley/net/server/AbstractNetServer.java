@@ -92,6 +92,15 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 	public static final long DEFAULT_MAX_IDLE_TIME = 1000L*60*60*24;
 
 	/**
+	 * Default for {@link #getMaxConnections()}: 1000. A BlockingServer uses a thread for each
+	 * connection and a NioServer buffers for each one, so a server with no limit can be run out of
+	 * threads or memory by a flood of connections. A deployer who needs more sets
+	 * {@code maxConnections} (0 means no limit).
+	 * @since 2.0.1
+	 */
+	public static final int DEFAULT_NET_MAX_CONNECTIONS = 1000;
+
+	/**
 	 * Property: the longest line (bytes, not counting the terminator) a client may send, 0 = no limit.
 	 * A longer line ends the session; without a limit a client can exhaust memory by sending data
 	 * with no line terminator. Read by Server for every connection; a NioServer's protocol gives
@@ -516,6 +525,16 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 		NOT_ALLOWED,
 		/** the server or the client address has the most connections it may have: send {@link #busyReply()}, then close */
 		BUSY
+	}
+
+	/**
+	 * @return {@value #DEFAULT_NET_MAX_CONNECTIONS}: a server of this framework has a limit unless
+	 * the deployer sets {@code maxConnections} to 0
+	 * @since 2.0.1
+	 */
+	@Override
+	protected int getDefaultMaxConnections() {
+		return DEFAULT_NET_MAX_CONNECTIONS;
 	}
 
 	/**
