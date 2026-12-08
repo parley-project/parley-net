@@ -2,6 +2,30 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Changed (2026-12-08: Server is an interface; a connection limit by default)
+
+- **`Server` is now an interface and the class is `BlockingServer`.** `new Server(port, name)` becomes `new BlockingServer(port, name)`;
+  a protocol that `extends Server` extends `BlockingServer`. `Server` is the contract both `BlockingServer` and `NioServer` meet
+  (life cycle, settings, identity), with the narrower `ServerLimits`, `ServerSecurity` and `ServerStore` that `AbstractNetServer`
+  implements. The two servers are not made to look alike beyond that: a protocol uses the one that suits it (README, "Choosing a server").
+- **`maxConnections` is 1000 by default** (it was no limit), so a flood of connections can't run a server out of threads or memory.
+  Set it to 0 for no limit. It comes through `AbstractCoreServer.getDefaultMaxConnections()` (parley-core), which stays 0 there;
+  `AbstractNetServer.DEFAULT_NET_MAX_CONNECTIONS` is the value for these servers. `maxConnectionsPerClient` is still no limit.
+
+### Added (2026-12-08)
+
+- **`Server.getConnectionCount()`, `getConnectionList()` and `stop(long timeoutMillis)`**, with real behavior on `BlockingServer` and
+  `NioServer`: how many connections there are, who they are (`ParleyConnection`), and a stop that says whether the server ended in time.
+  `ServerMain` no longer asks which implementation it has.
+- **`NioConnection.stopTls()`**: end TLS on a connection and go on in plain text (FTP's CCC).
+- **`us.bringardner.parley.net.frame.FrameDecoder`**, with `LineDecoder` and `LengthFieldDecoder`: cut a stream that supports mark and
+  reset into frames, for code that reads a stream. The byte buffer decoders of the `nio` package are unchanged.
+
+### Fixed (2026-12-08)
+
+- **`NioConnection`: a request in the same read as the peer's TLS close_notify is handled before the connection closes.** The close
+  was queued ahead of the input, so the handler got the request on a connection that was already closing (`ClosedChannelException`).
+
 ### Changed (2026-12-06: APOP moved to parley-pop3)
 
 - **`ApopDigest` and `ApopVerifier` are removed** from `us.bringardner.parley.net.server`: APOP is POP3's, so they are now `us.bringardner.parley.pop3.ApopDigest` and `ApopVerifier` in parley-pop3. `IBaseServer.checkApopLogin` and the `ProofVerifier` door are unchanged.

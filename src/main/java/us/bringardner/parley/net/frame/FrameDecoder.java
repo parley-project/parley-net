@@ -29,15 +29,17 @@ import java.io.InputStream;
 
 /**
  * Cuts the input of a connection into frames: the units of a protocol (a line, a length-prefixed
- * message). It works on a stream, so it is the same for every server implementation.
+ * message). It works on a stream, so code that reads a stream (a processor on a
+ * {@link us.bringardner.parley.net.server.BlockingServer}, say) can use it. A
+ * {@link us.bringardner.parley.net.nio.NioServer} has its own decoders on byte buffers.
  * <p>
  * The caller marks the stream before each call. A decoder that finds the input ends before a
  * whole frame returns null and the caller resets the stream to the mark and calls again when
  * more has come. On a blocking stream the read waits for the input, so null means the stream
  * ended. A decoder has state for one connection and is not shared.
  * <p>
- * The older {@link us.bringardner.parley.net.nio.IFrameDecoder} does the same on a
- * {@link java.nio.ByteBuffer}; it stays until its users move.
+ * {@link us.bringardner.parley.net.nio.IFrameDecoder} does the same on a
+ * {@link java.nio.ByteBuffer}, for the NIO server.
  *
  * @since 2.0.0
  */
