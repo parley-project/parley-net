@@ -118,8 +118,6 @@ public class NioConnection extends BaseObject implements INioConnection {
 	private final ReentrantLock inLock = new ReentrantLock();
 	private ByteBuffer in;
 	private int readIndex;
-	// Signalled (under inLock) when bytes arrive, the input ends or the connection closes: wakes readInline
-	private final java.util.concurrent.locks.Condition inArrived = inLock.newCondition();
 	// The buffer is full at its maximum size, reading waits for the dispatcher to make room
 	//  volatile: also read (without the lock) by the reactor's idle check
 	private volatile boolean inputFull;
@@ -426,7 +424,6 @@ public class NioConnection extends BaseObject implements INioConnection {
 		IoUtils.closeQuietly(channel);
 		out.clear();
 		pendingWriteBytes.set(0);
-		signalInput();
 		reactor.wakeup();
 		if( server != null ) {
 			server.connectionClosed(this);
@@ -1411,84 +1408,7 @@ public class NioConnection extends BaseObject implements INioConnection {
 		readIndex = 0;
 	}
 
-	private void signalInput() {
-		inLock.lock();
-		try {
-			inArrived.signalAll();
-		} finally {
-			inLock.unlock();
-		}
-	}
-
-	/**
-	 * Read decoded-or-not input bytes inline, for a handler that reads the rest of a request from the
-	 * connection (the shared Connection's input stream). Waits until at least one byte is here, or returns
-	 * -1 when the peer has closed and everything is read, or the connection is closed.
-	 * <p>
-	 * Must be called on the handler's thread, which must not be a reactor thread: the wait would stop
-	 * every connection on that reactor. The handler's calls for this connection are one at a time, so
-	 * while it reads here no frame is decoded.
-	 */
-	int readInline(byte[] b, int off, int len) throws IOException {
-		if( len == 0 ) {
-			return 0;
-		}
-		int n;
-		boolean resume = false;
-		inLock.lock();
-		try {
-			while( true ) {
-				int avail = in.position()-readIndex;
-				if( avail > 0 ) {
-					n = Math.min(avail, len);
-					ByteBuffer view = in.duplicate();
-					view.flip();
-					view.position(readIndex);
-					view.get(b, off, n);
-					readIndex += n;
-					partialSince = 0;
-					if( readIndex == in.position() || readIndex > in.capacity()/2 ) {
-						compact();
-					}
-					TlsLayer t = tls;
-					int need = t == null ? 1 : t.getApplicationBufferSize();
-					if( inputFull && in.remaining() >= need ) {
-						inputFull = false;
-						resume = true;
-					}
-					break;
-				}
-				if( closed.get() || inputShutdown ) {
-					return -1;
-				}
-				try {
-					inArrived.await();
-				} catch (InterruptedException e) {
-					Thread.currentThread().interrupt();
-					throw new java.io.InterruptedIOException("Interrupted reading from connection "+id);
-				}
-			}
-		} finally {
-			inLock.unlock();
-		}
-		if( resume ) {
-			reactor.execute(this::resumeInput);
-		}
-		return n;
-	}
-
-	/** @return the bytes received and not yet read, without waiting */
-	int availableInline() {
-		inLock.lock();
-		try {
-			return in.position()-readIndex;
-		} finally {
-			inLock.unlock();
-		}
-	}
-
 	private void scheduleProcess() {
-		signalInput();
 		if( processScheduled.compareAndSet(false, true) ) {
 			dispatch(this::process);
 		}

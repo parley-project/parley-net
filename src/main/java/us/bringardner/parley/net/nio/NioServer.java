@@ -145,9 +145,6 @@ public class NioServer extends AbstractNetServer {
 	private volatile INioHandlerFactory handlerFactory;
 	private volatile Supplier<IFrameDecoder> decoderFactory = RawFrameDecoder::new;
 	private volatile Executor handlerExecutor;
-	// The pool setProcessors made, shut down when the server stops
-	private volatile java.util.concurrent.ExecutorService ownedExecutor;
-	private volatile boolean runsProcessors;
 
 	private final Map<Long, NioConnection> connections = new ConcurrentHashMap<Long, NioConnection>();
 
@@ -205,7 +202,6 @@ public class NioServer extends AbstractNetServer {
 
 	@Override
 	public void run() {
-		ensureProcessorExecutor();
 		if( handlerFactory == null ) {
 			logError("No handler factory defined.");
 			startupError = new IllegalStateException("No handler factory defined.");
@@ -256,7 +252,6 @@ public class NioServer extends AbstractNetServer {
 			logError("Error in server "+getName(), e);
 		} finally {
 			cleanup();
-			shutdownOwnedExecutor();
 			closeOwnUserRegistry();
 			running = false;
 			logInfo("Server "+getName()+" has stopped.");
@@ -715,46 +710,6 @@ public class NioServer extends AbstractNetServer {
 	 */
 	public void setDecoderFactory(Supplier<IFrameDecoder> decoderFactory) {
 		this.decoderFactory = decoderFactory == null ? RawFrameDecoder::new : decoderFactory;
-	}
-
-	/**
-	 * Run a {@link us.bringardner.parley.net.Processor} on each new connection, from this server's events.
-	 * <p>
-	 * A processor may read the rest of a request inline from the connection's input stream, which waits
-	 * for bytes. That wait must not happen on a reactor thread, so the processor's calls run on a pool of
-	 * worker threads, made here if no handler executor is set (it is shut down when the server stops).
-	 * A connection's calls still run one at a time, in order.
-	 *
-	 * @param processors makes the processor of each connection
-	 */
-	public synchronized void setProcessors(us.bringardner.parley.net.ProcessorFactory processors) {
-		java.util.Objects.requireNonNull(processors, "processors");
-		setHandlerFactory(() -> new NioProcessorHandler(processors.newProcessor()));
-		runsProcessors = true;
-		ensureProcessorExecutor();
-	}
-
-	// Makes the worker pool of setProcessors if there is none (again after a restart)
-	private synchronized void ensureProcessorExecutor() {
-		if( runsProcessors && handlerExecutor == null ) {
-			java.util.concurrent.atomic.AtomicInteger count = new java.util.concurrent.atomic.AtomicInteger();
-			java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newCachedThreadPool(r -> {
-				Thread t = new Thread(r, getName()+"-handler-"+count.incrementAndGet());
-				t.setDaemon(true);
-				return t;
-			});
-			ownedExecutor = pool;
-			handlerExecutor = pool;
-		}
-	}
-
-	private synchronized void shutdownOwnedExecutor() {
-		java.util.concurrent.ExecutorService pool = ownedExecutor;
-		if( pool != null ) {
-			ownedExecutor = null;
-			handlerExecutor = null;
-			pool.shutdown();
-		}
 	}
 
 	public Executor getHandlerExecutor() {
