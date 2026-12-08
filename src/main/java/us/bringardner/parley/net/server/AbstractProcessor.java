@@ -26,6 +26,7 @@ package us.bringardner.parley.net.server;
 
 import java.net.InetAddress;
 import java.net.Socket;
+import java.util.HashMap;
 import java.util.Map;
 
 import us.bringardner.parley.core.BaseThread;
@@ -42,60 +43,38 @@ public abstract class AbstractProcessor extends BaseThread implements IProcessor
 
 	private IConnection connection;
 	private BlockingServer server;
+	private Map<String, Object> sessionValues = new HashMap<String, Object>();
+	private final SessionState session = new SessionState();
 	private volatile String pendingGreeting;
-
-	/** The session's state is kept by {@link SessionSupport}, which a processor that isn't a thread uses too. */
-	private final SessionSupport state = new SessionSupport(new SessionSupport.Owner() {
-		@Override
-		public AbstractNetServer server() {
-			return getServer();
-		}
-
-		@Override
-		public boolean connectionSecure() {
-			return isConnectionSecure();
-		}
-
-		@Override
-		public InetAddress clientAddress() {
-			Socket socket = socket();
-			return socket == null ? null : socket.getInetAddress();
-		}
-
-		@Override
-		public int localPort() {
-			Socket socket = socket();
-			return socket == null ? 0 : socket.getLocalPort();
-		}
-
-		@Override
-		public void logInfo(String line) {
-			AbstractProcessor.this.logInfo(line);
-		}
-	});
-
+	
 	public AbstractProcessor() {
 	}
 
+	/** The session's output lock ({@link #getOutputLock()}) */
+	private final java.util.concurrent.locks.ReentrantLock outputLock = new java.util.concurrent.locks.ReentrantLock();
+
 	@Override
 	public final java.util.concurrent.locks.ReentrantLock getOutputLock() {
-		return state.getOutputLock();
+		return outputLock;
 	}
 
+	
 	public BlockingServer getServer() {
 		return server;
 	}
 
+	
+	
 	/** @return what this session knows about itself: its ID, close reason, requester and failed logins */
 	@Override
 	public final SessionState getSession() {
-		return state.getSession();
+		return session;
 	}
 
 	/** Made on first use from the connection; says the connection is secure once TLS has started. */
 	@Override
 	public final Requester getRequester() {
-		return state.getRequester();
+		return session.getRequester(isConnectionSecure(), this::newRequester);
 	}
 
 	private boolean isConnectionSecure() {
@@ -103,25 +82,51 @@ public abstract class AbstractProcessor extends BaseThread implements IProcessor
 		return con != null && con.isSecure();
 	}
 
-	private Socket socket() {
+	private Requester newRequester() {
 		IConnection con = getConnection();
-		return con == null ? null : con.getSocket();
+		Socket socket = con == null ? null : con.getSocket();
+		InetAddress client = socket == null ? null : socket.getInetAddress();
+		int localPort = socket == null ? 0 : socket.getLocalPort();
+		BlockingServer svr = getServer();
+		String serverName = svr == null || svr.getPropertyPrefix() == null ? "" : svr.getPropertyPrefix();
+		return Requester.connected(client, localPort, isConnectionSecure(), Requester.Transport.TCP, serverName);
 	}
 
 	/** Doesn't make a requester just to say nobody is logged in. */
 	@Override
 	public final ParleyPrincipal getPrincipal() {
-		return state.getPrincipal();
+		return session.getPrincipal();
 	}
 
 	@Override
 	public final AuthenticationResult authenticate(Credential credential) {
-		return state.authenticate(credential);
+		BlockingServer svr = getServer();
+		if( svr == null ) {
+			throw new IllegalStateException("No server: a session logs in through its server");
+		}
+		AuthenticationResult result = svr.authenticate(credential);
+		if( result.getStatus() == AuthenticationResult.Status.AUTHENTICATED ) {
+			session.loggedIn(result, isConnectionSecure(), this::newRequester);
+		}
+		logInfo(SessionLog.login(credential, result));
+		LoginFailures failures = getLoginFailures();
+		if( failures != null && failures.record(result) ) {
+			// a refused login: wait before the protocol answers, to slow down password guessing
+			waitMillis(failures.getDelayMillis());
+		}
+		return result;
 	}
 
 	@Override
 	public final AuthenticationResult refuseLogin(String reason) {
-		return state.refuseLogin(reason);
+		AuthenticationResult result = AuthenticationResult.refused(reason);
+		logInfo(SessionLog.loginRefused(reason));
+		LoginFailures failures = getLoginFailures();
+		if( failures != null && failures.record(result) ) {
+			// counted like a wrong password, and answered as late
+			waitMillis(failures.getDelayMillis());
+		}
+		return result;
 	}
 
 	/**
@@ -133,7 +138,7 @@ public abstract class AbstractProcessor extends BaseThread implements IProcessor
 	 * @since 2.0.0
 	 */
 	public void setCloseReason(String reason) {
-		state.setCloseReason(reason);
+		session.setCloseReason(reason);
 	}
 
 	/**
@@ -141,7 +146,7 @@ public abstract class AbstractProcessor extends BaseThread implements IProcessor
 	 * @since 2.0.0
 	 */
 	public String getCloseReason() {
-		return state.getCloseReason();
+		return session.getCloseReason();
 	}
 
 	/**
@@ -149,18 +154,30 @@ public abstract class AbstractProcessor extends BaseThread implements IProcessor
 	 * (it isn't an {@link AbstractCoreServer})
 	 */
 	protected LoginFailures getLoginFailures() {
-		return state.getLoginFailures();
+		return session.getLoginFailures(getServer());
 	}
 
 	/** @return true once this connection has had as many failed logins as the application allows */
 	@Override
 	public boolean isTooManyLoginFailures() {
-		return state.isTooManyLoginFailures();
+		LoginFailures failures = getLoginFailures();
+		return failures != null && failures.isTooMany();
+	}
+
+	private static void waitMillis(int millis) {
+		if( millis <= 0 ) {
+			return;
+		}
+		try {
+			Thread.sleep(millis);
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+		}
 	}
 
 	@Override
 	public final void logout() {
-		state.logout();
+		session.loggedOut();
 	}
 
 	public void setServer(BlockingServer server) {
@@ -171,7 +188,7 @@ public abstract class AbstractProcessor extends BaseThread implements IProcessor
 	/** A new connection has a new requester, with nobody logged in. */
 	public void setConnection(IConnection connection) {
 		this.connection = connection;
-		state.connectionChanged();
+		session.reset();
 	}
 
 	public IConnection getConnection() {
@@ -179,29 +196,32 @@ public abstract class AbstractProcessor extends BaseThread implements IProcessor
 	}
 
 	public Map<String, Object> getSessionValues() {
-		return state.getSessionValues();
+		return sessionValues;
 	}
 
 	public void setSessionValues(Map<String, Object> sessionValues) {
-		state.setSessionValues(sessionValues);
+		this.sessionValues = sessionValues;
 	}
-
+	
 	public void setSessionValue(String name, Object value) {
-		state.setSessionValue(name, value);
+		sessionValues.put(name, value);
 	}
-
+	
 	public Object getSessionValue(String name) {
-		return state.getSessionValue(name);
+		Object ret = sessionValues.get(name);
+		
+		return ret;
 	}
-
+	
 	public Object removeSessionValue(String name) {
-		return state.removeSessionValue(name);
+		return sessionValues.remove(name);
 	}
+	
 
 	public void setServerRuntimeValue(String name, Object value) {
 		getServer().setRuntimeValue(name, value);
 	}
-
+	
 	public Object getServerRuntimeValue(String name) {
 		return getServer().getRuntimeValue(name);
 	}
@@ -209,11 +229,11 @@ public abstract class AbstractProcessor extends BaseThread implements IProcessor
 	public Object removeServerRuntimeValue(String name) {
 		return getServer().removeRuntimeValue(name);
 	}
-
+	
 	public Map<String, Object> getServerRuntimeValues() {
 		return getServer().getRuntimeValues();
 	}
-
+	
 	/**
 	 * Set by the server so the greeting is written from this processor's thread
 	 * rather than the server's accept thread. 

@@ -31,8 +31,6 @@ import java.util.UUID;
 import java.net.InetAddress;
 
 import java.util.List;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import us.bringardner.parley.core.setting.SettingDescriptor;
 import us.bringardner.parley.core.setting.SettingType;
 import us.bringardner.parley.core.util.Durations;
@@ -181,55 +179,6 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 	 * set, else the {@value #PROPERTY_MAX_IDLE_TIME} property (a duration, {@code 30m}), else
 	 * {@link #DEFAULT_MAX_IDLE_TIME} (24 hours)
 	 */
-	/**
-	 * Values that processors share while the server runs (a counter, a cache). They belong to the
-	 * server, not to a session, and both implementations keep them.
-	 */
-	private volatile Map<String,Object> runtimeValues = new ConcurrentHashMap<String, Object>();
-
-	public Map<String, Object> getRuntimeValues() {
-		return runtimeValues;
-	}
-
-
-	/**
-	 * The values are copied into a thread safe map.
-	 */
-	public void setRuntimeValues(Map<String, Object> runtimeValues) {
-		Map<String, Object> tmp = new ConcurrentHashMap<String, Object>();
-		if( runtimeValues != null ) {
-			for (Map.Entry<String, Object> e : runtimeValues.entrySet()) {
-				if( e.getKey() != null && e.getValue() != null ) {
-					tmp.put(e.getKey(), e.getValue());
-				}
-			}
-		}
-		this.runtimeValues = tmp;
-	}
-
-	public Object getRuntimeValue(String name) {
-		return name == null ? null : getRuntimeValues().get(name);
-	}
-
-	/**
-	 * Setting a null value removes the name.
-	 */
-	public void setRuntimeValue(String name, Object value) {
-		if( name == null ) {
-			return;
-		}
-		if( value == null ) {
-			getRuntimeValues().remove(name);
-		} else {
-			getRuntimeValues().put(name, value);
-		}
-	}
-
-	public Object removeRuntimeValue(String name) {
-		return name == null ? null : getRuntimeValues().remove(name);
-	}
-
-
 	public long getMaxIdleTime() {
 		Long ret = maxIdleTime;
 		if( ret == null ) {
