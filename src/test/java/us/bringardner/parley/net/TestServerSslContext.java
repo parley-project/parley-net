@@ -79,7 +79,7 @@ public class TestServerSslContext {
 		// StartTls asks the server for a context by name, like FTP's AUTH TLS and SMTP's STARTTLS
 		final TestServer server = svr;
 		svr.setConnectionFactory(socket -> {
-			SocketConnection con = new SocketConnection(socket, true);
+			Connection con = new Connection(socket, true);
 			con.setContext(server);
 			return con;
 		});

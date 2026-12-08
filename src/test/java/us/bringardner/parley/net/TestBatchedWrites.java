@@ -79,8 +79,8 @@ public class TestBatchedWrites {
 		}
 	}
 
-	private static SocketConnection connection(FakeSocket socket) throws IOException {
-		return new SocketConnection(socket, true);
+	private static Connection connection(FakeSocket socket) throws IOException {
+		return new Connection(socket, true);
 	}
 
 	private static final List<String> LINES = Arrays.asList("211-Features:", " MDTM", " MLST type*;size*;", " SIZE", "211 End");
@@ -88,7 +88,7 @@ public class TestBatchedWrites {
 	@Test
 	public void writeLinesSendsOnce() throws Exception {
 		FakeSocket socket = new FakeSocket();
-		SocketConnection con = connection(socket);
+		Connection con = connection(socket);
 		con.writeLines(LINES);
 		assertEquals(1, socket.out.writes, "writes reaching the socket");
 		assertEquals(1, socket.out.flushes, "flushes");
@@ -99,7 +99,7 @@ public class TestBatchedWrites {
 	@Test
 	public void writeLineStillFlushesEachLine() throws Exception {
 		FakeSocket socket = new FakeSocket();
-		SocketConnection con = connection(socket);
+		Connection con = connection(socket);
 		for (String line : LINES) {
 			con.writeLine(line);
 		}

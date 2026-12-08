@@ -531,7 +531,7 @@ public abstract  class AbstractCommandProcessor extends AbstractProcessor implem
 
 	/**
 	 * A request line was longer than the connection's limit
-	 * ({@link us.bringardner.parley.net.SocketConnection#setMaxLineLength(int)}); the session ends after
+	 * ({@link us.bringardner.parley.net.Connection#setMaxLineLength(int)}); the session ends after
 	 * this. The default sends a generic 500; a protocol overrides it for its own reply (SMTP 500
 	 * "Line too long", IMAP BAD...).
 	 * @param maxLineLength the limit that was exceeded

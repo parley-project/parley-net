@@ -48,7 +48,7 @@ import us.bringardner.parley.io.LFLineWriter;
 import us.bringardner.parley.net.server.BlockingServer;
 import us.bringardner.parley.io.IoUtils;
 
-public class SocketConnection extends BaseObject implements IConnection {
+public class Connection extends BaseObject implements IConnection {
 
 	private volatile Socket socket;
 	// volatile: close() may be called from another thread (e.g. Server.doAdmin) while the processor is reading
@@ -70,13 +70,13 @@ public class SocketConnection extends BaseObject implements IConnection {
 	private volatile int maxLineLength = DEFAULT_MAX_LINE_LENGTH;
 	
 	
-	public SocketConnection(boolean useCRLF) {
+	public Connection(boolean useCRLF) {
 		super();		
 		this.useCRLF = useCRLF;
 	}
 
 	
-	public SocketConnection(Socket socket,boolean useCRLF) throws IOException {
+	public Connection(Socket socket,boolean useCRLF) throws IOException {
 		this(useCRLF);		
 		setSocket(socket);
 	}

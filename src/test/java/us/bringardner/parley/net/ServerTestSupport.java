@@ -151,7 +151,7 @@ public class ServerTestSupport {
 		TestServer svr = new TestServer(name);
 		// Short accept timeout so stop() is quick
 		svr.setAcceptTimeout(200);
-		svr.setConnectionFactory(socket -> new SocketConnection(socket, true) {
+		svr.setConnectionFactory(socket -> new Connection(socket, true) {
 			@Override
 			public SSLContext getSSLContext(String sslOrTsl) throws IOException {
 				if( tls == null ) {
