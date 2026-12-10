@@ -986,18 +986,77 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 
 	/**
 	 * All the steps or none: a refusal (the principal can't change the file) writes nothing and
-	 * returns false. A step that can't work throws IllegalArgumentException and writes nothing.
+	 * returns false. With no principal, the only change accepted is the first administrator: while no
+	 * enabled administrator exists, one user with ADMIN (and its password and attributes). A change that
+	 * would leave the file with no enabled administrator, when it has one, is refused with
+	 * IllegalArgumentException. A step that can't work throws IllegalArgumentException and writes nothing.
 	 */
 	@Override
 	public synchronized boolean apply(ParleyPrincipal principal, PrincipalChanges changes) throws UserRegistryUnavailableException {
 		if( changes == null ) {
 			throw new IllegalArgumentException("No changes");
 		}
-		if( !canModify(principal) ) {
+		if( principal == null ? !isFirstAdministrator(changes) : !canModify(principal) ) {
 			return false;
 		}
 		apply(changes);
 		return true;
+	}
+
+	/**
+	 * The one change that needs no principal: while the file has no enabled administrator, a set that makes exactly
+	 * one user and grants it ADMIN (with its password and attributes) makes the first administrator. Once there is
+	 * one, this is false and only an administrator can change the file.
+	 */
+	private boolean isFirstAdministrator(PrincipalChanges changes) throws UserRegistryUnavailableException {
+		reloadIfChanged();
+		if( enabledAdministrators(view()) > 0 ) {
+			return false;
+		}
+		String user = null;
+		boolean admin = false;
+		for (PrincipalChanges.Step step : changes.getSteps()) {
+			switch (step.getAction()) {
+				case CREATE_USER:
+					if( user != null ) {
+						return false;
+					}
+					user = step.getName();
+					break;
+				case GRANT:
+					admin |= step.getPermission() != null && StandardPermissions.ADMIN.equalsIgnoreCase(step.getPermission().getName());
+					break;
+				case SET_PASSWORD:
+				case SET_ATTRIBUTE:
+					break;
+				default:
+					return false;
+			}
+		}
+		if( user == null || !admin ) {
+			return false;
+		}
+		for (PrincipalChanges.Step step : changes.getSteps()) {
+			if( !user.equals(step.getName()) ) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	private static int enabledAdministrators(Users v) {
+		int n = 0;
+		for (FileUser u : v.byId.values()) {
+			if( u.enabled ) {
+				for (ParleyPermission p : u.permissions) {
+					if( StandardPermissions.ADMIN.equalsIgnoreCase(p.getName()) ) {
+						n++;
+						break;
+					}
+				}
+			}
+		}
+		return n;
 	}
 
 	/**
@@ -1011,6 +1070,7 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 		List<String> lines = readForChange();
 		editLines = lines;
 		editView = parse(lines);
+		int administratorsBefore = enabledAdministrators(editView);
 		editChanged = false;
 		editing = Thread.currentThread();
 		try {
@@ -1022,6 +1082,9 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 				}
 			}
 			lines = editLines;
+			if( editChanged && administratorsBefore > 0 && enabledAdministrators(parse(lines)) == 0 ) {
+				throw new IllegalArgumentException("The last administrator can't be deleted, lose "+StandardPermissions.ADMIN+" or be turned off");
+			}
 		} finally {
 			editing = null;
 			editLines = null;
