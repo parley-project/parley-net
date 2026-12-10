@@ -35,7 +35,7 @@ public class FileUserRegistryReloadTest {
 
 	@AfterEach
 	public void clear() {
-		System.clearProperty("reloadTest." + FileUserRegistry.PROP_FILE_NAME);
+		System.clearProperty("reloadTest." + FileUserRegistry.PROPERTY_FILE);
 		System.clearProperty(FileUserRegistry.PROP_RELOAD_INTERVAL);
 	}
 
@@ -49,7 +49,7 @@ public class FileUserRegistryReloadTest {
 		FileSource f = dir.getChild("users.txt");
 		long t = System.currentTimeMillis() - 60000;
 		write(f, "tony , secret , READ\n", t);
-		System.setProperty("reloadTest." + FileUserRegistry.PROP_FILE_NAME, f.getPath());
+		System.setProperty("reloadTest." + FileUserRegistry.PROPERTY_FILE, f.getPath());
 		try (FileUserRegistry registry = new FileUserRegistry()) {
 			registry.initialize("reloadTest");
 			assertNotNull(registry.findPrincipal("tony"));
@@ -78,7 +78,7 @@ public class FileUserRegistryReloadTest {
 		FileSource f = dir.getChild("users.txt");
 		long t = System.currentTimeMillis() - 60000;
 		write(f, "tony , secret , READ\n", t);
-		System.setProperty("reloadTest." + FileUserRegistry.PROP_FILE_NAME, f.getPath());
+		System.setProperty("reloadTest." + FileUserRegistry.PROPERTY_FILE, f.getPath());
 		FileUserRegistry registry = new FileUserRegistry();
 		registry.initialize("reloadTest");
 		assertTrue(f.delete());

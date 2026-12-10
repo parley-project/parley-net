@@ -438,6 +438,10 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 		Throwable ret = super.prepareToStart();
 		if( ret == null ) {
 			openDataStore();
+			ret = prepareUserRegistry();
+			if( ret != null ) {
+				return ret;
+			}
 			if( dataStoreError != null ) {
 				// not having a DataStore is up to each server, but one that was named and can't be opened is a
 				// configuration error: the server doesn't start
@@ -448,6 +452,25 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 			}
 		}
 		return ret;
+	}
+
+	/**
+	 * Makes the user registry the settings name, so a registry that is configured and can't be made stops the
+	 * server with the reason. A server with no registry configured still starts.
+	 */
+	private Throwable prepareUserRegistry() {
+		synchronized (this) {
+			if( userRegistry == null ) {
+				// the settings are looked at again at every start
+				noUserRegistry = false;
+			}
+		}
+		try {
+			getUserRegistry();
+			return null;
+		} catch (IllegalStateException e) {
+			return e;
+		}
 	}
 
 	private synchronized void openDataStore() {
@@ -794,20 +817,27 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 		return registry;
 	}
 
+	/**
+	 * The user registry: the one the application gave with {@link #setUserRegistry}, else one the server makes
+	 * from its settings (see {@link #newUserRegistry()}), else null.
+	 *
+	 * @throws IllegalStateException when a registry is configured and can't be made
+	 */
 	public UserRegistry getUserRegistry() {
 		if( userRegistry == null && !noUserRegistry ) {
 			synchronized (this) {
 				if( userRegistry == null && !noUserRegistry ) {
-					String tmp = getProperty(propertyName(AUTHENTICATION_PROVIDER_PROPERTY));
-					if( tmp != null && !tmp.trim().isEmpty() ) {
+					String tmp = registryClassName();
+					if( tmp != null ) {
 						try {
-							userRegistry = newUserRegistry(tmp.trim());
+							userRegistry = newUserRegistry(tmp);
 							ownsUserRegistry = true;
 						} catch (Exception e) {
-							logError("Fatal Error! Can't configure the user registry class='"+tmp+"'",e);
+							String message = "Fatal Error! Can't configure the user registry class='"+tmp+"' "+e;
+							logError(message,e);
 							// Just in case logging is turned off
-							System.err.println("Fatal Error! Can't configure the user registry class='"+tmp+"'"+e);
-							throw new IllegalStateException("Fatal Error! Can't configure the user registry class='"+tmp+"'",e);
+							System.err.println(message);
+							throw new IllegalStateException(message,e);
 						}
 					} else {
 						// remembered and logged once
@@ -822,27 +852,41 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 	}
 
 	/**
-	 * Make the registry the provider setting names: with its public constructor that takes an
-	 * AbstractNetServer when it has one, otherwise with its no-argument constructor.
+	 * The class name of the registry the settings name: {@code <prefix>.authenticationProvider}, else the
+	 * setting every server shares, {@value UserRegistry#PROPERTY_REGISTRY}. Null when neither is set.
 	 */
-	private UserRegistry newUserRegistry(String className) throws ReflectiveOperationException {
+	private String registryClassName() {
+		String tmp = getProperty(propertyName(AUTHENTICATION_PROVIDER_PROPERTY));
+		if( tmp == null || tmp.trim().isEmpty() ) {
+			tmp = getProperty(UserRegistry.PROPERTY_REGISTRY);
+		}
+		return tmp == null || tmp.trim().isEmpty() ? null : tmp.trim();
+	}
+
+	/**
+	 * Make the registry the settings name: its public no-argument constructor, then
+	 * {@link UserRegistry#initialize(String)} with this server's property prefix (or
+	 * {@link UserRegistry#initialize()} when the server has none), so the registry reads its own settings.
+	 */
+	private UserRegistry newUserRegistry(String className) throws ReflectiveOperationException, IOException {
 		Class<?> registryClass = Class.forName(className);
-		java.lang.reflect.Constructor<?> withServer = null;
-		try {
-			withServer = registryClass.getConstructor(AbstractNetServer.class);
-		} catch (NoSuchMethodException e) {
-			// it has none; the no-argument constructor is used
-		}
-		Object made;
-		if( withServer != null ) {
-			made = withServer.newInstance(this);
-		} else {
-			made = registryClass.getDeclaredConstructor().newInstance();
-		}
+		Object made = registryClass.getDeclaredConstructor().newInstance();
 		if( !(made instanceof UserRegistry) ) {
 			throw new IllegalArgumentException(className+" is not a "+UserRegistry.class.getName());
 		}
-		return (UserRegistry) made;
+		UserRegistry registry = (UserRegistry) made;
+		String prefix = getPropertyPrefix();
+		try {
+			if( prefix == null || prefix.isEmpty() ) {
+				registry.initialize();
+			} else {
+				registry.initialize(prefix);
+			}
+		} catch (IOException | RuntimeException e) {
+			close(registry);
+			throw e;
+		}
+		return registry;
 	}
 
 	/**

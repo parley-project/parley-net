@@ -128,10 +128,21 @@ import us.bringardner.parley.net.sasl.ScramMechanism;
 public class FileUserRegistry extends BaseObject implements UserRegistry {
 
 	/**
-	 * Setting (prefix.userFile) naming the user file: a class path resource, else a path on the
-	 * default file system or a {@code filesource:} URL ({@link FileSource#of(String)})
+	 * Setting ({@code <prefix>.file}) naming the user file: a class path resource, else a path on the
+	 * default file system or a {@code filesource:} URL ({@link FileSource#of(String)}).
+	 * When the prefix has none, {@link #PROPERTY_REGISTRY_FILE} is read.
+	 *
+	 * @since 2.0.0
 	 */
-	public static final String PROP_FILE_NAME = "userFile";
+	public static final String PROPERTY_FILE = "file";
+
+	/**
+	 * The setting every application shares to name the user file, read when {@code <prefix>.file} is not set:
+	 * {@value}.
+	 *
+	 * @since 2.0.0
+	 */
+	public static final String PROPERTY_REGISTRY_FILE = PROPERTY_REGISTRY + "." + PROPERTY_FILE;
 
 	public static final String HASH_PREFIX = "{PBKDF2}";
 	/** Starts SCRAM-SHA-256 credentials after a hashed password, see the class comment. @since 1.1.0 */
@@ -457,37 +468,26 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 	}
 
 	/**
-	 * A registry for a server: it reads the server's settings and the file named by the
-	 * server's {@value #PROP_FILE_NAME} setting. The server uses this constructor when its
-	 * {@value AbstractNetServer#AUTHENTICATION_PROVIDER_PROPERTY} setting names this class.
+	 * Read the users from the file named by {@code <propertyPrefix>.file}, else by
+	 * {@value #PROPERTY_REGISTRY_FILE}: a class path resource, or else a file ({@link FileSource#of(String)}).
+	 * The file is read again whenever it changes (see {@link #PROP_RELOAD_INTERVAL}).
 	 *
-	 * @param server the server that uses the registry
-	 * @throws IOException if there is no such setting or the file can't be read
+	 * @param propertyPrefix the prefix of this registry's settings
+	 * @throws IOException if neither setting is set or the file can't be read
 	 * @since 2.0.0
 	 */
-	public FileUserRegistry(AbstractNetServer server) throws IOException {
-		super();
-		readUserFile(server.getPropertyPrefix());
-	}
+	@Override
+	public void initialize(String propertyPrefix) throws IOException {
+		setPropertyPrefix(propertyPrefix);
 
-	/**
-	 * Read the users from the file named by the setting {@code serverName.userFile}: a class
-	 * path resource, or else a file ({@link FileSource#of(String)}).
-	 *
-	 * @param serverName the property prefix of the server
-	 * @throws IOException if there is no such setting or the file can't be read
-	 */
-	public void initialize(String serverName) throws IOException {
-		readUserFile(serverName);
-	}
-
-	private void readUserFile(String serverName) throws IOException {
-		setPropertyPrefix(serverName);
-
-		String path = getProperty(propertyName(PROP_FILE_NAME));
-		if( path == null ) {
-			throw new IOException("Can't find a property for "+PROP_FILE_NAME+" ");
+		String path = getProperty(propertyName(PROPERTY_FILE));
+		if( path == null || path.trim().isEmpty() ) {
+			path = getProperty(PROPERTY_REGISTRY_FILE);
 		}
+		if( path == null || path.trim().isEmpty() ) {
+			throw new IOException("Can't find a user file: set "+propertyName(PROPERTY_FILE)+" or "+PROPERTY_REGISTRY_FILE);
+		}
+		path = path.trim();
 
 		// first try to get file from path
 		InputStream in = getClass().getResourceAsStream(path);

@@ -89,12 +89,13 @@ public class TestUserRegistryClose {
 		}
 	}
 
-	/** A registry made with the server it is for */
+	/** A registry that notes the prefix the server initialized it with */
 	public static class ServerRegistry extends CountingRegistry {
-		final AbstractNetServer server;
+		volatile String prefix;
 
-		public ServerRegistry(AbstractNetServer server) {
-			this.server = server;
+		@Override
+		public void initialize(String propertyPrefix) {
+			this.prefix = propertyPrefix;
 		}
 	}
 
@@ -112,17 +113,17 @@ public class TestUserRegistryClose {
 		assertNotNull(registry.findPrincipal("alice"), "a registry that holds nothing still answers");
 	}
 
-	/** The server gives itself to a registry that has a constructor for it. */
+	/** The server makes the registry with its no-argument constructor and initializes it with its prefix. */
 	@Test
-	public void aRegistryIsMadeWithTheServer() throws Exception {
+	public void aRegistryIsInitializedWithTheServersPrefix() throws Exception {
 		System.setProperty(NAME + "." + BlockingServer.AUTHENTICATION_PROVIDER_PROPERTY, ServerRegistry.class.getName());
 		BlockingServer svr = new BlockingServer(0, NAME);
 		ServerRegistry made = (ServerRegistry) svr.getUserRegistry();
-		assertSame(svr, made.server);
+		assertEquals(NAME, made.prefix);
 
 		System.setProperty(NIO_NAME + "." + BlockingServer.AUTHENTICATION_PROVIDER_PROPERTY, ServerRegistry.class.getName());
 		NioServer nio = new NioServer(0, NIO_NAME);
-		assertSame(nio, ((ServerRegistry) nio.getUserRegistry()).server);
+		assertEquals(NIO_NAME, ((ServerRegistry) nio.getUserRegistry()).prefix);
 	}
 
 	@ErrorsExpected

@@ -53,7 +53,7 @@ public class TestFileUserRegistry {
 		System.clearProperty("TestSetver."+BlockingServer.AUTHENTICATION_PROVIDER_PROPERTY);
 		System.clearProperty("TestSetver.user0");
 		System.clearProperty("TestSetver.user1");
-		System.clearProperty("TestSetver.userFile");
+		System.clearProperty("TestSetver.file");
 	}
 
 	@Test
@@ -71,7 +71,7 @@ public class TestFileUserRegistry {
 		String serverName = "TestSetver";
 
 		System.setProperty(serverName+"."+BlockingServer.AUTHENTICATION_PROVIDER_PROPERTY, FileUserRegistry.class.getCanonicalName());
-		System.setProperty(serverName+".userFile","FileBasedAcl.txt");
+		System.setProperty(serverName+".file","FileBasedAcl.txt");
 
 		validateRegistry(serverName, FileUserRegistry.class);
 	}
@@ -88,7 +88,7 @@ public class TestFileUserRegistry {
 		assertNotNull(p, "user1 not found");
 		assertEquals(AuthenticationResult.Status.AUTHENTICATED, ServerTestSupport.login(registry, "user1", "password").getStatus());
 
-		System.setProperty(serverName+".userFile","FileBasedAcl.txt");
+		System.setProperty(serverName+".file","FileBasedAcl.txt");
 		FileUserRegistry file = new FileUserRegistry();
 		file.initialize(serverName);
 		assertNotNull(file.findPrincipal("echoUser"), "echoUser not found");

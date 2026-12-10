@@ -31,7 +31,7 @@ import java.util.List;
 
 /**
  * A {@link FileUserRegistry} whose users come from settings instead of a file: with the
- * server's property prefix, {@code prefix.user0}, {@code prefix.user1} ... are read until
+ * registry's property prefix, {@code prefix.user0}, {@code prefix.user1} ... are read until
  * one is missing. Each value is a line in the user file's format:
  * <pre>
  * tony , password , perm1|perm2 , key=val|key=val
@@ -45,19 +45,6 @@ public class PropertiesUserRegistry extends FileUserRegistry {
 	/** A registry with no users, until {@link #initialize(String)} reads some. */
 	public PropertiesUserRegistry() {
 		super();
-	}
-
-	/**
-	 * A registry for a server: it reads the server's settings and the users under the server's
-	 * property prefix. The server uses this constructor when its
-	 * {@value AbstractNetServer#AUTHENTICATION_PROVIDER_PROPERTY} setting names this class.
-	 *
-	 * @param server the server that uses the registry
-	 * @since 2.0.0
-	 */
-	public PropertiesUserRegistry(AbstractNetServer server) {
-		super();
-		readUsers(server.getPropertyPrefix());
 	}
 
 	/**

@@ -43,7 +43,7 @@ public class TestAbstractNetServer {
 	@Test
 	public void testRegistryGivenWithSetUserRegistryIsLeftAlone() throws IOException {
 		for (AbstractNetServer svr : new AbstractNetServer[] { new BlockingServer(0, "tabsReg1"), new NioServer(0, "tabsReg2") }) {
-			UserRegistry reg = new us.bringardner.parley.net.server.PropertiesUserRegistry(svr);
+			UserRegistry reg = new us.bringardner.parley.net.server.PropertiesUserRegistry();
 			svr.setUserRegistry(reg);
 			assertSame(reg, svr.getUserRegistry());
 			//  It is the caller's, so the server doesn't close it
