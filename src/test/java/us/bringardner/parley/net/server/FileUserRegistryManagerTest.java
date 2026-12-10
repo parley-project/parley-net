@@ -25,16 +25,16 @@ import us.bringardner.parley.iam.EntityId;
 import us.bringardner.parley.iam.ParleyPermission;
 import us.bringardner.parley.iam.ParleyPrincipal;
 import us.bringardner.parley.iam.PrincipalChanges;
-import us.bringardner.parley.iam.PrincipalManager;
 import us.bringardner.parley.iam.Requester;
 import us.bringardner.parley.iam.StoredCredentialType;
+import us.bringardner.parley.iam.UserRegistry;
 import us.bringardner.parley.iam.credential.PasswordCredential;
 import us.bringardner.parley.iam.credential.ProofCredential;
 import us.bringardner.parley.iam.permission.BasicParleyPermission;
 import us.bringardner.parley.net.TestFiles;
 
 /**
- * A user file's users and groups found and managed through PrincipalManager, on the local file system
+ * A user file's users and groups found and managed through UserRegistry, on the local file system
  * and on a memory file system (To-Do 18.8 C6).
  */
 public class FileUserRegistryManagerTest {
@@ -311,7 +311,7 @@ public class FileUserRegistryManagerTest {
 			assertNull(registry.findPrincipal("bob"));
 			assertNull(registry.findPrincipal(bob.getId()));
 			assertEquals(0, registry.findMembers(sales).size());
-			assertEquals(java.util.List.of(bob), registry.findPrincipals("b", PrincipalManager.Kind.USER, 0), "listed, so it can be turned on");
+			assertEquals(java.util.List.of(bob), registry.findPrincipals("b", UserRegistry.Kind.USER, 0), "listed, so it can be turned on");
 			assertEquals(null, bob.getAttribute("enabled"), "not an attribute");
 			assertEquals(java.util.Set.of(sales), registry.findDirectGroups(bob), "a management page still sees its groups");
 			assertEquals(0, registry.findDirectGroups(sales).size(), "groups don't nest in a user file");
@@ -357,10 +357,10 @@ public class FileUserRegistryManagerTest {
 		on(type);
 		try (FileUserRegistry registry = open(users(FILE + "group: support\n"))) {
 			assertEquals(java.util.List.of("alice", "bob", "carol", "sales", "support"),
-					names(registry.findPrincipals(null, PrincipalManager.Kind.ANY, 0)));
-			assertEquals(java.util.List.of("sales", "support"), names(registry.findPrincipals("", PrincipalManager.Kind.GROUP, 0)));
-			assertEquals(java.util.List.of("sales"), names(registry.findPrincipals("s", PrincipalManager.Kind.ANY, 1)), "the limit");
-			assertEquals(0, registry.findPrincipals("S", PrincipalManager.Kind.ANY, 0).size(), "case counts here");
+					names(registry.findPrincipals(null, UserRegistry.Kind.ANY, 0)));
+			assertEquals(java.util.List.of("sales", "support"), names(registry.findPrincipals("", UserRegistry.Kind.GROUP, 0)));
+			assertEquals(java.util.List.of("sales"), names(registry.findPrincipals("s", UserRegistry.Kind.ANY, 1)), "the limit");
+			assertEquals(0, registry.findPrincipals("S", UserRegistry.Kind.ANY, 0).size(), "case counts here");
 		}
 	}
 
@@ -485,6 +485,61 @@ public class FileUserRegistryManagerTest {
 			assertEquals(FILE, read(f), "nothing written");
 			assertNull(registry.findPrincipal("jose@bringardner.us"));
 			assertEquals("alice", registry.findPrincipal("alice").getAttribute("maildrop"));
+		}
+	}
+
+	private static final String WITH_ADMIN = FILE + "root , pw , admin\n" + "off , pw , admin , enabled=false\n";
+
+	@ParameterizedTest
+	@ValueSource(strings = { TestFiles.LOCAL, TestFiles.MEMORY })
+	public void anAdministratorChangesTheFile(String type) throws Exception {
+		on(type);
+		FileSource f = users(WITH_ADMIN);
+		try (FileUserRegistry registry = open(f)) {
+			ParleyPrincipal root = registry.findPrincipal("root");
+			assertTrue(registry.canModify(root));
+			PrincipalChanges changes = new PrincipalChanges().createUser("ann").addMember("sales", "ann");
+			assertTrue(registry.apply(root, changes));
+			assertNotNull(registry.findPrincipal("ann"));
+			assertTrue(read(f).contains("ann"), read(f));
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { TestFiles.LOCAL, TestFiles.MEMORY })
+	public void othersAreRefusedAndNothingIsWritten(String type) throws Exception {
+		on(type);
+		FileSource f = users(WITH_ADMIN);
+		try (FileUserRegistry registry = open(f)) {
+			ParleyPrincipal alice = registry.findPrincipal("alice");
+			ParleyPrincipal sales = registry.findPrincipal("sales");
+			ParleyPrincipal off = registry.findPrincipal("off");
+			ParleyPrincipal stranger = new us.bringardner.parley.iam.principal.BasicParleyPrincipal(
+					EntityId.of("user:nobody"), "nobody", false, new java.util.HashMap<>());
+			for (ParleyPrincipal asker : new ParleyPrincipal[] { alice, sales, off, stranger, null }) {
+				assertFalse(registry.canModify(asker), String.valueOf(asker));
+				assertFalse(registry.apply(asker, new PrincipalChanges().createUser("eve")), String.valueOf(asker));
+			}
+			assertEquals(WITH_ADMIN, read(f), "nothing written");
+			assertNull(registry.findPrincipal("eve"));
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { TestFiles.LOCAL, TestFiles.MEMORY })
+	public void aStepThatCannotWorkWritesNothingForAnAdministrator(String type) throws Exception {
+		on(type);
+		FileSource f = users(WITH_ADMIN);
+		try (FileUserRegistry registry = open(f)) {
+			ParleyPrincipal root = registry.findPrincipal("root");
+			PrincipalChanges changes = new PrincipalChanges().createUser("ann").addMember("nogroup", "ann");
+			assertRefused(new Executable() {
+				@Override
+				public void execute() throws Throwable {
+					registry.apply(root, changes);
+				}
+			}, "no such group");
+			assertEquals(WITH_ADMIN, read(f));
 		}
 	}
 

@@ -34,9 +34,7 @@ import us.bringardner.parley.iam.Credential;
 import us.bringardner.parley.iam.EntityId;
 import us.bringardner.parley.iam.ParleyPermission;
 import us.bringardner.parley.iam.ParleyPrincipal;
-import us.bringardner.parley.iam.PermissionManager;
 import us.bringardner.parley.iam.PrincipalChanges;
-import us.bringardner.parley.iam.PrincipalManager;
 import us.bringardner.parley.iam.ProtectedResource;
 import us.bringardner.parley.iam.Requester;
 import us.bringardner.parley.iam.StoredCredential;
@@ -46,6 +44,7 @@ import us.bringardner.parley.iam.UserRegistryUnavailableException;
 import us.bringardner.parley.iam.credential.PasswordCredential;
 import us.bringardner.parley.iam.credential.ProofCredential;
 import us.bringardner.parley.iam.permission.BasicParleyPermission;
+import us.bringardner.parley.iam.permission.StandardPermissions;
 import us.bringardner.parley.iam.principal.BasicParleyPrincipal;
 import us.bringardner.parley.io.IoUtils;
 import us.bringardner.parley.iam.ScramCredentials;
@@ -67,13 +66,15 @@ import us.bringardner.parley.net.sasl.ScramMechanism;
  * group: sales@bringardner.us , key=val|key=val
  * </pre>
  * <p>
- * Users and groups can be managed through {@link PrincipalManager} when they were read from a
- * file (not a class path resource). A change rewrites the file, keeping its other lines,
+ * Users and groups can be changed through {@link #apply(ParleyPrincipal, PrincipalChanges)} when
+ * they were read from a file (not a class path resource), by a user who holds {@code admin}
+ * (see {@link #canModify}). A change rewrites the file, keeping its other lines,
  * comments, permissions and group, and every registry reading the file sees it at its next
  * check. Only users can be members, since groups don't nest here. A turned-off user can't log in,
- * holds nothing and isn't found, except by {@link #findPrincipals} and {@link #findDirectGroups}. Grants are managed through
- * {@link PermissionManager}: this file keeps grants to users about the whole server (the
- * permissions field), not grants to groups or about one resource.
+ * holds nothing and isn't found, except by {@link #findPrincipals} and {@link #findDirectGroups}. Grants are changed the same way: this file
+ * keeps grants to users about the whole server (the permissions field), not grants to groups or
+ * about one resource. A user can therefore hold authority over the whole file only, never over one
+ * group.
  * <p>
  * The file has no ids, so a user's id is {@code user:} followed by its name, and a group's is
  * {@code group:} followed by its name. Renaming a user or group in the file therefore makes a
@@ -124,7 +125,7 @@ import us.bringardner.parley.net.sasl.ScramMechanism;
  *   limitations under the License.
  *  </PRE>
  */
-public class FileUserRegistry extends BaseObject implements PrincipalManager, PermissionManager {
+public class FileUserRegistry extends BaseObject implements UserRegistry {
 
 	/**
 	 * Setting (prefix.userFile) naming the user file: a class path resource, else a path on the
@@ -961,11 +962,48 @@ public class FileUserRegistry extends BaseObject implements PrincipalManager, Pe
 		return editing == Thread.currentThread() && e != null ? e : users;
 	}
 
+	// ------------------------------------------------------------------ who may change the file
+
+	/**
+	 * True for a user of this file, not turned off, whose line holds {@code admin} (the file's
+	 * grants are about the whole server, so there is no authority over one group alone). A group,
+	 * a principal not in the file, and null are refused. A registry read from a class path
+	 * resource can't be changed, but that shows when the change is made.
+	 */
+	@Override
+	public boolean canModify(ParleyPrincipal principal) throws UserRegistryUnavailableException {
+		if( principal == null ) {
+			return false;
+		}
+		reloadIfChanged();
+		FileUser stored = view().byId.get(principal.getId());
+		if( stored == null || !stored.enabled ) {
+			return false;
+		}
+		Requester asker = Requester.withoutAddress("registry").loggedIn(AuthenticationResult.authenticated(stored.principal, "registry"));
+		return checkPermission(asker, new BasicParleyPermission(StandardPermissions.ADMIN, null), null).getStatus() == AuthorizationResult.Status.ALLOWED;
+	}
+
+	/**
+	 * All the steps or none: a refusal (the principal can't change the file) writes nothing and
+	 * returns false. A step that can't work throws IllegalArgumentException and writes nothing.
+	 */
+	@Override
+	public synchronized boolean apply(ParleyPrincipal principal, PrincipalChanges changes) throws UserRegistryUnavailableException {
+		if( changes == null ) {
+			throw new IllegalArgumentException("No changes");
+		}
+		if( !canModify(principal) ) {
+			return false;
+		}
+		apply(changes);
+		return true;
+	}
+
 	/**
 	 * Works on the file's lines step by step, each step seeing what the earlier ones did, and
 	 * writes the file once at the end; when a step fails nothing is written.
 	 */
-	@Override
 	public synchronized void apply(PrincipalChanges changes) throws UserRegistryUnavailableException {
 		if( changes == null ) {
 			throw new IllegalArgumentException("No changes");
@@ -1075,7 +1113,6 @@ public class FileUserRegistry extends BaseObject implements PrincipalManager, Pe
 	}
 
 	/** Adds the permission's name to the user's permissions field. */
-	@Override
 	public synchronized boolean grant(ParleyPrincipal holder, ParleyPermission permission) throws UserRegistryUnavailableException {
 		if( permission == null ) {
 			throw new IllegalArgumentException("A permission is needed");
@@ -1100,7 +1137,6 @@ public class FileUserRegistry extends BaseObject implements PrincipalManager, Pe
 	}
 
 	/** Takes the permission's name off the user's permissions field (names ignore case). */
-	@Override
 	public synchronized boolean revoke(ParleyPrincipal holder, ParleyPermission permission) throws UserRegistryUnavailableException {
 		List<String> lines = readForChange();
 		FileUser user = grantHolder(holder, false);
@@ -1180,7 +1216,6 @@ public class FileUserRegistry extends BaseObject implements PrincipalManager, Pe
 	 *             separate fields ({@code , ; | =}), a line break, # at the start, or space at
 	 *             either end
 	 */
-	@Override
 	public synchronized ParleyPrincipal createUser(String name) throws UserRegistryUnavailableException {
 		checkName(name);
 		List<String> lines = readForChange();
@@ -1197,7 +1232,6 @@ public class FileUserRegistry extends BaseObject implements PrincipalManager, Pe
 	 *             separate fields ({@code , ; | =}), a line break, # at the start, or space at
 	 *             either end
 	 */
-	@Override
 	public synchronized ParleyPrincipal createGroup(String name) throws UserRegistryUnavailableException {
 		checkName(name);
 		List<String> lines = readForChange();
@@ -1211,7 +1245,6 @@ public class FileUserRegistry extends BaseObject implements PrincipalManager, Pe
 	 * A user: its lines go. A group: its {@code group:} lines go, and its name is taken off every
 	 * user's line.
 	 */
-	@Override
 	public synchronized boolean deletePrincipal(ParleyPrincipal principal) throws UserRegistryUnavailableException {
 		if( principal == null ) {
 			return false;
@@ -1251,7 +1284,6 @@ public class FileUserRegistry extends BaseObject implements PrincipalManager, Pe
 	 *             file keeps for itself, an empty value, and a name or value with a character the
 	 *             file uses to separate fields ({@code , | =}), a line break, or space at either end
 	 */
-	@Override
 	public synchronized ParleyPrincipal setAttribute(ParleyPrincipal principal, String name, String value)
 			throws UserRegistryUnavailableException {
 		checkParameter("attribute name", name);
@@ -1288,7 +1320,6 @@ public class FileUserRegistry extends BaseObject implements PrincipalManager, Pe
 	}
 
 	/** Puts the user's name in the group's members: the group's name on the user's line. */
-	@Override
 	public synchronized boolean addMember(ParleyPrincipal group, ParleyPrincipal member) throws UserRegistryUnavailableException {
 		if( group == null || member == null ) {
 			throw new IllegalArgumentException("A group and a member are needed");
@@ -1321,7 +1352,6 @@ public class FileUserRegistry extends BaseObject implements PrincipalManager, Pe
 	 * Takes the group's name off the user's line. When that leaves a group with no members and
 	 * no {@code group:} line, one is added, so the group stays.
 	 */
-	@Override
 	public synchronized boolean removeMember(ParleyPrincipal group, ParleyPrincipal member) throws UserRegistryUnavailableException {
 		if( group == null || member == null ) {
 			return false;
@@ -1354,7 +1384,6 @@ public class FileUserRegistry extends BaseObject implements PrincipalManager, Pe
 	}
 
 	/** Writes {@link #hashPasswordWithScram} in the password field, so every login works. */
-	@Override
 	public synchronized void setPassword(ParleyPrincipal user, char[] password) throws UserRegistryUnavailableException {
 		if( password == null || password.length == 0 ) {
 			throw new IllegalArgumentException("A password can't be empty");
@@ -1368,7 +1397,6 @@ public class FileUserRegistry extends BaseObject implements PrincipalManager, Pe
 	}
 
 	/** Empties the password field. */
-	@Override
 	public synchronized boolean removePassword(ParleyPrincipal user) throws UserRegistryUnavailableException {
 		List<String> lines = readForChange();
 		FileUser stored = storedUser(user);
@@ -1382,7 +1410,6 @@ public class FileUserRegistry extends BaseObject implements PrincipalManager, Pe
 	}
 
 	/** Writes or removes {@code enabled=false} on the user's line. */
-	@Override
 	public synchronized void setEnabled(ParleyPrincipal user, boolean enabled) throws UserRegistryUnavailableException {
 		List<String> lines = readForChange();
 		FileUser stored = storedUser(user);
