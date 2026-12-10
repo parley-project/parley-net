@@ -947,7 +947,7 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 		return ret;
 	}
 
-	// ------------------------------------------------------------------ PrincipalManager.apply
+	// ------------------------------------------------------------------ changing: apply
 
 	/** The thread applying a change set (holding this registry's lock), or null; read by any thread in {@link #view} */
 	private volatile Thread editing;
@@ -1104,7 +1104,7 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 		return name == null ? null : u.groupsByName.get(name);
 	}
 
-	// ------------------------------------------------------------------ PermissionManager
+	// ------------------------------------------------------------------ grants
 
 	/** Grants to users about the whole server only: the permissions field of a user's line. */
 	@Override
@@ -1207,7 +1207,7 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 		return ret;
 	}
 
-	// ------------------------------------------------------------------ PrincipalManager
+	// ------------------------------------------------------------------ the single steps
 
 	/**
 	 * Adds a line with no password, no permissions and no parameters: {@code name , , }.

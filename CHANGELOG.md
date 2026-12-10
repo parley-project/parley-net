@@ -2,6 +2,14 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Changed (2026-12-10: FileUserRegistry is a UserRegistry that can be changed)
+
+- **`PrincipalManager` and `PermissionManager` are gone from parley-iam; `FileUserRegistry` implements `UserRegistry`**, which now
+  has `canModify(principal)` and `apply(principal, changes)`. A user who is on and holds `admin` may change the file; anyone else
+  gets `false` and nothing is written. The file keeps grants to users about the whole server only, so there is no authority over one
+  group alone. `createUser`, `createGroup`, `deletePrincipal`, `setAttribute`, `addMember`, `removeMember`, `setPassword`,
+  `removePassword`, `setEnabled`, `grant`, `revoke` and `apply(PrincipalChanges)` stay as class methods that don't check who is asking.
+
 ### Changed (2026-12-09: ScramCredentials moved to parley-iam)
 
 - **`ScramCredentials` is now `us.bringardner.parley.iam.ScramCredentials`** (it was `us.bringardner.parley.net.sasl.ScramCredentials`).

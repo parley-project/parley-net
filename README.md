@@ -299,8 +299,8 @@ A user's groups are a `groups=` parameter, separated by `;`
 this file groups grant nothing and don't nest: a user holds only the permissions on its own line. A
 group with no members is kept on a line of its own, `group: sales@bringardner.us`.
 
-`FileUserRegistry` is a parley-iam `PrincipalManager`: `createUser`, `createGroup`, `deletePrincipal`,
-`setAttribute`, `addMember`, `removeMember`, `setPassword`, `removePassword` and `setEnabled` rewrite the
+`FileUserRegistry` is a parley-iam `UserRegistry` that can be changed. Its single-step methods (`createUser`, `createGroup`, `deletePrincipal`,
+`setAttribute`, `addMember`, `removeMember`, `setPassword`, `removePassword` and `setEnabled`) don't check who is asking; they rewrite the
 file (through a temporary file, keeping its other lines, comments, permissions and group), and every
 registry reading the file sees the change at its next check. `setPassword` writes a `{PBKDF2}` hash with
 SCRAM credentials; an empty password field means no password. `enabled=false` on a user's line turns it
@@ -309,11 +309,11 @@ on its own line (`group: sales@bringardner.us , key=val`). Only users can be mem
 `groups` and `enabled` are the file's own, not attributes. Users read from a class path resource can't
 be changed (`UnsupportedOperationException`).
 
-`apply(PrincipalChanges)` makes a whole change set (a user with its password, attributes, groups and grants,
+`apply(principal, changes)` makes a whole change set for a user who is on and holds `admin` (`canModify(principal)`); anyone else gets false and nothing is written. `apply(changes)` is the same without the check. It makes a whole change set (a user with its password, attributes, groups and grants,
 say) in one rewrite of the file: each step works on what the earlier ones did, and when a step fails nothing
 is written. Each single-step method is one rewrite.
 
-`FileUserRegistry` is also a parley-iam `PermissionManager`: `grant` and `revoke` change a user's permissions
+`grant` and `revoke` change a user's permissions
 field, and `findGrants` lists it. The file keeps grants to users about the whole server only, so
 `supportsGrant(toGroup, onResource)` is true only for `(false, false)`, and other grants are refused
 (`IllegalArgumentException`).
