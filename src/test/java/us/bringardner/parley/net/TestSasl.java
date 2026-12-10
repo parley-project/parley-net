@@ -48,7 +48,7 @@ import us.bringardner.parley.net.sasl.SaslOutcome.Status;
 import us.bringardner.parley.net.sasl.SaslOutcome;
 import us.bringardner.parley.net.sasl.SaslServerDriver;
 import us.bringardner.parley.net.sasl.SaslStep;
-import us.bringardner.parley.net.sasl.ScramCredentials;
+import us.bringardner.parley.iam.ScramCredentials;
 import us.bringardner.parley.net.sasl.ScramMechanism;
 import us.bringardner.parley.net.sasl.ServerSaslAuthenticator;
 import us.bringardner.parley.net.sasl.XOAuth2Mechanism;

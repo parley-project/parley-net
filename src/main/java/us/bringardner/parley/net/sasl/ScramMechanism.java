@@ -12,6 +12,7 @@ import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
 import javax.crypto.spec.SecretKeySpec;
 
+import us.bringardner.parley.iam.ScramCredentials;
 import us.bringardner.parley.iam.StoredCredentialType;
 
 /**

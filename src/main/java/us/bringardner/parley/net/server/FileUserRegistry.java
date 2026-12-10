@@ -48,7 +48,7 @@ import us.bringardner.parley.iam.credential.ProofCredential;
 import us.bringardner.parley.iam.permission.BasicParleyPermission;
 import us.bringardner.parley.iam.principal.BasicParleyPrincipal;
 import us.bringardner.parley.io.IoUtils;
-import us.bringardner.parley.net.sasl.ScramCredentials;
+import us.bringardner.parley.iam.ScramCredentials;
 import us.bringardner.parley.net.sasl.ScramMechanism;
 
 

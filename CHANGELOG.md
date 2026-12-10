@@ -2,6 +2,13 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Changed (2026-12-09: ScramCredentials moved to parley-iam)
+
+- **`ScramCredentials` is now `us.bringardner.parley.iam.ScramCredentials`** (it was `us.bringardner.parley.net.sasl.ScramCredentials`).
+  It is plain data with `format()` and `parse(text)`, and parley-iam is where the other stored-secret types are, so a registry
+  that lives outside parley-net can hand a protocol's check the same object `FileUserRegistry` does. Nothing else changes: change
+  the import. `ServerSaslAuthenticator` and the SCRAM mechanisms work as before.
+
 ### Changed (2026-12-08: Server is an interface; a connection limit by default)
 
 - **`Server` is now an interface and the class is `BlockingServer`.** `new Server(port, name)` becomes `new BlockingServer(port, name)`;

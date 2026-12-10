@@ -389,7 +389,7 @@ serves SCRAM-SHA-1 and SCRAM-SHA-256 when the registry keeps SCRAM credentials f
 with the session (`new ServerSaslAuthenticator(server, processor)`) and it logs the session in through
 the session's `authenticate`. SCRAM proves the user without a password check, so on success call
 `authenticator.verified(out.getUser())`, which goes through the same door. Make SCRAM credentials once with `ScramMechanism.SHA_256.newCredentials(password)` and
-keep `credentials.format()`; `ScramCredentials.parse` reads it back.
+keep `credentials.format()`; `ScramCredentials.parse` (in parley-iam, `us.bringardner.parley.iam.ScramCredentials`) reads it back.
 Clients use the mechanism's `client(...)` factory and `evaluateChallenge` for each server
 challenge, or `SaslClients.choose` to pick the strongest the server offers.
 

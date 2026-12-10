@@ -6,6 +6,7 @@ import us.bringardner.parley.iam.AuthenticationResult;
 import us.bringardner.parley.iam.Credential;
 import us.bringardner.parley.iam.ProofVerifier;
 import us.bringardner.parley.iam.Requester;
+import us.bringardner.parley.iam.ScramCredentials;
 import us.bringardner.parley.iam.StoredCredential;
 import us.bringardner.parley.iam.StoredCredentialType;
 import us.bringardner.parley.iam.UserRegistry;

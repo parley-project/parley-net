@@ -1,5 +1,7 @@
 package us.bringardner.parley.net.sasl;
 
+import us.bringardner.parley.iam.ScramCredentials;
+
 /**
  * Where a server's SASL mechanisms check credentials. A mechanism calls only the method it
  * needs, and {@link #supports(String)} says which mechanisms this store can serve (SCRAM, for

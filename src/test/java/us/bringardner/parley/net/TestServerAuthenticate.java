@@ -50,7 +50,7 @@ import us.bringardner.parley.iam.credential.ProofCredential;
 import us.bringardner.parley.net.ServerTestSupport.TestServer;
 import us.bringardner.parley.net.client.CommandClient;
 import us.bringardner.parley.net.client.ICommandResponse;
-import us.bringardner.parley.net.sasl.ScramCredentials;
+import us.bringardner.parley.iam.ScramCredentials;
 import us.bringardner.parley.net.server.FileUserRegistry;
 import us.bringardner.parley.net.server.ICommand;
 import us.bringardner.parley.net.server.ICommandProcessor;
