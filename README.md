@@ -257,10 +257,13 @@ certificate must match the host name. For self-signed certificates either
 Users, credentials and permissions are parley-iam's types (`UserRegistry`, `Credential`,
 `ParleyPrincipal`, `ParleyPermission`, `Requester`). Give a server a registry with
 `server.setUserRegistry(...)`, or name the class in the `authenticationProvider` property
-(`AbstractNetServer.AUTHENTICATION_PROVIDER_PROPERTY`). The server makes it with the class's public
-constructor that takes an `AbstractNetServer` when it has one (so it can read the server's settings),
-otherwise with the no-argument one. `FileUserRegistry` reads users from the file named by the
-`<property prefix>.userFile` property (for example `parley.mail.pop3.userFile`); `PropertiesUserRegistry`
+(`AbstractNetServer.AUTHENTICATION_PROVIDER_PROPERTY`) or, for every server of an application, in
+`parley.iam.registry`. The server makes it, when it starts, with the class's public no-argument
+constructor and calls `initialize(<property prefix>)` so the registry reads its own settings; a registry that is
+named and can't be made stops the server and says why. A registry the application gave always wins.
+`FileUserRegistry` reads users from the file named by `<property prefix>.file` (for example
+`parley.mail.pop3.file`), else by `parley.iam.registry.file`, and reads it again when it changes (every
+`parley.net.acl.reloadInterval`); `PropertiesUserRegistry`
 reads them from `<property prefix>.user0`, `.user1`, ... properties. The prefix is the server's
 `getPropertyPrefix()`: the name given to `new BlockingServer(port, name)` (or `NioServer`), or the one a Parley
 server sets, such as `parley.mail.pop3`. Each user is one line:

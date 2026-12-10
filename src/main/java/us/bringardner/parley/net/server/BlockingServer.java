@@ -168,7 +168,7 @@ public class BlockingServer extends AbstractNetServer {
 
 	/**
 	 * @param name the server's name, which is also the prefix of its properties (name.port,
-	 *  name.userFile ...) unless a subclass sets another one
+	 *  name.file ...) unless a subclass sets another one
 	 */
 	//  True once setAcceptTimeout was called, so prepareToStart doesn't replace the caller's value
 	private volatile boolean acceptTimeoutSet;

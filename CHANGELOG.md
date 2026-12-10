@@ -2,6 +2,18 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Changed (2026-12-10: a server makes its registry from settings)
+
+- **A registry is made with its no-argument constructor and then `initialize(propertyPrefix)`** (new default methods on
+  parley-iam's `UserRegistry`; the prefix is optional and defaults to `parley.iam.registry`). `AbstractNetServer` reads the class
+  from `<prefix>.authenticationProvider`, else from `parley.iam.registry`, when it starts, so a registry that is named and can't
+  be made stops the server with the reason. A server with none still starts. The constructor that took an `AbstractNetServer`
+  is no longer looked for, and `FileUserRegistry(AbstractNetServer)` and `PropertiesUserRegistry(AbstractNetServer)` are gone:
+  use `new FileUserRegistry()` and `initialize(prefix)`.
+- **The user file is named by `<prefix>.file`, else `parley.iam.registry.file`**; `<prefix>.userFile` and
+  `FileUserRegistry.PROP_FILE_NAME` are gone (use `FileUserRegistry.PROPERTY_FILE`). `FileUserRegistry.initialize(String)` is the
+  new `initialize(propertyPrefix)`.
+
 ### Changed (2026-12-10: FileUserRegistry is a UserRegistry that can be changed)
 
 - **`PrincipalManager` and `PermissionManager` are gone from parley-iam; `FileUserRegistry` implements `UserRegistry`**, which now
