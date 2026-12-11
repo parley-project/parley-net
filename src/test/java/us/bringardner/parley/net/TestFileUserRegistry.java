@@ -135,7 +135,7 @@ public class TestFileUserRegistry {
 		assertEquals(java.util.Collections.singleton(tony), registry.findByAttribute("uid", "1000"));
 		assertEquals(java.util.Collections.singleton(tony), registry.findByAttribute("uid", 1000L));
 		assertEquals(java.util.Collections.singleton(sales), registry.findByAttribute("gid", "100").stream()
-				.filter(ParleyPrincipal::isGroup).collect(java.util.stream.Collectors.toSet()));
+				.filter(p -> p.getKind() == UserRegistry.Kind.GROUP).collect(java.util.stream.Collectors.toSet()));
 		assertEquals(3, registry.findByAttribute("gid", "100").size(), "two users and the group");
 		assertEquals(0, registry.findByAttribute("uid", "1002").size(), "a turned-off user is as if gone");
 		assertEquals(0, registry.findByAttribute("uid", "2000").size());
