@@ -65,6 +65,11 @@ import us.bringardner.parley.net.sasl.ScramMechanism;
  * <pre>
  * group: sales@bringardner.us , key=val|key=val
  * </pre>
+ * A domain is a principal of its own kind, kept on a line like a group's. It has no password,
+ * holds no permissions and is in no group:
+ * <pre>
+ * domain: bringardner.us , key=val|key=val
+ * </pre>
  * <p>
  * Users and groups can be changed through {@link #apply(ParleyPrincipal, PrincipalChanges)} when
  * they were read from a file (not a class path resource), by a user who holds {@code admin}
@@ -159,6 +164,10 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 	public static final String GROUP_ID_PREFIX = "group:";
 	/** Starts a line that keeps a group, members or not: {@code group: sales@bringardner.us}. @since 2.0.0 */
 	public static final String GROUP_LINE_PREFIX = "group:";
+	/** Starts the id of a domain: {@code domain:} and the name. @since 2.0.0 */
+	public static final String DOMAIN_ID_PREFIX = "domain:";
+	/** Starts a line that keeps a domain: {@code domain: example.com}. @since 2.0.0 */
+	public static final String DOMAIN_LINE_PREFIX = "domain:";
 	/** In the parameters field, {@code enabled=false} turns a user off. @since 2.0.0 */
 	public static final String PARAMETER_ENABLED = "enabled";
 
@@ -412,7 +421,16 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 		final Map<EntityId, FileUser> byId = new HashMap<EntityId, FileUser>();
 		final Map<String, ParleyPrincipal> groupsByName = new LinkedHashMap<String, ParleyPrincipal>();
 		final Map<EntityId, ParleyPrincipal> groupsById = new HashMap<EntityId, ParleyPrincipal>();
+		final Map<String, ParleyPrincipal> domainsByName = new LinkedHashMap<String, ParleyPrincipal>();
+		final Map<EntityId, ParleyPrincipal> domainsById = new HashMap<EntityId, ParleyPrincipal>();
 		boolean hashedPasswords;
+
+		/** Keep the domain on a {@code domain:} line, with its attributes. */
+		void domain(String name, Map<String, Object> attributes) {
+			ParleyPrincipal ret = new BasicParleyPrincipal(EntityId.of(DOMAIN_ID_PREFIX+name), name, UserRegistry.Kind.DOMAIN, attributes);
+			domainsByName.put(name, ret);
+			domainsById.put(ret.getId(), ret);
+		}
 
 		/** @return the group with this name, made when it is first seen */
 		ParleyPrincipal group(String name) {
@@ -640,6 +658,21 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 	 */
 	protected synchronized void parseLine(String line) {
 
+		if( line.startsWith(DOMAIN_LINE_PREFIX)) {
+			String fields[] = line.substring(DOMAIN_LINE_PREFIX.length()).split("[,]", -1);
+			String domain = fields[0].trim();
+			if( !domain.isEmpty()) {
+				Map<String, Object> attributes = new LinkedHashMap<String, Object>();
+				if( fields.length > 1 ) {
+					for (Map.Entry<String, String> e : parameters(fields[1]).entrySet()) {
+						attributes.put(e.getKey(), e.getValue());
+					}
+				}
+				(loading != null ? loading : users).domain(domain, attributes);
+			}
+			return;
+		}
+
 		if( line.startsWith(GROUP_LINE_PREFIX)) {
 			String fields[] = line.substring(GROUP_LINE_PREFIX.length()).split("[,]", -1);
 			String group = fields[0].trim();
@@ -850,7 +883,8 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 		if( user != null ) {
 			return user.principal;
 		}
-		return name == null ? null : users.groupsByName.get(name);
+		ParleyPrincipal group = name == null ? null : users.groupsByName.get(name);
+		return group != null || name == null ? group : users.domainsByName.get(name);
 	}
 
 	/** A turned-off user isn't found. */
@@ -862,7 +896,15 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 		if( user != null ) {
 			return user.enabled ? user.principal : null;
 		}
-		return u.groupsById.get(id);
+		ParleyPrincipal group = u.groupsById.get(id);
+		return group != null ? group : u.domainsById.get(id);
+	}
+
+	/** Every domain on a {@code domain:} line, in the file's order. */
+	@Override
+	public Set<ParleyPrincipal> findDomains() {
+		reloadIfChanged();
+		return new LinkedHashSet<ParleyPrincipal>(users.domainsByName.values());
 	}
 
 	/**
@@ -1104,6 +1146,9 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 			case CREATE_GROUP:
 				createGroup(step.getName());
 				return;
+			case CREATE_DOMAIN:
+				createDomain(step.getName());
+				return;
 			default:
 				break;
 		}
@@ -1164,7 +1209,8 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 		if( user != null ) {
 			return user.principal;
 		}
-		return name == null ? null : u.groupsByName.get(name);
+		ParleyPrincipal group = name == null ? null : u.groupsByName.get(name);
+		return group != null || name == null ? group : u.domainsByName.get(name);
 	}
 
 	// ------------------------------------------------------------------ grants
@@ -1255,6 +1301,9 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 			}
 			return null;
 		}
+		if( u.domainsById.containsKey(holder.getId())) {
+			throw new IllegalArgumentException("A user file keeps no grants to domains: "+holder.getName()+" is a domain");
+		}
 		throw new IllegalArgumentException("No user or group "+holder.getName()+" in this user file");
 	}
 
@@ -1305,8 +1354,24 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 	}
 
 	/**
+	 * Adds a {@code domain: name} line.
+	 *
+	 * @throws IllegalArgumentException also for a name with a character the file uses to
+	 *			 separate fields ({@code , ; | =}), a line break, # at the start, or space at
+	 *			 either end
+	 */
+	public synchronized ParleyPrincipal createDomain(String name) throws UserRegistryUnavailableException {
+		checkName(name);
+		List<String> lines = readForChange();
+		checkFree(name);
+		lines.add(DOMAIN_LINE_PREFIX+" "+name);
+		writeChange(lines);
+		return view().domainsByName.get(name);
+	}
+
+	/**
 	 * A user: its lines go. A group: its {@code group:} lines go, and its name is taken off every
-	 * user's line.
+	 * user's line. A domain: its {@code domain:} lines go.
 	 */
 	public synchronized boolean deletePrincipal(ParleyPrincipal principal) throws UserRegistryUnavailableException {
 		if( principal == null ) {
@@ -1316,13 +1381,18 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 		Users u = view();
 		FileUser user = u.byId.get(principal.getId());
 		ParleyPrincipal group = u.groupsById.get(principal.getId());
-		if( user == null && group == null ) {
+		ParleyPrincipal domain = u.domainsById.get(principal.getId());
+		if( user == null && group == null && domain == null ) {
 			return false;
 		}
 		List<String> changed = new ArrayList<String>();
 		for (String line : lines) {
 			String t = line.trim();
-			if( user != null ) {
+			if( domain != null ) {
+				if( !isNamedLine(t, DOMAIN_LINE_PREFIX, domain.getName())) {
+					changed.add(line);
+				}
+			} else if( user != null ) {
 				if( !(isUserLine(t) && nameOf(t).equals(user.principal.getName()))) {
 					changed.add(line);
 				}
@@ -1363,7 +1433,17 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 		Users u = view();
 		FileUser user = u.byId.get(principal.getId());
 		ParleyPrincipal group = u.groupsById.get(principal.getId());
-		if( user != null ) {
+		ParleyPrincipal domain = u.domainsById.get(principal.getId());
+		if( domain != null ) {
+			int index = namedLineOf(lines, DOMAIN_LINE_PREFIX, domain.getName());
+			if( index >= 0 ) {
+				lines.set(index, withParameter(lines.get(index), 1, name, value));
+			} else if( value != null ) {
+				lines.add(DOMAIN_LINE_PREFIX+" "+domain.getName()+" , "+name+"="+value);
+			} else {
+				return domain; // nothing to remove
+			}
+		} else if( user != null ) {
 			int index = lineOf(lines, user.principal.getName());
 			lines.set(index, withParameter(lines.get(index), 3, name, value));
 		} else if( group != null ) {
@@ -1379,6 +1459,9 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 			throw new IllegalArgumentException("No principal "+principal.getName()+" in "+sourceFile);
 		}
 		writeChange(lines);
+		if( domain != null ) {
+			return view().domainsById.get(principal.getId());
+		}
 		return user != null ? view().byId.get(principal.getId()).principal : view().groupsById.get(principal.getId());
 	}
 
@@ -1397,6 +1480,9 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 		if( user == null ) {
 			if( u.groupsById.containsKey(member.getId())) {
 				throw new IllegalArgumentException("Groups don't nest in a user file: "+member.getName()+" is a group");
+			}
+			if( u.domainsById.containsKey(member.getId())) {
+				throw new IllegalArgumentException("A domain can't be in a group: "+member.getName()+" is a domain");
 			}
 			throw new IllegalArgumentException("No user "+member.getName()+" in "+sourceFile);
 		}
@@ -1503,7 +1589,7 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 			}
 			return ret;
 		}
-		if( u.groupsById.containsKey(principal.getId())) {
+		if( u.groupsById.containsKey(principal.getId()) || u.domainsById.containsKey(principal.getId())) {
 			return ret;
 		}
 		throw new IllegalArgumentException("No user or group "+principal.getName()+" in this user file");
@@ -1520,7 +1606,7 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 		if( stored != null ) {
 			return stored.enabled;
 		}
-		if( u.groupsById.containsKey(user.getId())) {
+		if( u.groupsById.containsKey(user.getId()) || u.domainsById.containsKey(user.getId())) {
 			return true;
 		}
 		throw new IllegalArgumentException("No principal "+user.getName()+" in this user file");
@@ -1533,17 +1619,25 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 		Users u = view();
 		String start = prefix == null ? "" : prefix;
 		List<ParleyPrincipal> found = new ArrayList<ParleyPrincipal>();
-		if( kind != Kind.GROUP ) {
+		boolean any = kind == null || kind == Kind.ANY;
+		if( any || kind == Kind.USER ) {
 			for (FileUser user : u.byName.values()) {
 				if( user.principal.getName().startsWith(start)) {
 					found.add(user.principal);
 				}
 			}
 		}
-		if( kind != Kind.USER ) {
+		if( any || kind == Kind.GROUP ) {
 			for (ParleyPrincipal group : u.groupsByName.values()) {
 				if( group.getName().startsWith(start) && !u.byName.containsKey(group.getName())) {
 					found.add(group);
+				}
+			}
+		}
+		if( any || kind == Kind.DOMAIN ) {
+			for (ParleyPrincipal domain : u.domainsByName.values()) {
+				if( domain.getName().startsWith(start)) {
+					found.add(domain);
 				}
 			}
 		}
@@ -1570,6 +1664,9 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 			if( u.groupsById.containsKey(user.getId())) {
 				throw new IllegalArgumentException(user.getName()+" is a group, and a group doesn't log in");
 			}
+			if( u.domainsById.containsKey(user.getId())) {
+				throw new IllegalArgumentException(user.getName()+" is a domain, and a domain doesn't log in");
+			}
 			throw new IllegalArgumentException("No user "+user.getName()+" in "+sourceFile);
 		}
 		return stored;
@@ -1578,7 +1675,7 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 	/** Refuses a name a user or group already has; called after readForChange. */
 	private void checkFree(String name) {
 		Users u = view();
-		if( u.byName.containsKey(name) || u.groupsByName.containsKey(name)) {
+		if( u.byName.containsKey(name) || u.groupsByName.containsKey(name) || u.domainsByName.containsKey(name)) {
 			throw new IllegalArgumentException("The name "+name+" is taken");
 		}
 	}
@@ -1587,8 +1684,8 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 		if( name == null || name.trim().isEmpty()) {
 			throw new IllegalArgumentException("A principal needs a name");
 		}
-		if( name.startsWith("#") || name.startsWith(GROUP_LINE_PREFIX)) {
-			throw new IllegalArgumentException("A name can't start with # or "+GROUP_LINE_PREFIX+" in a user file: "+name);
+		if( name.startsWith("#") || name.startsWith(GROUP_LINE_PREFIX) || name.startsWith(DOMAIN_LINE_PREFIX)) {
+			throw new IllegalArgumentException("A name can't start with #, "+GROUP_LINE_PREFIX+" or "+DOMAIN_LINE_PREFIX+" in a user file: "+name);
 		}
 		checkParameter("name", name);
 		if( name.indexOf(';') >= 0 ) {
@@ -1613,14 +1710,29 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 
 	/** @return true for a {@code group: name} line of this group (trimmed line) */
 	private static boolean isGroupLine(String trimmed, String name) {
-		return trimmed.startsWith(GROUP_LINE_PREFIX)
-				&& trimmed.substring(GROUP_LINE_PREFIX.length()).split("[,]", -1)[0].trim().equals(name);
+		return isNamedLine(trimmed, GROUP_LINE_PREFIX, name);
+	}
+
+	/** @return true for a line that starts with the prefix ({@code group:} or {@code domain:}) and names this one (trimmed line) */
+	private static boolean isNamedLine(String trimmed, String prefix, String name) {
+		return trimmed.startsWith(prefix)
+				&& trimmed.substring(prefix.length()).split("[,]", -1)[0].trim().equals(name);
+	}
+
+	/** @return the index of the last line with this prefix that names this one, or -1 */
+	private static int namedLineOf(List<String> lines, String prefix, String name) {
+		for (int idx = lines.size()-1; idx >= 0; idx--) {
+			if( isNamedLine(lines.get(idx).trim(), prefix, name)) {
+				return idx;
+			}
+		}
+		return -1;
 	}
 
 	/** @return true for a line parseLine reads as a user (trimmed line) */
 	private static boolean isUserLine(String trimmed) {
 		return !trimmed.isEmpty() && !trimmed.startsWith("#") && !trimmed.startsWith(GROUP_LINE_PREFIX)
-				&& trimmed.split("[,]", -1).length >= 3;
+				&& !trimmed.startsWith(DOMAIN_LINE_PREFIX) && trimmed.split("[,]", -1).length >= 3;
 	}
 
 	/** @return the name field of a user line (trimmed line) */

@@ -543,6 +543,133 @@ public class FileUserRegistryManagerTest {
 		}
 	}
 
+	@ParameterizedTest
+	@ValueSource(strings = { TestFiles.LOCAL, TestFiles.MEMORY })
+	public void aNewDomainIsKeptOnItsOwnLine(String type) throws Exception {
+		on(type);
+		FileSource f = users(FILE);
+		try (FileUserRegistry registry = open(f)) {
+			ParleyPrincipal domain = registry.createDomain("bringardner.us");
+			assertEquals(UserRegistry.Kind.DOMAIN, domain.getKind());
+			assertEquals(EntityId.of("domain:bringardner.us"), domain.getId());
+			assertTrue(read(f).endsWith("carol , third , READ\ndomain: bringardner.us\n"), read(f));
+			assertEquals(Set.of(domain), registry.findDomains());
+			assertEquals(domain, registry.findDomain("bringardner.us"));
+			assertEquals(domain, registry.findPrincipal(domain.getId()));
+
+			// another registry reading the same file sees it
+			try (FileUserRegistry other = open(f)) {
+				assertEquals(Set.of(domain), other.findDomains());
+			}
+			assertRefused(new Executable() {
+				@Override
+				public void execute() throws Throwable {
+					registry.createDomain("bringardner.us");
+				}
+			}, "the name is taken");
+			assertRefused(new Executable() {
+				@Override
+				public void execute() throws Throwable {
+					registry.createDomain("domain:x");
+				}
+			}, "a name can't look like a domain line");
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { TestFiles.LOCAL, TestFiles.MEMORY })
+	public void aDomainLineIsReadWithItsAttributes(String type) throws Exception {
+		on(type);
+		try (FileUserRegistry registry = open(users(FILE + "domain: bringardner.us , owner=tony|dkim=on\n"))) {
+			ParleyPrincipal domain = registry.findDomain("bringardner.us");
+			assertNotNull(domain);
+			assertTrue(domain.hasAttribute("owner", "tony"));
+			assertTrue(domain.hasAttribute("dkim", "on"));
+			assertNull(registry.findUser("bringardner.us"), "a domain is not a user");
+			assertNull(registry.findDomain("alice"), "a user is not a domain");
+			assertNull(registry.findDomain("sales"), "a group is not a domain");
+			assertEquals(3, registry.findPrincipals(null, UserRegistry.Kind.USER, 0).size(), "the domain line is not a user line");
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { TestFiles.LOCAL, TestFiles.MEMORY })
+	public void principalsAreListedByKindIncludingDomains(String type) throws Exception {
+		on(type);
+		try (FileUserRegistry registry = open(users(FILE + "domain: bringardner.us\ndomain: example.com\n"))) {
+			assertEquals(Arrays.asList("bringardner.us", "example.com"), names(registry.findPrincipals(null, UserRegistry.Kind.DOMAIN, 0)));
+			assertEquals(Arrays.asList("alice", "bob", "carol"), names(registry.findPrincipals(null, UserRegistry.Kind.USER, 0)));
+			assertEquals(Arrays.asList("sales"), names(registry.findPrincipals(null, UserRegistry.Kind.GROUP, 0)));
+			assertEquals(6, registry.findPrincipals(null, UserRegistry.Kind.ANY, 0).size(), "ANY includes the domains");
+			assertEquals(Arrays.asList("example.com"), names(registry.findPrincipals("e", UserRegistry.Kind.ANY, 0)));
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { TestFiles.LOCAL, TestFiles.MEMORY })
+	public void aDomainCannotLogInHoldGrantsOrJoinAGroup(String type) throws Exception {
+		on(type);
+		try (FileUserRegistry registry = open(users(FILE + "domain: bringardner.us\n"))) {
+			ParleyPrincipal domain = registry.findDomain("bringardner.us");
+			ParleyPrincipal sales = registry.findPrincipal("sales");
+			Requester connected = Requester.connected(null, 143, true, Requester.Transport.TCP, "imap");
+			assertEquals(AuthenticationResult.Status.REFUSED,
+					registry.authenticate(new PasswordCredential("bringardner.us", "x".toCharArray(), connected)).getStatus());
+			assertEquals(0, registry.findGroups(domain).size());
+			assertTrue(registry.isEnabled(domain));
+			assertRefused(new Executable() {
+				@Override
+				public void execute() throws Throwable {
+					registry.addMember(sales, domain);
+				}
+			}, "a domain is in no group");
+			assertRefused(new Executable() {
+				@Override
+				public void execute() throws Throwable {
+					registry.grant(domain, new BasicParleyPermission("READ", null));
+				}
+			}, "a domain holds no grants");
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { TestFiles.LOCAL, TestFiles.MEMORY })
+	public void aDomainsAttributeIsKeptOnItsLine(String type) throws Exception {
+		on(type);
+		FileSource f = users(FILE + "domain: bringardner.us\n");
+		try (FileUserRegistry registry = open(f)) {
+			ParleyPrincipal domain = registry.findDomain("bringardner.us");
+			ParleyPrincipal changed = registry.setAttribute(domain, "owner", "tony");
+			assertEquals(UserRegistry.Kind.DOMAIN, changed.getKind());
+			assertTrue(changed.hasAttribute("owner", "tony"));
+			assertTrue(read(f).contains("domain: bringardner.us , owner=tony"), read(f));
+			assertFalse(registry.setAttribute(changed, "owner", null).hasAttribute("owner", "tony"));
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { TestFiles.LOCAL, TestFiles.MEMORY })
+	public void aChangeSetCreatesAndDeletesADomain(String type) throws Exception {
+		on(type);
+		FileSource f = users(WITH_ADMIN);
+		try (FileUserRegistry registry = open(f)) {
+			ParleyPrincipal root = registry.findPrincipal("root");
+			assertTrue(registry.apply(root, new PrincipalChanges().createDomain("bringardner.us").createDomain("example.com")));
+			assertEquals(2, registry.findDomains().size());
+			assertTrue(read(f).endsWith("domain: bringardner.us\ndomain: example.com\n"), read(f));
+
+			assertTrue(registry.apply(root, new PrincipalChanges().delete("bringardner.us")));
+			assertNull(registry.findDomain("bringardner.us"));
+			assertEquals(1, registry.findDomains().size());
+			assertFalse(read(f).contains("bringardner.us"), read(f));
+			assertTrue(read(f).contains("domain: example.com"), read(f));
+
+			ParleyPrincipal alice = registry.findPrincipal("alice");
+			assertFalse(registry.apply(alice, new PrincipalChanges().createDomain("other.org")), "only an administrator");
+			assertNull(registry.findDomain("other.org"));
+		}
+	}
+
 	private static List<String> names(List<ParleyPrincipal> principals) {
 		List<String> ret = new ArrayList<String>();
 		for (ParleyPrincipal p : principals) {
