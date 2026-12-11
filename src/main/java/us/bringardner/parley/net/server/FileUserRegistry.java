@@ -1023,6 +1023,9 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 		if( principal == null ) {
 			return false;
 		}
+		if( UserRegistry.isSuperUser(principal) ) {
+			return true;
+		}
 		reloadIfChanged();
 		FileUser stored = view().byId.get(principal.getId());
 		if( stored == null || !stored.enabled ) {
@@ -1034,61 +1037,20 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 
 	/**
 	 * All the steps or none: a refusal (the principal can't change the file) writes nothing and
-	 * returns false. With no principal, the only change accepted is the first administrator: while no
-	 * enabled administrator exists, one user with ADMIN (and its password and attributes). A change that
-	 * would leave the file with no enabled administrator, when it has one, is refused with
-	 * IllegalArgumentException. A step that can't work throws IllegalArgumentException and writes nothing.
+	 * returns false. The {@link UserRegistry#SUPER_USER} may make every change; no principal (null)
+	 * is nobody and changes nothing. A change that would leave the file with no enabled
+	 * administrator, when it has one, is refused with IllegalArgumentException. A step that can't
+	 * work throws IllegalArgumentException and writes nothing.
 	 */
 	@Override
 	public synchronized boolean apply(ParleyPrincipal principal, PrincipalChanges changes) throws UserRegistryUnavailableException {
 		if( changes == null ) {
 			throw new IllegalArgumentException("No changes");
 		}
-		if( principal == null ? !isFirstAdministrator(changes) : !canModify(principal) ) {
+		if( principal == null || !canModify(principal) ) {
 			return false;
 		}
-		apply(changes);
-		return true;
-	}
-
-	/**
-	 * The one change that needs no principal: while the file has no enabled administrator, a set that makes exactly
-	 * one user and grants it ADMIN (with its password and attributes) makes the first administrator. Once there is
-	 * one, this is false and only an administrator can change the file.
-	 */
-	private boolean isFirstAdministrator(PrincipalChanges changes) throws UserRegistryUnavailableException {
-		reloadIfChanged();
-		if( enabledAdministrators(view()) > 0 ) {
-			return false;
-		}
-		String user = null;
-		boolean admin = false;
-		for (PrincipalChanges.Step step : changes.getSteps()) {
-			switch (step.getAction()) {
-				case CREATE_USER:
-					if( user != null ) {
-						return false;
-					}
-					user = step.getName();
-					break;
-				case GRANT:
-					admin |= step.getPermission() != null && StandardPermissions.ADMIN.equalsIgnoreCase(step.getPermission().getName());
-					break;
-				case SET_PASSWORD:
-				case SET_ATTRIBUTE:
-					break;
-				default:
-					return false;
-			}
-		}
-		if( user == null || !admin ) {
-			return false;
-		}
-		for (PrincipalChanges.Step step : changes.getSteps()) {
-			if( !user.equals(step.getName()) ) {
-				return false;
-			}
-		}
+		applyAll(changes);
 		return true;
 	}
 
@@ -1111,7 +1073,7 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 	 * Works on the file's lines step by step, each step seeing what the earlier ones did, and
 	 * writes the file once at the end; when a step fails nothing is written.
 	 */
-	public synchronized void apply(PrincipalChanges changes) throws UserRegistryUnavailableException {
+	private synchronized void applyAll(PrincipalChanges changes) throws UserRegistryUnavailableException {
 		if( changes == null ) {
 			throw new IllegalArgumentException("No changes");
 		}
@@ -1334,7 +1296,7 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 	 *             separate fields ({@code , ; | =}), a line break, # at the start, or space at
 	 *             either end
 	 */
-	public synchronized ParleyPrincipal createUser(String name) throws UserRegistryUnavailableException {
+	protected synchronized ParleyPrincipal createUser(String name) throws UserRegistryUnavailableException {
 		checkName(name);
 		List<String> lines = readForChange();
 		checkFree(name);
@@ -1350,7 +1312,7 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 	 *             separate fields ({@code , ; | =}), a line break, # at the start, or space at
 	 *             either end
 	 */
-	public synchronized ParleyPrincipal createGroup(String name) throws UserRegistryUnavailableException {
+	protected synchronized ParleyPrincipal createGroup(String name) throws UserRegistryUnavailableException {
 		checkName(name);
 		List<String> lines = readForChange();
 		checkFree(name);
@@ -1366,7 +1328,7 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 	 *			 separate fields ({@code , ; | =}), a line break, # at the start, or space at
 	 *			 either end
 	 */
-	public synchronized ParleyPrincipal createDomain(String name) throws UserRegistryUnavailableException {
+	protected synchronized ParleyPrincipal createDomain(String name) throws UserRegistryUnavailableException {
 		checkName(name);
 		List<String> lines = readForChange();
 		checkFree(name);
@@ -1379,7 +1341,7 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 	 * A user: its lines go. A group: its {@code group:} lines go, and its name is taken off every
 	 * user's line. A domain: its {@code domain:} lines go.
 	 */
-	public synchronized boolean deletePrincipal(ParleyPrincipal principal) throws UserRegistryUnavailableException {
+	protected synchronized boolean deletePrincipal(ParleyPrincipal principal) throws UserRegistryUnavailableException {
 		if( principal == null ) {
 			return false;
 		}
@@ -1423,7 +1385,7 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 	 *             file keeps for itself, an empty value, and a name or value with a character the
 	 *             file uses to separate fields ({@code , | =}), a line break, or space at either end
 	 */
-	public synchronized ParleyPrincipal setAttribute(ParleyPrincipal principal, String name, String value)
+	protected synchronized ParleyPrincipal setAttribute(ParleyPrincipal principal, String name, String value)
 			throws UserRegistryUnavailableException {
 		checkParameter("attribute name", name);
 		if( name.equals(PARAMETER_GROUPS) || name.equals(PARAMETER_ENABLED) || name.indexOf(';') >= 0 ) {
@@ -1472,7 +1434,7 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 	}
 
 	/** Puts the user's name in the group's members: the group's name on the user's line. */
-	public synchronized boolean addMember(ParleyPrincipal group, ParleyPrincipal member) throws UserRegistryUnavailableException {
+	protected synchronized boolean addMember(ParleyPrincipal group, ParleyPrincipal member) throws UserRegistryUnavailableException {
 		if( group == null || member == null ) {
 			throw new IllegalArgumentException("A group and a member are needed");
 		}
@@ -1507,7 +1469,7 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 	 * Takes the group's name off the user's line. When that leaves a group with no members and
 	 * no {@code group:} line, one is added, so the group stays.
 	 */
-	public synchronized boolean removeMember(ParleyPrincipal group, ParleyPrincipal member) throws UserRegistryUnavailableException {
+	protected synchronized boolean removeMember(ParleyPrincipal group, ParleyPrincipal member) throws UserRegistryUnavailableException {
 		if( group == null || member == null ) {
 			return false;
 		}
@@ -1539,7 +1501,7 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 	}
 
 	/** Writes {@link #hashPasswordWithScram} in the password field, so every login works. */
-	public synchronized void setPassword(ParleyPrincipal user, char[] password) throws UserRegistryUnavailableException {
+	protected synchronized void setPassword(ParleyPrincipal user, char[] password) throws UserRegistryUnavailableException {
 		if( password == null || password.length == 0 ) {
 			throw new IllegalArgumentException("A password can't be empty");
 		}
@@ -1552,7 +1514,7 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 	}
 
 	/** Empties the password field. */
-	public synchronized boolean removePassword(ParleyPrincipal user) throws UserRegistryUnavailableException {
+	protected synchronized boolean removePassword(ParleyPrincipal user) throws UserRegistryUnavailableException {
 		List<String> lines = readForChange();
 		FileUser stored = storedUser(user);
 		if( stored.secret == null ) {
@@ -1565,7 +1527,7 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 	}
 
 	/** Writes or removes {@code enabled=false} on the user's line. */
-	public synchronized void setEnabled(ParleyPrincipal user, boolean enabled) throws UserRegistryUnavailableException {
+	protected synchronized void setEnabled(ParleyPrincipal user, boolean enabled) throws UserRegistryUnavailableException {
 		List<String> lines = readForChange();
 		FileUser stored = storedUser(user);
 		if( stored.enabled == enabled ) {
@@ -1692,6 +1654,9 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 		}
 		if( name.startsWith("#") || name.startsWith(GROUP_LINE_PREFIX) || name.startsWith(DOMAIN_LINE_PREFIX)) {
 			throw new IllegalArgumentException("A name can't start with #, "+GROUP_LINE_PREFIX+" or "+DOMAIN_LINE_PREFIX+" in a user file: "+name);
+		}
+		if( name.trim().equalsIgnoreCase(UserRegistry.SUPER_USER.getName()) ) {
+			throw new IllegalArgumentException("The name "+name+" is reserved for the super user");
 		}
 		checkParameter("name", name);
 		if( name.indexOf(';') >= 0 ) {

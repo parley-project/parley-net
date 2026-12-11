@@ -14,6 +14,7 @@ import org.junit.jupiter.api.io.TempDir;
 import us.bringardner.parley.files.FileSource;
 import us.bringardner.parley.iam.ParleyPrincipal;
 import us.bringardner.parley.iam.PrincipalChanges;
+import us.bringardner.parley.iam.UserRegistry;
 import us.bringardner.parley.iam.permission.BasicParleyPermission;
 import us.bringardner.parley.net.TestFiles;
 
@@ -35,11 +36,14 @@ public class FileUserRegistryAdministratorTest {
 	}
 
 	@Test
-	public void withNoAdministratorOneUserWithAdminCanBeMadeWithoutAPrincipal() throws Exception {
+	public void withNoAdministratorTheSuperUserMakesOneAndNoPrincipalChangesAnything() throws Exception {
 		try (FileUserRegistry r = registry("# none\n")) {
 			PrincipalChanges c = new PrincipalChanges().createUser("tony@example.com").setPassword("tony@example.com", "secret-pw".toCharArray())
 					.setAttribute("tony@example.com", "maildrop", "example.com/tony").grant("tony@example.com", admin());
-			assertTrue(r.apply(null, c));
+			assertFalse(r.apply(null, c), "null is nobody, even with no administrator");
+			assertEquals(null, r.findPrincipal("tony@example.com"));
+			assertTrue(r.canModify(UserRegistry.SUPER_USER));
+			assertTrue(r.apply(UserRegistry.SUPER_USER, c));
 			ParleyPrincipal tony = r.findPrincipal("tony@example.com");
 			assertNotNull(tony);
 			assertTrue(r.canModify(tony));
@@ -56,13 +60,12 @@ public class FileUserRegistryAdministratorTest {
 	}
 
 	@Test
-	public void theFirstAdministratorSetIsNarrow() throws Exception {
-		try (FileUserRegistry r = registry("# none\n")) {
-			assertFalse(r.apply(null, new PrincipalChanges().createUser("a").grant("a", new BasicParleyPermission("READ", null))), "no ADMIN");
-			assertFalse(r.apply(null, new PrincipalChanges().createUser("a").createUser("b").grant("a", admin())), "two users");
-			assertFalse(r.apply(null, new PrincipalChanges().createUser("a").grant("a", admin()).createGroup("g")), "a group too");
-			assertFalse(r.apply(null, new PrincipalChanges().createUser("a").grant("a", admin()).setEnabled("a", false)), "turned off");
-			assertEquals(null, r.findPrincipal("a"));
+	public void theSuperUserIsNotInTheFileAndItsNameIsReserved() throws Exception {
+		try (FileUserRegistry r = registry("root , pw , ADMIN\n")) {
+			assertEquals(null, r.findPrincipal(UserRegistry.SUPER_USER.getName()));
+			assertEquals(null, r.findPrincipal(UserRegistry.SUPER_USER.getId()));
+			assertThrows(IllegalArgumentException.class,
+					() -> r.apply(UserRegistry.SUPER_USER, new PrincipalChanges().createUser(UserRegistry.SUPER_USER.getName())));
 		}
 	}
 

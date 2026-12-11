@@ -450,7 +450,7 @@ public class FileUserRegistryManagerTest {
 					.addMember("support", "jose@bringardner.us")
 					.addMember("sales", "jose@bringardner.us")
 					.grant("jose@bringardner.us", new BasicParleyPermission("read", null));
-			registry.apply(changes);
+			registry.apply(UserRegistry.SUPER_USER, changes);
 			changes.clear();
 			String text = read(f);
 			assertTrue(text.contains("jose@bringardner.us , {PBKDF2}"), text);
@@ -478,7 +478,7 @@ public class FileUserRegistryManagerTest {
 			IllegalArgumentException e = assertThrows(IllegalArgumentException.class, new Executable() {
 				@Override
 				public void execute() throws Throwable {
-					registry.apply(changes);
+					registry.apply(UserRegistry.SUPER_USER, changes);
 				}
 			});
 			assertTrue(e.getMessage().startsWith("GRANT"), e.getMessage());
