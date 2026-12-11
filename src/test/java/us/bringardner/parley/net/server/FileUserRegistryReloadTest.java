@@ -72,6 +72,25 @@ public class FileUserRegistryReloadTest {
 		}
 	}
 
+	@Test
+	public void refreshReadsAChangeInsideTheInterval() throws Exception {
+		FileSource f = dir.getChild("users.txt");
+		long t = System.currentTimeMillis() - 60000;
+		write(f, "tony , secret , READ\n", t);
+		System.setProperty("reloadTest." + FileUserRegistry.PROPERTY_FILE, f.getPath());
+		System.setProperty(FileUserRegistry.PROP_RELOAD_INTERVAL, "1h");
+		try (FileUserRegistry registry = new FileUserRegistry()) {
+			registry.initialize("reloadTest");
+			assertNotNull(registry.findPrincipal("tony"));
+			write(f, "tony , secret , READ\njose , other , READ\n", t + 2000);
+			assertNull(registry.findPrincipal("jose"), "the lookups wait for the interval");
+			us.bringardner.parley.iam.UserRegistry asInterface = registry;
+			assertTrue(asInterface.refresh());
+			assertNotNull(registry.findPrincipal("jose"));
+			assertFalse(asInterface.refresh(), "unchanged");
+		}
+	}
+
 	@ErrorsExpected
 	@Test
 	public void anUnreadableFileKeepsTheUsers() throws Exception {

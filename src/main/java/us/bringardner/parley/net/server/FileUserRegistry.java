@@ -619,6 +619,12 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 		return f != null && reload(f, System.currentTimeMillis());
 	}
 
+	/** Same as {@link #reloadNow()} ({@link UserRegistry#refresh()}). */
+	@Override
+	public boolean refresh() {
+		return reloadNow();
+	}
+
 	private synchronized boolean reload(FileSource f, long now) {
 		lastCheck = now;
 		long modified;
