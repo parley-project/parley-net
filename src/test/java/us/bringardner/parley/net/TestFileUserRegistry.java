@@ -110,10 +110,10 @@ public class TestFileUserRegistry {
 		FileUserRegistry registry = ServerTestSupport.registry("tony, pw, READ, groups=sales", "bob, pw, READ");
 		ParleyPrincipal tony = registry.findPrincipal("tony");
 		assertEquals(EntityId.of(FileUserRegistry.USER_ID_PREFIX+"tony"), tony.getId());
-		assertFalse(tony.isGroup());
+		assertEquals(UserRegistry.Kind.USER, tony.getKind());
 		assertSame(tony, registry.findPrincipal(tony.getId()));
 		ParleyPrincipal sales = registry.findPrincipal("sales");
-		assertTrue(sales.isGroup());
+		assertEquals(UserRegistry.Kind.GROUP, sales.getKind());
 		assertEquals(EntityId.of(FileUserRegistry.GROUP_ID_PREFIX+"sales"), sales.getId());
 		assertSame(sales, registry.findPrincipal(sales.getId()));
 		assertNull(registry.findPrincipal(EntityId.of("user:nobody")));

@@ -76,7 +76,7 @@ public class FileUserRegistryManagerTest {
 			ParleyPrincipal sales = registry.findPrincipal("sales");
 			ParleyPrincipal bob = registry.findPrincipal("bob");
 			ParleyPrincipal dave = registry.findPrincipal("dave");
-			assertTrue(sales.isGroup());
+			assertEquals(UserRegistry.Kind.GROUP, sales.getKind());
 			assertEquals(Set.of(sales), registry.findGroups(bob));
 			assertEquals(2, registry.findGroups(dave).size());
 			assertEquals(Set.of(bob, dave), registry.findMembers(sales));
@@ -92,7 +92,7 @@ public class FileUserRegistryManagerTest {
 		FileSource f = users(FILE);
 		try (FileUserRegistry registry = open(f)) {
 			ParleyPrincipal support = registry.createGroup("support@bringardner.us");
-			assertTrue(support.isGroup());
+			assertEquals(UserRegistry.Kind.GROUP, support.getKind());
 			assertEquals(0, registry.findMembers(support).size());
 			assertTrue(read(f).endsWith("carol , third , READ\ngroup: support@bringardner.us\n"), read(f));
 
