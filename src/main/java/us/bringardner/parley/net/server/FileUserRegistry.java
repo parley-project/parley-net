@@ -1037,7 +1037,8 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 
 	/**
 	 * All the steps or none: a refusal (the principal can't change the file) writes nothing and
-	 * returns false. The {@link UserRegistry#SUPER_USER} may make every change; no principal (null)
+	 * returns false. A user who is not turned off may set their own password and attributes without being an
+	 * administrator ({@link PrincipalChanges.Step#isOwnData}). The {@link UserRegistry#SUPER_USER} may make every change; no principal (null)
 	 * is nobody and changes nothing. A change that would leave the file with no enabled
 	 * administrator, when it has one, is refused with IllegalArgumentException. A step that can't
 	 * work throws IllegalArgumentException and writes nothing.
@@ -1047,10 +1048,35 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 		if( changes == null ) {
 			throw new IllegalArgumentException("No changes");
 		}
-		if( principal == null || !canModify(principal) ) {
+		if( principal == null ) {
+			return false;
+		}
+		if( !canModify(principal) && !onlyOwnData(principal, changes) ) {
 			return false;
 		}
 		applyAll(changes);
+		return true;
+	}
+
+	/**
+	 * A user owns their data: true when this user of the file, not turned off, asks only to set
+	 * their own password or their own attributes, which need no administrator. A change set with
+	 * no steps, or with any other step, is not.
+	 */
+	private boolean onlyOwnData(ParleyPrincipal principal, PrincipalChanges changes) throws UserRegistryUnavailableException {
+		if( changes.isEmpty() || principal.getKind() != UserRegistry.Kind.USER ) {
+			return false;
+		}
+		reloadIfChanged();
+		FileUser stored = view().byId.get(principal.getId());
+		if( stored == null || !stored.enabled ) {
+			return false;
+		}
+		for (PrincipalChanges.Step step : changes.getSteps()) {
+			if( !step.isOwnData(stored.principal.getName()) ) {
+				return false;
+			}
+		}
 		return true;
 	}
 

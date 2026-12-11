@@ -507,6 +507,38 @@ public class FileUserRegistryManagerTest {
 
 	@ParameterizedTest
 	@ValueSource(strings = { TestFiles.LOCAL, TestFiles.MEMORY })
+	public void aUserChangesTheirOwnPasswordAndAttributesAndNothingElse(String type) throws Exception {
+		on(type);
+		FileSource f = users(WITH_ADMIN);
+		try (FileUserRegistry registry = open(f)) {
+			ParleyPrincipal alice = registry.findPrincipal("alice");
+			assertFalse(registry.canModify(alice), "own data makes no administrator");
+			assertTrue(registry.apply(alice, new PrincipalChanges().setAttribute("alice", "forward", "a@example.org")
+					.setAttribute("alice", "alias.sales", "true")));
+			assertEquals("a@example.org", registry.findPrincipal("alice").getAttribute("forward"));
+			assertTrue(read(f).contains("alias.sales=true"), read(f));
+			assertTrue(read(f).contains("maildrop=alice"), "her other attributes stay: " + read(f));
+			assertTrue(registry.apply(alice, new PrincipalChanges().setPassword("alice", "newpass".toCharArray())));
+			// not another user's data, not a group, not her own standing, permissions or membership
+			assertFalse(registry.apply(alice, new PrincipalChanges().setAttribute("bob", "forward", "x@example.org")));
+			assertFalse(registry.apply(alice, new PrincipalChanges().setAttribute("sales", "k", "v")));
+			assertFalse(registry.apply(alice, new PrincipalChanges().setEnabled("alice", false)));
+			assertFalse(registry.apply(alice, new PrincipalChanges().addMember("sales", "alice")));
+			assertFalse(registry.apply(alice, new PrincipalChanges().removePassword("alice")));
+			// all or none
+			String before = read(f);
+			assertFalse(registry.apply(alice, new PrincipalChanges().setAttribute("alice", "forward", "b@example.org")
+					.setAttribute("bob", "forward", "c@example.org")));
+			assertEquals(before, read(f));
+			assertFalse(registry.apply(alice, new PrincipalChanges()), "no steps");
+			// a user who is turned off and a stranger change nothing
+			ParleyPrincipal off = registry.findPrincipals("off", UserRegistry.Kind.USER, 1).get(0);
+			assertFalse(registry.apply(off, new PrincipalChanges().setAttribute("off", "forward", "o@example.org")));
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { TestFiles.LOCAL, TestFiles.MEMORY })
 	public void othersAreRefusedAndNothingIsWritten(String type) throws Exception {
 		on(type);
 		FileSource f = users(WITH_ADMIN);
