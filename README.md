@@ -624,6 +624,10 @@ JMX management, one server never stopping another), see parley-mail-admin.
 | SO_REUSEADDR | on | `setReuseAddress(false)` or the `reuseAddress` property (`BlockingServer` and `NioServer`) |
 | Listen address | every address | `setBindAddr(address)` or the `bindAddress` property (`BlockingServer` and `NioServer`) |
 | Failed logins before the connection is closed | 3 | `setMaxLoginAttempts(n)` or the `maxLoginAttempts` property (`BlockingServer` and `NioServer`) |
+| Failed logins from one address, over all its connections, that ban it | 10 (0 = never) | `setLoginBanFailures(n)` or `loginBanFailures` |
+| How long a failed login counts towards a ban | 10m | `setLoginBanWindow(ms)` or `loginBanWindow` |
+| How long a banned address is refused | 15m | `setLoginBanTime(ms)` or `loginBanTime` |
+| Log bans without refusing | false | `setLoginBanLogOnly(b)` or `loginBanLogOnly` |
 | Wait before answering a refused login | 1 s | `setLoginFailureDelay(ms)` or the `loginFailureDelay` property (a duration, `1s`) |
 | Time allowed to log in | none | `setLoginTimeLimit(ms)` or the `loginTimeLimit` property (a duration, `2m`) |
 | Reply to a too-long line | `500 Line too long` | override `AbstractCommandProcessor.replyLineTooLong(max)` for the protocol's own reply; the session then ends |

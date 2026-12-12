@@ -21,6 +21,10 @@ parley.net.client.trustFile
 <server>.dataStore
 <server>.maxIdleTime
 <server>.maxLineLength
+<server>.loginBanFailures
+<server>.loginBanWindow
+<server>.loginBanTime
+<server>.loginBanLogOnly
 <server>.requireTls
 <server>.reuseAddress
 <server>.reactorCount

@@ -347,7 +347,7 @@ public class BlockingServer extends AbstractNetServer {
 		try {
 			Admission admission = admit(client, socket);
 			if( admission != Admission.ADMITTED ) {
-				if( admission == Admission.BUSY ) {
+				if( admission == Admission.BUSY || admission == Admission.BANNED ) {
 					rejectBusy(socket);
 				}
 				return;

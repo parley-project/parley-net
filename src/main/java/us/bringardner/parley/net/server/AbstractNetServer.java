@@ -133,6 +133,42 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 	 */
 	public static final String PROPERTY_SERVER_ID = "serverId";
 
+	/**
+	 * Property: failed logins from one client address, within {@link #PROPERTY_LOGIN_BAN_WINDOW}, that ban the
+	 * address for {@link #PROPERTY_LOGIN_BAN_TIME}; 0 = never ban. The failures of every connection of the
+	 * address are counted together ({@link LoginBans}); {@code maxLoginAttempts} counts one connection's.
+	 * @since 2.0.1
+	 */
+	public static final String PROPERTY_LOGIN_BAN_FAILURES = "loginBanFailures";
+
+	/** Default for {@link #getLoginBanFailures()}: 10 */
+	public static final int DEFAULT_LOGIN_BAN_FAILURES = 10;
+
+	/**
+	 * Property: how long a failed login counts towards a ban (a duration, {@code 10m}).
+	 * @since 2.0.1
+	 */
+	public static final String PROPERTY_LOGIN_BAN_WINDOW = "loginBanWindow";
+
+	/** Default for {@link #getLoginBanWindow()}: 10 minutes */
+	public static final long DEFAULT_LOGIN_BAN_WINDOW = 10L*60*1000;
+
+	/**
+	 * Property: how long a banned address is refused (a duration, {@code 15m}).
+	 * @since 2.0.1
+	 */
+	public static final String PROPERTY_LOGIN_BAN_TIME = "loginBanTime";
+
+	/** Default for {@link #getLoginBanTime()}: 15 minutes */
+	public static final long DEFAULT_LOGIN_BAN_TIME = 15L*60*1000;
+
+	/**
+	 * Property: true to log the bans without refusing the connections of a banned address, to try
+	 * the limits on live traffic first.
+	 * @since 2.0.1
+	 */
+	public static final String PROPERTY_LOGIN_BAN_LOG_ONLY = "loginBanLogOnly";
+
 	// Why the last start() failed (null if it started or is still starting)
 	protected volatile Throwable startupError;
 
@@ -157,6 +193,15 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 	private volatile us.bringardner.parley.net.lock.Sharing storeSharing;
 	/** Given by the application ({@link #setServerId}), or null: the setting is read */
 	private volatile String serverId;
+
+	// null until set, or until read from the login ban properties the first time they're needed
+	private volatile Integer loginBanFailures;
+	private volatile Long loginBanWindow;
+	private volatile Long loginBanTime;
+	private volatile Boolean loginBanLogOnly;
+
+	/** The failed logins of the client addresses, across their connections */
+	private final LoginBans loginBans = new LoginBans();
 
 	private volatile String serverBusyMessage;
 
@@ -542,6 +587,8 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 
 	/** The outcome of {@link #admit(InetAddress, Object)} */
 	protected enum Admission {
+		/** the client's address is banned for too many failed logins: send {@link #busyReply()}, then close */
+		BANNED,
 		/** a place is reserved: give it back with {@link #releaseConnection(InetAddress)} */
 		ADMITTED,
 		/** the client's address is not in the allowed clients: close without a word */
@@ -572,12 +619,106 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 			logInfo("Refusing connection from "+client+": not in "+PROPERTY_ALLOWED_CLIENTS);
 			return Admission.NOT_ALLOWED;
 		}
+		long banned = loginBans.bannedFor(client);
+		if( banned > 0 ) {
+			boolean logOnly = isLoginBanLogOnly();
+			logInfo((logOnly ? "Would refuse" : "Refusing")+" connection from "+remote+": banned for "+Durations.format(banned)
+					+" more, too many failed logins");
+			if( !logOnly ) {
+				return Admission.BANNED;
+			}
+		}
 		if( !tryAcquireConnection(client) ) {
 			logInfo("Rejecting connection from "+remote+", "+getActiveConnections()+" clients active (max="+getMaxConnections()
 					+"), "+getClientConnections(client)+" from this address (max="+getMaxConnectionsPerClient()+")");
 			return Admission.BUSY;
 		}
 		return Admission.ADMITTED;
+	}
+
+	/**
+	 * A login from a client was answered. A refusal counts towards a ban of the client's address, a good
+	 * login starts its count again; an answer that says nothing about the password (UNSUPPORTED,
+	 * UNAVAILABLE) changes nothing. Called by both kinds of server for every login, with the address
+	 * of the connection.
+	 *
+	 * @param client the client's address, null if unknown
+	 * @since 2.0.1
+	 */
+	public void recordLogin(InetAddress client, AuthenticationResult result) {
+		if( client == null || result == null ) {
+			return;
+		}
+		AuthenticationResult.Status status = result.getStatus();
+		if( status == AuthenticationResult.Status.AUTHENTICATED ) {
+			loginBans.recordSuccess(client);
+		} else if( status == AuthenticationResult.Status.REFUSED ) {
+			if( loginBans.recordFailure(client, getLoginBanFailures(), getLoginBanWindow(), getLoginBanTime()) ) {
+				logWarn((isLoginBanLogOnly() ? "Would ban " : "Banned ")+client.getHostAddress()+" for "+Durations.format(getLoginBanTime())
+						+": "+getLoginBanFailures()+" failed logins in "+Durations.format(getLoginBanWindow()));
+			}
+		}
+	}
+
+	/** @return the failed logins of this server's client addresses; for tests and for a server that shows its bans */
+	public LoginBans getLoginBans() {
+		return loginBans;
+	}
+
+	/** @return the failed logins from one address, within the window, that ban it: the value set, else the {@value #PROPERTY_LOGIN_BAN_FAILURES} property, else 10; 0 = never */
+	public int getLoginBanFailures() {
+		Integer ret = loginBanFailures;
+		if( ret == null ) {
+			ret = Math.max(0, getIntProperty(propertyName(PROPERTY_LOGIN_BAN_FAILURES), DEFAULT_LOGIN_BAN_FAILURES));
+			loginBanFailures = ret;
+		}
+		return ret;
+	}
+
+	public void setLoginBanFailures(int failures) {
+		this.loginBanFailures = Math.max(0, failures);
+	}
+
+	/** @return how long (ms) a failed login counts towards a ban: the value set, else the {@value #PROPERTY_LOGIN_BAN_WINDOW} property, else 10 minutes */
+	public long getLoginBanWindow() {
+		Long ret = loginBanWindow;
+		if( ret == null ) {
+			ret = Math.max(0, getDuration(propertyName(PROPERTY_LOGIN_BAN_WINDOW), DEFAULT_LOGIN_BAN_WINDOW));
+			loginBanWindow = ret;
+		}
+		return ret;
+	}
+
+	public void setLoginBanWindow(long millis) {
+		this.loginBanWindow = Math.max(0, millis);
+	}
+
+	/** @return how long (ms) a banned address is refused: the value set, else the {@value #PROPERTY_LOGIN_BAN_TIME} property, else 15 minutes */
+	public long getLoginBanTime() {
+		Long ret = loginBanTime;
+		if( ret == null ) {
+			ret = Math.max(0, getDuration(propertyName(PROPERTY_LOGIN_BAN_TIME), DEFAULT_LOGIN_BAN_TIME));
+			loginBanTime = ret;
+		}
+		return ret;
+	}
+
+	public void setLoginBanTime(long millis) {
+		this.loginBanTime = Math.max(0, millis);
+	}
+
+	/** @return true when the bans are only logged: the value set, else the {@value #PROPERTY_LOGIN_BAN_LOG_ONLY} property, else false */
+	public boolean isLoginBanLogOnly() {
+		Boolean ret = loginBanLogOnly;
+		if( ret == null ) {
+			ret = getBooleanProperty(propertyName(PROPERTY_LOGIN_BAN_LOG_ONLY), false);
+			loginBanLogOnly = ret;
+		}
+		return ret;
+	}
+
+	public void setLoginBanLogOnly(boolean logOnly) {
+		this.loginBanLogOnly = logOnly;
 	}
 
 	/** @return the line (with its CRLF) to tell a refused client the server is busy, null if there is none */
@@ -957,6 +1098,40 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 				.advanced(true)
 				.setter(value -> setMaxLineLength(Integer.parseInt(value.trim())))
 				.getter(() -> String.valueOf(getMaxLineLength()))
+				.build());
+		ret.add(SettingDescriptor.builder(PROPERTY_LOGIN_BAN_FAILURES, SettingType.WHOLE_NUMBER)
+				.label("Failed logins that ban an address")
+				.description("How many failed logins from one client address, over all its connections and within the ban window, ban the address. A banned address's new connections are refused for the ban time. 0 means never ban.")
+				.defaultValue(String.valueOf(DEFAULT_LOGIN_BAN_FAILURES))
+				.min(0)
+				.setter(value -> setLoginBanFailures(Integer.parseInt(value.trim())))
+				.getter(() -> String.valueOf(getLoginBanFailures()))
+				.build());
+		ret.add(SettingDescriptor.builder(PROPERTY_LOGIN_BAN_WINDOW, SettingType.TIME_SPAN)
+				.label("Ban window")
+				.description("How long a failed login counts towards a ban.")
+				.defaultValue(Durations.format(DEFAULT_LOGIN_BAN_WINDOW))
+				.min(0)
+				.advanced(true)
+				.setter(value -> setLoginBanWindow(Durations.parse(value)))
+				.getter(() -> Durations.format(getLoginBanWindow()))
+				.build());
+		ret.add(SettingDescriptor.builder(PROPERTY_LOGIN_BAN_TIME, SettingType.TIME_SPAN)
+				.label("Ban time")
+				.description("How long a banned address is refused.")
+				.defaultValue(Durations.format(DEFAULT_LOGIN_BAN_TIME))
+				.min(0)
+				.advanced(true)
+				.setter(value -> setLoginBanTime(Durations.parse(value)))
+				.getter(() -> Durations.format(getLoginBanTime()))
+				.build());
+		ret.add(SettingDescriptor.builder(PROPERTY_LOGIN_BAN_LOG_ONLY, SettingType.TRUE_FALSE)
+				.label("Log bans only")
+				.description("Log the bans without refusing the connections of a banned address, to try the limits on live traffic first.")
+				.defaultValue("false")
+				.advanced(true)
+				.setter(value -> setLoginBanLogOnly(Boolean.parseBoolean(value.trim())))
+				.getter(() -> String.valueOf(isLoginBanLogOnly()))
 				.build());
 		return ret;
 	}

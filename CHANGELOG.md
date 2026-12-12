@@ -2,6 +2,16 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Added (2026-12-12: a ban for an address with too many failed logins)
+
+- **`LoginBans`, kept by every server (`AbstractNetServer`), counts failed logins per client address across connections.**
+  `LoginFailures` still counts one connection's; this counts all of an address's (an IPv6 address as its /64). After
+  `loginBanFailures` refusals (default 10) within `loginBanWindow` (10m) the address is banned for `loginBanTime` (15m): new
+  connections get the server's busy line (`serverBusyMessage`) and are closed. A good login starts the count again but doesn't
+  lift a ban. `loginBanFailures=0` turns it off; `loginBanLogOnly=true` logs the bans without refusing. Every protocol is covered
+  because both `AbstractProcessor` and `NioConnection` report each login to `AbstractNetServer.recordLogin`. The counts are in
+  memory, per server; a restart forgets them. New `Admission.BANNED`.
+
 ### Changed (2026-12-10: a server makes its registry from settings)
 
 - **A registry is made with its no-argument constructor and then `initialize(propertyPrefix)`** (new default methods on

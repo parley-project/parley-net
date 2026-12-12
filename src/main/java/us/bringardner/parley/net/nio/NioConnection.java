@@ -514,6 +514,7 @@ public class NioConnection extends BaseObject implements INioConnection {
 			session.loggedIn(result, isSecure(), this::newRequester);
 		}
 		logInfo(SessionLog.login(credential, result));
+		server.recordLogin(getRequester().getClientAddress(), result);
 		if( session.getLoginFailures(server).record(result) ) {
 			holdAfterFailedLogin();
 		}
@@ -529,6 +530,9 @@ public class NioConnection extends BaseObject implements INioConnection {
 		AuthenticationResult result = AuthenticationResult.refused(reason);
 		if( sessionId != null ) {
 			logInfo(SessionLog.loginRefused(reason));
+		}
+		if( server != null ) {
+			server.recordLogin(getRequester().getClientAddress(), result);
 		}
 		LoginFailures failures = session.getLoginFailures(server);
 		if( failures != null && failures.record(result) ) {

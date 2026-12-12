@@ -377,7 +377,7 @@ public class NioServer extends AbstractNetServer {
 					? ((InetSocketAddress)sc.getRemoteAddress()).getAddress() : null;
 			Admission admission = admit(client, sc.getRemoteAddress());
 			if( admission != Admission.ADMITTED ) {
-				if( admission == Admission.BUSY ) {
+				if( admission == Admission.BUSY || admission == Admission.BANNED ) {
 					rejectBusy(sc);
 				}
 				IoUtils.closeQuietly(sc);

@@ -109,6 +109,7 @@ public abstract class AbstractProcessor extends BaseThread implements IProcessor
 			session.loggedIn(result, isConnectionSecure(), this::newRequester);
 		}
 		logInfo(SessionLog.login(credential, result));
+		svr.recordLogin(getRequester().getClientAddress(), result);
 		LoginFailures failures = getLoginFailures();
 		if( failures != null && failures.record(result) ) {
 			// a refused login: wait before the protocol answers, to slow down password guessing
@@ -121,6 +122,10 @@ public abstract class AbstractProcessor extends BaseThread implements IProcessor
 	public final AuthenticationResult refuseLogin(String reason) {
 		AuthenticationResult result = AuthenticationResult.refused(reason);
 		logInfo(SessionLog.loginRefused(reason));
+		BlockingServer svr = getServer();
+		if( svr != null ) {
+			svr.recordLogin(getRequester().getClientAddress(), result);
+		}
 		LoginFailures failures = getLoginFailures();
 		if( failures != null && failures.record(result) ) {
 			// counted like a wrong password, and answered as late
