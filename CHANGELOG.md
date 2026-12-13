@@ -2,6 +2,12 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Changed (2026-12-13: a connection has two minutes to log in by default)
+
+- **`loginTimeLimit` now defaults to 2 minutes (parley-core), where it was 0, no limit.** A connection nobody has logged in to
+  in that time is closed. A deployment that relied on no limit sets `loginTimeLimit=0`. A protocol that needs no login is
+  unaffected.
+
 ### Added (2026-12-12: a ban for an address with too many failed logins)
 
 - **`LoginBans`, kept by every server (`AbstractNetServer`), counts failed logins per client address across connections.**

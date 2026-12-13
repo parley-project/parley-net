@@ -353,7 +353,7 @@ The server applies the login limits itself. A refused login is answered only aft
 After `maxLoginAttempts` refusals (3 by default) the connection is closed once the reply to the last one has
 gone; a protocol adds a closing line of its own by overriding `replyTooManyLoginFailures()` (or
 `INioHandler.onTooManyLoginFailures` on a non-blocking server, which holds the reply instead of sleeping).
-A connection nobody has logged in to within `loginTimeLimit` (none by default) is closed.
+A connection nobody has logged in to within `loginTimeLimit` (two minutes by default; 0 is no limit) is closed.
 
 ## Session state, capabilities and SASL
 
@@ -629,7 +629,7 @@ JMX management, one server never stopping another), see parley-mail-admin.
 | How long a banned address is refused | 15m | `setLoginBanTime(ms)` or `loginBanTime` |
 | Log bans without refusing | false | `setLoginBanLogOnly(b)` or `loginBanLogOnly` |
 | Wait before answering a refused login | 1 s | `setLoginFailureDelay(ms)` or the `loginFailureDelay` property (a duration, `1s`) |
-| Time allowed to log in | none | `setLoginTimeLimit(ms)` or the `loginTimeLimit` property (a duration, `2m`) |
+| Time allowed to log in | 2m | `setLoginTimeLimit(ms)` or the `loginTimeLimit` property (a duration, `2m`) |
 | Reply to a too-long line | `500 Line too long` | override `AbstractCommandProcessor.replyLineTooLong(max)` for the protocol's own reply; the session then ends |
 
 Each property name in the table is read with the object's property prefix in front of it

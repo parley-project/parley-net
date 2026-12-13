@@ -323,10 +323,10 @@ public class TestServerLimits {
 	}
 
 	@Test
-	public void testNoLoginTimeLimitByDefault() throws Exception {
-		TestServer svr = ServerTestSupport.start(ServerTestSupport.create("NoLoginLimitServer", ServerTestSupport.standardCommands(), null));
+	public void testLoginTimeLimitIsTwoMinutesByDefault() throws Exception {
+		TestServer svr = ServerTestSupport.start(ServerTestSupport.create("DefaultLoginLimitServer", ServerTestSupport.standardCommands(), null));
 		try (CommandClient client = ServerTestSupport.connect(svr)) {
-			assertEquals(0, svr.getLoginTimeLimit());
+			assertEquals(120_000, svr.getLoginTimeLimit());
 			Thread.sleep(300);
 			assertEcho(client);
 		} finally {
