@@ -114,4 +114,30 @@ public interface IConnection extends ILineReader, ILineWriter {
 		return null;
 	}
 
+	/**
+	 * Slow a client that sends messages faster than the protocol allows, without losing one (RFC 2812 section 5.8 is the
+	 * model, see {@link us.bringardner.parley.net.server.InputThrottle}): each message handled moves a timer on by the penalty,
+	 * and while the timer is more than the limit ahead of now the next message waits. It counts messages, not bytes. A call
+	 * replaces the throttle, and a message that is waiting is let through again by the new one.
+	 *
+	 * @param penaltyMillis how far each message moves the timer on; 0 or less turns the throttle off
+	 * @param limitMillis how far ahead of now the timer may run; 0 or more (a burst of limit/penalty messages is not held)
+	 * @throws IllegalArgumentException if the limit is negative
+	 * @throws UnsupportedOperationException if this connection can't throttle its input
+	 * @since 2.0.0
+	 */
+	public default void setInputThrottle(long penaltyMillis, long limitMillis) {
+		throw new UnsupportedOperationException("This connection can't throttle its input");
+	}
+
+	/** @return the penalty of the input throttle in milliseconds, 0 if there is none */
+	public default long getInputPenalty() {
+		return 0;
+	}
+
+	/** @return the limit of the input throttle in milliseconds, 0 if there is none (see {@link #getInputPenalty()}) */
+	public default long getInputLimit() {
+		return 0;
+	}
+
 }

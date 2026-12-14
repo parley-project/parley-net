@@ -60,6 +60,7 @@ import us.bringardner.parley.io.IoUtils;
 import us.bringardner.parley.io.compress.Compression;
 import us.bringardner.parley.io.compress.StreamEncoder;
 import us.bringardner.parley.io.compress.StreamDecoder;
+import us.bringardner.parley.net.server.InputThrottle;
 import us.bringardner.parley.net.server.LoginFailures;
 import us.bringardner.parley.net.server.SessionLog;
 import us.bringardner.parley.net.server.SessionState;
@@ -149,6 +150,13 @@ public class NioConnection extends BaseObject implements INioConnection {
 	private volatile boolean outputHeld;
 	/** After a refused login: nothing is read until the delay has passed (for good once too many) */
 	private volatile boolean inputHeld;
+	/** The input throttle (null: none); a message that has to wait for it is kept in pendingFrame, and nothing is read meanwhile */
+	private volatile InputThrottle throttle;
+	private volatile boolean throttleHeld;
+	/** Which throttle hold is the latest; an older hold's end is ignored. Changed under the connection's lock. */
+	private int throttleGeneration;
+	/** A frame the throttle made wait: it is the next one handled. Set and taken on the dispatcher. */
+	private volatile ByteBuffer pendingFrame;
 	/** Which hold is the latest; an older hold's end is ignored. Changed on the dispatcher. */
 	private volatile int holdGeneration;
 	private volatile boolean idleNotified;
@@ -911,7 +919,7 @@ public class NioConnection extends BaseObject implements INioConnection {
 		long ft = frameTimeout;
 		//  Only while we are waiting for the peer: not while reading is paused, the input
 		//  buffer is full, or the handler hasn't taken what is already here
-		if( ft > 0 && !readingPaused && !inputHeld && !inputFull && !processScheduled.get() ) {
+		if( ft > 0 && !readingPaused && !inputHeld && !throttleHeld && !inputFull && !processScheduled.get() ) {
 			long since = earliest(partialSince, tlsPartialSince);
 			if( tls != null && !appConnected ) {
 				//  the TLS handshake must be done in time too
@@ -991,7 +999,7 @@ public class NioConnection extends BaseObject implements INioConnection {
 			}
 			TlsLayer tt = tls;
 			boolean tlsInputEnded = tt != null && tt.peerClosed;
-			if( !readingPaused && !inputHeld && !full && !inputShutdown && !tlsInputEnded ) {
+			if( !readingPaused && !inputHeld && !throttleHeld && !full && !inputShutdown && !tlsInputEnded ) {
 				ops |= SelectionKey.OP_READ;
 			}
 			if( wantWrite() ) {
@@ -1501,47 +1509,60 @@ public class NioConnection extends BaseObject implements INioConnection {
 	 */
 	private void process() throws Exception {
 		processScheduled.set(false);
-		while( !closed.get() && !inputHeld ) {
-			ByteBuffer frame;
-			boolean resume = false;
-			inLock.lock();
-			try {
-				ByteBuffer view = in.duplicate();
-				view.flip();
-				view.position(readIndex);
-				frame = decoder.decode(view);
-				readIndex = view.position();
-				if( frame == null || readIndex > in.capacity()/2 ) {
-					compact();
-				}
-				if( frame != null ) {
-					partialSince = 0;
-				} else if( in.position() > readIndex ) {
-					//  Part of a frame is here: the frame time limit runs from now
-					if( partialSince == 0 ) {
-						partialSince = System.currentTimeMillis();
-					}
-				} else {
-					partialSince = 0;
-				}
-				// Room the reactor needs to go on reading: one byte, or a whole TLS record
-				TlsLayer t = tls;
-				int need = t == null ? 1 : t.getApplicationBufferSize();
-				if( frame == null && in.remaining() < need && in.capacity() >= maxInputBuffer ) {
-					throw new IOException("Frame larger than the input buffer ("+maxInputBuffer+" bytes)");
-				}
-				if( inputFull && in.remaining() >= need ) {
-					inputFull = false;
-					resume = true;
-				}
-			} finally {
-				inLock.unlock();
-			}
-			if( resume ) {
-				reactor.execute(this::resumeInput);
-			}
+		while( !closed.get() && !inputHeld && !throttleHeld ) {
+			// the frame the throttle made wait comes first
+			ByteBuffer frame = pendingFrame;
+			pendingFrame = null;
 			if( frame == null ) {
-				return;
+				boolean resume = false;
+				inLock.lock();
+				try {
+					ByteBuffer view = in.duplicate();
+					view.flip();
+					view.position(readIndex);
+					frame = decoder.decode(view);
+					readIndex = view.position();
+					if( frame == null || readIndex > in.capacity()/2 ) {
+						compact();
+					}
+					if( frame != null ) {
+						partialSince = 0;
+					} else if( in.position() > readIndex ) {
+						//  Part of a frame is here: the frame time limit runs from now
+						if( partialSince == 0 ) {
+							partialSince = System.currentTimeMillis();
+						}
+					} else {
+						partialSince = 0;
+					}
+					// Room the reactor needs to go on reading: one byte, or a whole TLS record
+					TlsLayer t = tls;
+					int need = t == null ? 1 : t.getApplicationBufferSize();
+					if( frame == null && in.remaining() < need && in.capacity() >= maxInputBuffer ) {
+						throw new IOException("Frame larger than the input buffer ("+maxInputBuffer+" bytes)");
+					}
+					if( inputFull && in.remaining() >= need ) {
+						inputFull = false;
+						resume = true;
+					}
+				} finally {
+					inLock.unlock();
+				}
+				if( resume ) {
+					reactor.execute(this::resumeInput);
+				}
+				if( frame == null ) {
+					return;
+				}
+			}
+			InputThrottle t = throttle;
+			if( t != null ) {
+				long wait = t.admit(System.currentTimeMillis());
+				if( wait > 0 ) {
+					pendingFrame = frame;
+					holdForThrottle(wait);
+					return;
+				}
 			}
 			handler.onMessage(this, frame);
 		}
@@ -1556,6 +1577,73 @@ public class NioConnection extends BaseObject implements INioConnection {
 			readTls();
 		}
 		updateInterest();
+	}
+
+	@Override
+	public void setInputThrottle(long penaltyMillis, long limitMillis) {
+		if( penaltyMillis > 0 && limitMillis < 0 ) {
+			throw new IllegalArgumentException("The limit can't be negative: "+limitMillis);
+		}
+		boolean release;
+		synchronized (this) {
+			throttle = penaltyMillis > 0 ? new InputThrottle(penaltyMillis, limitMillis) : null;
+			// a message that is waiting is let through again, by the new throttle
+			release = throttleHeld;
+			if( release ) {
+				throttleGeneration++;
+				throttleHeld = false;
+			}
+		}
+		if( release && !closed.get() ) {
+			restartFrameTimer();
+			reactor.execute(this::updateInterest);
+			scheduleProcess();
+		}
+	}
+
+	@Override
+	public long getInputPenalty() {
+		InputThrottle t = throttle;
+		return t == null ? 0 : t.getPenalty();
+	}
+
+	@Override
+	public long getInputLimit() {
+		InputThrottle t = throttle;
+		return t == null ? 0 : t.getLimit();
+	}
+
+	/** The throttle says the next frame has to wait: nothing is handled or read until it may go. Dispatcher. */
+	private void holdForThrottle(long wait) {
+		int generation;
+		synchronized (this) {
+			if( throttle == null ) {
+				// it was turned off in the meantime
+				scheduleProcess();
+				return;
+			}
+			generation = ++throttleGeneration;
+			throttleHeld = true;
+		}
+		reactor.execute(this::updateInterest);
+		reactor.schedule(() -> endThrottleHold(generation), wait);
+	}
+
+	/** The wait is over. Reactor thread. */
+	private void endThrottleHold(int generation) {
+		synchronized (this) {
+			if( generation != throttleGeneration || !throttleHeld ) {
+				// the throttle was changed since: its change did this
+				return;
+			}
+			throttleHeld = false;
+		}
+		if( closed.get() ) {
+			return;
+		}
+		restartFrameTimer();
+		updateInterest();
+		scheduleProcess();
 	}
 
 	private interface HandlerCall {

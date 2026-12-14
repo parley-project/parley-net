@@ -46,6 +46,7 @@ import us.bringardner.parley.io.ILineWriter;
 import us.bringardner.parley.io.LFLineReader;
 import us.bringardner.parley.io.LFLineWriter;
 import us.bringardner.parley.net.server.BlockingServer;
+import us.bringardner.parley.net.server.InputThrottle;
 import us.bringardner.parley.io.IoUtils;
 import us.bringardner.parley.io.compress.Compression;
 
@@ -62,6 +63,8 @@ public class Connection extends BaseObject implements IConnection {
 	private boolean secure;
 	private int outBufSize = 1024*10;
 	private volatile SSLSocket sslSocket;
+	/** The input throttle (null: none): readLine waits until it lets a line through */
+	private volatile InputThrottle throttle;
 	/** Set by startCompression: the streams of the socket are compressed */
 	private volatile Compression compression;
 	private boolean useCRLF=true;
@@ -399,10 +402,68 @@ public class Connection extends BaseObject implements IConnection {
 		return reader.getBytesIn();
 	}
 
+	/**
+	 * Read a line. With an input throttle ({@link #setInputThrottle}) the line is kept back until the throttle lets it through:
+	 * the thread sleeps, nothing is lost.
+	 *
+	 * @throws java.io.InterruptedIOException if the thread is interrupted while the line waits
+	 */
 	public  String readLine() throws IOException {
 		String ret = openReader().readLine();
-		
+		if( ret != null ) {
+			waitForThrottle();
+		}
 		return ret;
+	}
+
+	private final Object throttleLock = new Object();
+
+	private void waitForThrottle() throws IOException {
+		while( true ) {
+			// read each time: a throttle set while the line waits applies to it
+			InputThrottle t = throttle;
+			if( t == null ) {
+				return;
+			}
+			long wait = t.admit(System.currentTimeMillis());
+			if( wait <= 0 ) {
+				return;
+			}
+			try {
+				synchronized (throttleLock) {
+					// a new throttle, or none, wakes the reader early; the loop asks again
+					if( throttle == t ) {
+						throttleLock.wait(wait);
+					}
+				}
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+				throw new java.io.InterruptedIOException("Interrupted while a line waited for the input throttle");
+			}
+		}
+	}
+
+	@Override
+	public void setInputThrottle(long penaltyMillis, long limitMillis) {
+		if( penaltyMillis > 0 && limitMillis < 0 ) {
+			throw new IllegalArgumentException("The limit can't be negative: "+limitMillis);
+		}
+		synchronized (throttleLock) {
+			throttle = penaltyMillis > 0 ? new InputThrottle(penaltyMillis, limitMillis) : null;
+			throttleLock.notifyAll();
+		}
+	}
+
+	@Override
+	public long getInputPenalty() {
+		InputThrottle t = throttle;
+		return t == null ? 0 : t.getPenalty();
+	}
+
+	@Override
+	public long getInputLimit() {
+		InputThrottle t = throttle;
+		return t == null ? 0 : t.getLimit();
 	}
 	
 

@@ -2,6 +2,22 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Added (2026-12-14: input throttle for any server)
+
+- **`setInputThrottle(penaltyMillis, limitMillis)`, `getInputPenalty()` and `getInputLimit()`** on `IConnection` (blocking)
+  and `INioConnection` (non-blocking): a client that sends faster than the throttle allows is slowed, and nothing is lost
+  (the flood control of RFC 2812 section 5.8). Each message costs `penalty`; a message may go while the cost already
+  queued is no more than `limit`, so a quiet client may send `limit/penalty + 1` at once and then one for each penalty.
+  A penalty of 0 or less turns it off (the default); a negative limit is refused. It counts messages, not bytes, and can
+  be changed at any time (a held message is released at once when it is turned off).
+  - **`InputThrottle`** (`net.server`, next to `LoginFailures`) is the arithmetic, with the clock given by the caller.
+  - **Non-blocking:** `NioConnection` holds input on the reactor's timer; the one frame that must wait is kept, the others
+    stay in the input buffer and then in TCP, so the peer is slowed by its own window. It is separate from the hold for a
+    refused login, and the two can be in force together. Works inside TLS and with compression.
+  - **Blocking:** `Connection.readLine()` sleeps until the line may go; an interrupt gives `InterruptedIOException`.
+  - Default methods that throw `UnsupportedOperationException` (the getters return 0), so other implementations of the
+    interfaces are unchanged.
+
 ### Added (2026-12-14: compression for any server)
 
 - **`startCompression(Compression)` and `getCompression()`** on `IConnection` (blocking, implemented by `Connection`) and
