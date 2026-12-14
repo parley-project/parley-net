@@ -92,4 +92,26 @@ public interface IConnection extends ILineReader, ILineWriter {
 		flush();
 	}
 	
+	/**
+	 * Compress what is written and inflate what is read, from now on (the COMPRESS command of IMAP). Lines already
+	 * written are flushed first, in the clear. The caller starts it when the peer will not send until it has seen the
+	 * answer, as the commands that start compression make it: bytes of the peer's already read ahead are not taken to
+	 * be compressed.
+	 *
+	 * @param compression how: {@link us.bringardner.parley.io.compress.Compression#DEFLATE} is the stream a connection has
+	 * @throws IOException if the connection fails
+	 * @throws IllegalStateException if compression has already started, or TLS is started after it
+	 * @throws UnsupportedOperationException if this connection can't compress
+	 */
+	public default void startCompression(us.bringardner.parley.io.compress.Compression compression) throws IOException {
+		throw new UnsupportedOperationException("This connection can't compress");
+	}
+
+	/**
+	 * @return how the connection is compressed since {@link #startCompression}, or null
+	 */
+	public default us.bringardner.parley.io.compress.Compression getCompression() {
+		return null;
+	}
+
 }

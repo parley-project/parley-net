@@ -2,6 +2,23 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Added (2026-12-14: compression for any server)
+
+- **`startCompression(Compression)` and `getCompression()`** on `IConnection` (blocking, implemented by `Connection`) and
+  `INioConnection` (implemented by `NioConnection`): compress what is written and inflate what is read, from the call on
+  (the COMPRESS command of IMAP, IRC's Z option). `Compression` is parley-io's, and only DEFLATE is a stream a connection can
+  have. The server answers the command in the clear, then starts; bytes written before the call go out as they were.
+  - **Non-blocking:** the connection owns both directions. Writes are compressed under the same lock that orders them (and
+    then encrypted, if TLS is on); the decoder is replaced by `InflatingDecoder`, which feeds the old decoder the inflated
+    bytes, so the handler gets the same frames. What is inflated and waits for the end of a frame is limited to the input
+    buffer's size, so a peer cannot make the server inflate without end (a bomb closes the connection). The compressor's
+    memory is freed when the connection closes. Both ends of the frame decoders are unchanged.
+  - **Blocking:** `Connection` swaps its reader and writer to compressed streams, as it does for TLS; each flush is a sync
+    flush. TLS cannot be started after compression (start TLS first), and the caller starts it when the peer will not
+    send until it has the answer, since bytes already read ahead are not taken to be compressed.
+  - Both are default methods that throw `UnsupportedOperationException`, so other implementations of the interfaces are
+    unchanged.
+
 ### Changed (2026-12-13: a connection has two minutes to log in by default)
 
 - **`loginTimeLimit` now defaults to 2 minutes (parley-core), where it was 0, no limit.** A connection nobody has logged in to

@@ -57,6 +57,9 @@ import us.bringardner.parley.iam.Credential;
 import us.bringardner.parley.iam.ParleyPrincipal;
 import us.bringardner.parley.iam.Requester;
 import us.bringardner.parley.io.IoUtils;
+import us.bringardner.parley.io.compress.Compression;
+import us.bringardner.parley.io.compress.StreamEncoder;
+import us.bringardner.parley.io.compress.StreamDecoder;
 import us.bringardner.parley.net.server.LoginFailures;
 import us.bringardner.parley.net.server.SessionLog;
 import us.bringardner.parley.net.server.SessionState;
@@ -112,6 +115,11 @@ public class NioConnection extends BaseObject implements INioConnection {
 	private boolean outputTls;
 	// The handler has had onConnect (with implicit TLS, after the handshake)
 	private volatile boolean appConnected;
+
+	// Set (under outOrder) by startCompression: what is written from then on is compressed
+	private volatile StreamEncoder compressOut;
+	private volatile InflatingDecoder compressIn;
+	private volatile Compression compression;
 
 	// Input: written by the reactor, decoded by the dispatcher. Guarded by inLock.
 	// At rest the buffer is ready for put(), the bytes from readIndex to position are not decoded yet.
@@ -388,11 +396,67 @@ public class NioConnection extends BaseObject implements INioConnection {
 		if( len == 0 ) {
 			return;
 		}
-		pendingWriteBytes.addAndGet(len);
 		synchronized (outOrder) {
-			out.add(data);
+			// compressed under the lock, so the bytes are in the order the stream was made in
+			StreamEncoder enc = compressOut;
+			ByteBuffer queued;
+			try {
+				queued = enc == null ? data : enc.encode(data);
+			} catch (IllegalStateException e) {
+				// closed between the check above and here
+				throw new ClosedChannelException();
+			}
+			pendingWriteBytes.addAndGet(queued.remaining());
+			out.add(queued);
 		}
 		scheduleFlush();
+	}
+
+	@Override
+	public void startCompression(Compression how) throws IOException {
+		Objects.requireNonNull(how, "compression");
+		if( closed.get() || closeAfterFlush ) {
+			throw new ClosedChannelException();
+		}
+		// both made first: gzip is refused here, with nothing changed
+		StreamEncoder enc = how.newEncoder(-1);
+		StreamDecoder dec = how.newDecoder();
+		boolean started = false;
+		try {
+			inLock.lock();
+			try {
+				synchronized (outOrder) {
+					if( compression != null ) {
+						throw new IllegalStateException("Compression has already started on this connection.");
+					}
+					compression = how;
+					compressOut = enc;
+					InflatingDecoder in = new InflatingDecoder(decoder, dec, Math.max(InflatingDecoder.DEFAULT_MAX_PENDING, maxInputBuffer));
+					compressIn = in;
+					decoder = in;
+					started = true;
+				}
+			} finally {
+				inLock.unlock();
+			}
+		} finally {
+			if( !started ) {
+				enc.close();
+				dec.close();
+			}
+		}
+		// Bytes the old decoder left are offered to the new one
+		scheduleProcess();
+		if( closed.get() ) {
+			// closed meanwhile: nobody else will end them
+			enc.close();
+			dec.close();
+		}
+	}
+
+	@Override
+	public Compression getCompression() {
+		return compression;
 	}
 
 	@Override
@@ -424,6 +488,7 @@ public class NioConnection extends BaseObject implements INioConnection {
 		IoUtils.closeQuietly(channel);
 		out.clear();
 		pendingWriteBytes.set(0);
+		endCompression();
 		reactor.wakeup();
 		if( server != null ) {
 			server.connectionClosed(this);
@@ -434,6 +499,18 @@ public class NioConnection extends BaseObject implements INioConnection {
 		}
 		if( appConnected ) {
 			dispatch(() -> handler.onClose(this));
+		}
+	}
+
+	// The compression holds native memory: ended when the connection closes
+	private void endCompression() {
+		StreamEncoder enc = compressOut;
+		if( enc != null ) {
+			enc.close();
+		}
+		InflatingDecoder in = compressIn;
+		if( in != null ) {
+			in.close();
 		}
 	}
 

@@ -47,6 +47,7 @@ import us.bringardner.parley.io.LFLineReader;
 import us.bringardner.parley.io.LFLineWriter;
 import us.bringardner.parley.net.server.BlockingServer;
 import us.bringardner.parley.io.IoUtils;
+import us.bringardner.parley.io.compress.Compression;
 
 public class Connection extends BaseObject implements IConnection {
 
@@ -61,6 +62,8 @@ public class Connection extends BaseObject implements IConnection {
 	private boolean secure;
 	private int outBufSize = 1024*10;
 	private volatile SSLSocket sslSocket;
+	/** Set by startCompression: the streams of the socket are compressed */
+	private volatile Compression compression;
 	private boolean useCRLF=true;
 	// Counts as activity so a new connection isn't treated as idle before its first read / write
 	private volatile long connectTime;
@@ -107,6 +110,9 @@ public class Connection extends BaseObject implements IConnection {
 			return;
 		}
 
+		if( compression != null ) {
+			throw new IllegalStateException("Start TLS before compression: the compressed streams can't be moved to a TLS socket.");
+		}
 		// Check before touching the current socket so a second call can't break a live TLS session.
 		if( isSecure() || sslSocket != null ) {
 			throw new IllegalStateException("Can not negotiate a secure channel from a secure channel.");
@@ -206,16 +212,52 @@ public class Connection extends BaseObject implements IConnection {
 	private void configureStreams() throws IOException {
 		Socket socket = getSocket();
 		
+		java.io.InputStream rawIn = socket.getInputStream();
+		java.io.OutputStream rawOut = socket.getOutputStream();
+		Compression how = compression;
+		if( how != null ) {
+			// each flush of the writer is a sync flush, so the peer can read what was written at once
+			rawIn = how.decompress(rawIn);
+			rawOut = how.compress(rawOut, -1, true);
+		}
 		AbstractLineReader r;
 		if (useCRLF) {
-			r = new CRLFLineReader(socket.getInputStream());
-			writer = new CRLFLineWriter(socket.getOutputStream(),outBufSize);
+			r = new CRLFLineReader(rawIn);
+			writer = new CRLFLineWriter(rawOut,outBufSize);
 		} else {
-			r = new LFLineReader(socket.getInputStream());
-			writer = new LFLineWriter(socket.getOutputStream(),outBufSize);
+			r = new LFLineReader(rawIn);
+			writer = new LFLineWriter(rawOut,outBufSize);
 		}
 		r.setMaxLineLength(maxLineLength);
 		reader = r;
+	}
+
+	@Override
+	public synchronized void startCompression(Compression how) throws IOException {
+		java.util.Objects.requireNonNull(how, "compression");
+		if( !how.isStream() ) {
+			throw new UnsupportedOperationException(how+" is not a stream a connection can have");
+		}
+		if( compression != null ) {
+			throw new IllegalStateException("Compression has already started on this connection.");
+		}
+		ILineWriter w = writer;
+		if( w != null ) {
+			// what was written goes out in the clear, before the stream starts
+			w.flush();
+		}
+		compression = how;
+		try {
+			configureStreams();
+		} catch (IOException | RuntimeException e) {
+			compression = null;
+			throw e;
+		}
+	}
+
+	@Override
+	public Compression getCompression() {
+		return compression;
 	}
 
 	public int getMaxLineLength() {

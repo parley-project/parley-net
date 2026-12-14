@@ -164,6 +164,31 @@ public interface INioConnection extends Closeable, LoginSession {
 	public void stopTls() throws IOException;
 
 	/**
+	 * Compress what is sent and inflate what is received, from now on (the COMPRESS command of IMAP, IRC's Z option).
+	 * What was written before the call goes out as it was, what is written after it is compressed (and then encrypted,
+	 * if TLS is on). What the connection has already received and not decoded is taken to be compressed: the caller
+	 * is to call this as the peer starts compressing, as it does with {@link #startTls()}. The frames the handler is
+	 * given are the same as before, only the bytes on the wire differ.
+	 * <p>
+	 * The connection ends the compression's memory when it closes.
+	 *
+	 * @param compression how: only {@link us.bringardner.parley.io.compress.Compression#DEFLATE} is a stream
+	 * @throws IOException if the connection is closed
+	 * @throws IllegalStateException if compression has already started
+	 * @throws UnsupportedOperationException if the compression can't be a stream, or this connection can't compress
+	 */
+	public default void startCompression(us.bringardner.parley.io.compress.Compression compression) throws IOException {
+		throw new UnsupportedOperationException("This connection can't compress");
+	}
+
+	/**
+	 * @return how the connection is compressed since {@link #startCompression}, or null
+	 */
+	public default us.bringardner.parley.io.compress.Compression getCompression() {
+		return null;
+	}
+
+	/**
 	 * @return true once a TLS handshake has finished on this connection
 	 */
 	public boolean isSecure();
