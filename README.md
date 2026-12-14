@@ -466,6 +466,9 @@ A server is limited by its connections: both refuse a connection past `maxConnec
 you set it, 0 for no limit). Threads a protocol starts itself (a transfer, a handler executor) are
 not counted: bound them where they are made.
 
+How a protocol finds its commands is a second choice, separate from this one (command objects, as in
+`parley-ftp`, or a switch in a handler, as in `parley-irc`): see [Command dispatch](docs/command-dispatch.md).
+
 ## What a server logs about a session
 
 Every session has an ID, the server's name and a number (`Pop3Server-4127`). It is in front of
