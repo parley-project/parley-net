@@ -365,15 +365,27 @@ public class NioListenersTest {
 		assertEquals(-1, server.getLocalPort());
 	}
 
-	/** As the own port can be made secure with a context given in code, a secure listener with no key store is warned about, not refused */
+	/** As a secure server with no key store is refused at start, so is a secure listener: it could never complete a handshake */
 	@Test
 	@ErrorsExpected
-	public void aSecureListenerWithNoKeyStoreStartsWithAWarning() throws Exception {
+	public void aSecureListenerWithNoKeyStoreIsAFailedListener() throws Exception {
 		server = newServer();
 		server.addListener("tls", 0, InetAddress.getLoopbackAddress(), true);
+		IOException e = assertThrows(IOException.class, () -> server.startAndWait(5000));
+		assertTrue(e.getMessage().contains("tls"), e.getMessage());
+		assertTrue(e.getMessage().contains("no key store is set"), e.getMessage());
+		assertEquals(-1, server.getLocalPort());
+	}
+
+	/** An optional secure listener with no key store is down, the rest run */
+	@Test
+	@ErrorsExpected
+	public void anOptionalSecureListenerWithNoKeyStoreIsDown() throws Exception {
+		server = newServer();
+		server.addListener("tls", 0, InetAddress.getLoopbackAddress(), true).setRequired(false);
 		server.startAndWait(5000);
-		assertTrue(byName(server.getListenerInfo()).get("tls").isSecure());
-		assertTrue(byName(server.getListenerInfo()).get("tls").isOpen());
+		assertFalse(byName(server.getListenerInfo()).get("tls").isOpen());
+		assertEquals("220 main secure=false", greeting(server.getLocalPort()));
 	}
 
 	@Test

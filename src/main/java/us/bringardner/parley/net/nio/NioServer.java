@@ -349,10 +349,11 @@ public class NioServer extends AbstractNetServer {
 			}
 			try {
 				if( l.isSecure() ) {
-					getSSLContext();
-					if( !isKeyStoreConfigured() ) {
-						// as for the server's own port: a context may have been given in code, so this is not refused
-						logWarn("Listener "+l.describe()+" of server "+getName()+" is secure but the server has no key store ("+propertyName(PROPERTY_KEY_STORE_NAME)+")");
+					// as the start of a secure server checks its own port: TLS that can't be used is found now,
+					// not at the first handshake
+					String problem = getTlsProblem();
+					if( problem != null ) {
+						throw new IOException("TLS can't be used: "+problem);
 					}
 				}
 				openListener(l, null);
