@@ -41,8 +41,11 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -52,6 +55,7 @@ import javax.net.ssl.SSLEngine;
 
 import java.util.List;
 import us.bringardner.parley.core.setting.SettingDescriptor;
+import us.bringardner.parley.core.setting.SettingProblem;
 import us.bringardner.parley.core.setting.SettingType;
 import us.bringardner.parley.core.util.Durations;
 import us.bringardner.parley.core.LogContext;
@@ -61,6 +65,7 @@ import us.bringardner.parley.iam.UserRegistry;
 import us.bringardner.parley.io.IoUtils;
 import us.bringardner.parley.net.server.AbstractNetServer;
 import us.bringardner.parley.net.server.BlockingServer;
+import us.bringardner.parley.net.server.ListenerInfo;
 import us.bringardner.parley.net.server.SessionLog;
 
 /**
@@ -87,6 +92,15 @@ import us.bringardner.parley.net.server.SessionLog;
  * {@value #PROPERTY_MAX_INPUT_BUFFER}, {@value #PROPERTY_RECEIVE_BUFFER_SIZE} and
  * {@value #PROPERTY_SEND_BUFFER_SIZE}. For each, a value set in code wins, else the property
  * (read the first time it's needed), else the default.
+ * <p>
+ * A server can listen on more than one port. Its own port (see {@link #getPort()}) is the listener
+ * {@value NioListener#MAIN}; {@link #addListener} and the {@value #PROPERTY_LISTENERS} setting add more,
+ * each with its own bind address and secure flag. The listeners only accept connections: the handler, the
+ * limits, the login bans, the registry and the TLS settings are the server's and shared by all of them. A
+ * connection can ask {@link INioConnection#getListener()} which one it came in on. The server's own
+ * listener starts first and the others in the order given; the server does not start if a listener that is
+ * required (all are, unless marked optional) can't be opened. A server without the setting or an added listener
+ * works as it always has.
  * <p>
  * TLS uses the server's SSLContext ({@code getSSLContext()}, from the key store settings): a 
  * secure server ({@code setSecure(true)} or the {@code secure} property) speaks TLS from the 
@@ -149,10 +163,20 @@ public class NioServer extends AbstractNetServer {
 	private final Map<Long, NioConnection> connections = new ConcurrentHashMap<Long, NioConnection>();
 
 	private volatile Selector acceptSelector;
+	// The channel of the server's own listener
 	private volatile ServerSocketChannel serverChannel;
-	// Accept thread only: the server channel's key, and when accepting resumes after an accept error (0 = not paused)
-	private SelectionKey acceptKey;
-	private volatile long acceptPausedUntil;
+	/**
+	 * Property: more ports to listen on, as groups of four values {@code name,port,address,secure}, for example
+	 * {@code tls,8883,,true} (a TLS port on all addresses). The address may be empty for all of the machine's
+	 * addresses. These are in addition to the server's own port.
+	 * @since 2.0.1
+	 */
+	public static final String PROPERTY_LISTENERS = "listeners";
+	//  null until set, or until read from the property
+	private volatile String listenersSetting;
+	//  The listeners added in code, and the ones of the current (or last) start: the server's own first
+	private final List<NioListener> addedListeners = new CopyOnWriteArrayList<NioListener>();
+	private volatile List<NioListener> listeners = Collections.emptyList();
 	private volatile NioReactor[] reactors;
 	private final AtomicInteger nextReactor = new AtomicInteger();
 	// True once the provider setting has been looked at and named no registry
@@ -212,7 +236,11 @@ public class NioServer extends AbstractNetServer {
 			open();
 		} catch (IOException | RuntimeException e) {
 			// e.g. port in use
-			logError("Can't open server "+getName()+" on port "+getPort(), e);
+			if( e instanceof ListenerOpenException ) {
+				logError(e.getMessage());
+			} else {
+				logError("Can't open server "+getName()+" on port "+getPort(), e);
+			}
 			startupError = e;
 			cleanup();
 			// as when it stops: a registry made from the provider setting before start() isn't left open
@@ -222,25 +250,54 @@ public class NioServer extends AbstractNetServer {
 
 		started = running = true;
 		logInfo("Server "+getName()+" is running on port "+getLocalPort()+".");
+		for (NioListener l : listeners) {
+			if( l.isOpen() && !NioListener.MAIN.equals(l.getName()) ) {
+				logInfo("Listener "+l.getName()+" of server "+getName()+" is listening on "+(l.getBindAddress() == null ? "*" : l.getBindAddress().getHostAddress())
+						+":"+l.getLocalPort()+(l.isSecure() ? " (TLS)" : "")+".");
+			}
+		}
 		try {
 			while( !stopping ) {
-				if( acceptPausedUntil != 0 ) {
-					long wait = acceptPausedUntil-System.currentTimeMillis();
-					if( wait > 0 ) {
-						// nothing is selected while paused: this waits for the pause to end or for stop()
-						acceptSelector.select(wait);
+				// each listener that is paused after an accept error has its own time to start accepting again
+				long now = System.currentTimeMillis();
+				long soonest = 0;
+				for (NioListener l : listeners) {
+					long until = l.pausedUntil;
+					if( until == 0 ) {
 						continue;
 					}
-					acceptPausedUntil = 0;
-					acceptKey.interestOps(SelectionKey.OP_ACCEPT);
+					if( until <= now ) {
+						l.pausedUntil = 0;
+						SelectionKey k = l.key;
+						if( k != null && k.isValid() ) {
+							k.interestOps(SelectionKey.OP_ACCEPT);
+						}
+					} else if( soonest == 0 || until < soonest ) {
+						soonest = until;
+					}
 				}
-				acceptSelector.select();
+				if( soonest != 0 ) {
+					// a paused listener selects nothing: this waits for the pause to end, for stop(), or for another listener
+					acceptSelector.select(soonest-now);
+				} else {
+					acceptSelector.select();
+				}
 				Iterator<SelectionKey> it = acceptSelector.selectedKeys().iterator();
 				while( it.hasNext() ) {
 					SelectionKey key = it.next();
 					it.remove();
 					if( key.isValid() && key.isAcceptable() ) {
-						acceptAll();
+						NioListener l = (NioListener) key.attachment();
+						try {
+							acceptAll(l);
+						} catch (IOException e) {
+							if( l.isRequired() || stopping ) {
+								throw e;
+							}
+							// an optional listener that fails is down, the others go on
+							logError("Listener "+l.describe()+" of server "+getName()+" has failed and is down", e);
+							closeListener(l);
+						}
 					}
 				}
 			}
@@ -258,33 +315,55 @@ public class NioServer extends AbstractNetServer {
 		}
 	}
 
+	/** A listener that can't be opened or has failed: names it and says why */
+	private static final class ListenerOpenException extends IOException {
+		private static final long serialVersionUID = 1L;
+
+		ListenerOpenException(String message, Throwable cause) {
+			super(message, cause);
+		}
+	}
+
 	private void open() throws IOException {
+		List<NioListener> all;
+		try {
+			all = buildListeners();
+		} catch (IllegalArgumentException e) {
+			throw new ListenerOpenException("Can't start server "+getName()+": "+e.getMessage(), e);
+		}
+		listeners = all;
 		if( isSecure() ) {
 			// A missing key store or wrong password is a startup error, not a failed handshake later
 			getSSLContext();
 		}
 		acceptSelector = Selector.open();
-		ServerSocketChannel ch = boundChannel;
-		boundChannel = null;
-		if( ch != null ) {
-			// Bound by the caller (setServerChannel): its address and options are the caller's
-			serverChannel = ch;
-			ch.configureBlocking(false);
-		} else {
-			ch = ServerSocketChannel.open();
-			serverChannel = ch;
-			ch.configureBlocking(false);
-			// set before binding so a restart doesn't fail while the old port is in TIME_WAIT
-			ch.setOption(StandardSocketOptions.SO_REUSEADDR, isReuseAddress());
-			int rcvbuf = getReceiveBufferSize();
-			if( rcvbuf > 0 ) {
-				// set before binding so it applies to the window of accepted sockets
-				ch.setOption(StandardSocketOptions.SO_RCVBUF, rcvbuf);
+		// The server's own listener first, then the others in the order given. A failure to open the own
+		// listener, or a required one, ends the start: cleanup() closes the ones that opened, in reverse order.
+		for (int i = 0; i < all.size(); i++) {
+			NioListener l = all.get(i);
+			if( i == 0 ) {
+				openListener(l, boundChannel);
+				boundChannel = null;
+				serverChannel = l.channel;
+				continue;
 			}
-			ch.bind(new InetSocketAddress(getBindAddr(), getPort()), getBacklog());
+			try {
+				if( l.isSecure() ) {
+					getSSLContext();
+					if( !isKeyStoreConfigured() ) {
+						// as for the server's own port: a context may have been given in code, so this is not refused
+						logWarn("Listener "+l.describe()+" of server "+getName()+" is secure but the server has no key store ("+propertyName(PROPERTY_KEY_STORE_NAME)+")");
+					}
+				}
+				openListener(l, null);
+			} catch (IOException | RuntimeException e) {
+				closeListener(l);
+				if( l.isRequired() ) {
+					throw new ListenerOpenException("Can't open listener "+l.describe()+" of server "+getName()+": "+e, e);
+				}
+				logError("Can't open optional listener "+l.describe()+" of server "+getName()+", going on without it", e);
+			}
 		}
-		acceptPausedUntil = 0;
-		acceptKey = ch.register(acceptSelector, SelectionKey.OP_ACCEPT);
 
 		int count = Math.max(1, getReactorCount());
 		NioReactor[] rs = new NioReactor[count];
@@ -296,13 +375,56 @@ public class NioServer extends AbstractNetServer {
 		}
 	}
 
+	/**
+	 * Open a listener's channel and watch it for connections. 
+	 * @param bound a channel the caller bound (setServerChannel), null to open and bind one
+	 */
+	private void openListener(NioListener l, ServerSocketChannel bound) throws IOException {
+		ServerSocketChannel ch = bound;
+		l.pausedUntil = 0;
+		if( ch != null ) {
+			// Bound by the caller (setServerChannel): its address and options are the caller's
+			l.channel = ch;
+			ch.configureBlocking(false);
+		} else {
+			ch = ServerSocketChannel.open();
+			l.channel = ch;
+			ch.configureBlocking(false);
+			// set before binding so a restart doesn't fail while the old port is in TIME_WAIT
+			ch.setOption(StandardSocketOptions.SO_REUSEADDR, isReuseAddress());
+			int rcvbuf = getReceiveBufferSize();
+			if( rcvbuf > 0 ) {
+				// set before binding so it applies to the window of accepted sockets
+				ch.setOption(StandardSocketOptions.SO_RCVBUF, rcvbuf);
+			}
+			ch.bind(new InetSocketAddress(l.getBindAddress(), l.getPort()), getBacklog());
+		}
+		l.key = ch.register(acceptSelector, SelectionKey.OP_ACCEPT, l);
+	}
+
+	/** Close a listener's channel, the accepting of it stops */
+	private void closeListener(NioListener l) {
+		ServerSocketChannel ch = l.channel;
+		l.channel = null;
+		SelectionKey k = l.key;
+		l.key = null;
+		if( k != null ) {
+			k.cancel();
+		}
+		IoUtils.closeQuietly(ch);
+	}
+
 	private void cleanup() {
 		ServerSocketChannel ch = serverChannel;
 		serverChannel = null;
+		// the listeners close in the reverse of the order they opened, the server's own last
+		List<NioListener> all = listeners;
+		for (int i = all.size()-1; i >= 0; i--) {
+			closeListener(all.get(i));
+		}
 		IoUtils.closeQuietly(ch);
 		Selector s = acceptSelector;
 		acceptSelector = null;
-		acceptKey = null;
 		IoUtils.closeQuietly(s);
 		for (NioConnection conn : new ArrayList<NioConnection>(connections.values())) {
 			conn.close();
@@ -330,14 +452,14 @@ public class NioServer extends AbstractNetServer {
 	}
 
 	/**
-	 * Accept every waiting connection. An accept that fails while the server channel is still
-	 * open (too many open files...) pauses accepting for {@link #ACCEPT_ERROR_PAUSE} ms, as the
-	 * framework's Server logs it and goes on; only a closed server channel ends the server.
+	 * Accept every waiting connection of a listener. An accept that fails while the listener's channel is
+	 * still open (too many open files...) pauses accepting on it for {@link #ACCEPT_ERROR_PAUSE} ms, as the
+	 * framework's Server logs it and goes on; only a closed channel ends the listener.
 	 *
-	 * @throws IOException if the server channel is closed
+	 * @throws IOException if the listener's channel is closed
 	 */
-	private void acceptAll() throws IOException {
-		ServerSocketChannel ch = serverChannel;
+	private void acceptAll(NioListener l) throws IOException {
+		ServerSocketChannel ch = l.channel;
 		while( ch != null && !stopping ) {
 			SocketChannel sc;
 			try {
@@ -346,15 +468,19 @@ public class NioServer extends AbstractNetServer {
 				if( e instanceof ClosedChannelException || !ch.isOpen() ) {
 					throw e;
 				}
-				logError("Can't accept a connection in server "+getName()+", not accepting for "+ACCEPT_ERROR_PAUSE+" ms", e);
-				acceptPausedUntil = System.currentTimeMillis()+ACCEPT_ERROR_PAUSE;
-				acceptKey.interestOps(0);
+				logError("Can't accept a connection in server "+getName()+(NioListener.MAIN.equals(l.getName()) ? "" : ", listener "+l.getName())
+						+", not accepting for "+ACCEPT_ERROR_PAUSE+" ms", e);
+				l.pausedUntil = System.currentTimeMillis()+ACCEPT_ERROR_PAUSE;
+				SelectionKey k = l.key;
+				if( k != null ) {
+					k.interestOps(0);
+				}
 				return;
 			}
 			if( sc == null ) {
 				return;
 			}
-			handleNewConnection(sc);
+			handleNewConnection(sc, l);
 		}
 	}
 
@@ -368,7 +494,19 @@ public class NioServer extends AbstractNetServer {
 	 * not block and must never throw. If the hand off fails the channel is closed.
 	 */
 	protected void handleNewConnection(SocketChannel sc) {
+		List<NioListener> all = listeners;
+		handleNewConnection(sc, all.isEmpty() ? null : all.get(0));
+	}
+
+	/**
+	 * Hand a newly accepted channel to a reactor, as {@link #handleNewConnection(SocketChannel)}, for a
+	 * connection that came in on a listener.
+	 * 
+	 * @param listener the listener it came in on, null for none (the server's own settings apply)
+	 */
+	protected void handleNewConnection(SocketChannel sc, NioListener listener) {
 		boolean acquired = false;
+		boolean listenerAcquired = false;
 		InetAddress acquiredFor = null;
 		NioConnection conn = null;
 		try {
@@ -385,6 +523,17 @@ public class NioServer extends AbstractNetServer {
 			}
 			acquired = true;
 			acquiredFor = client;
+			if( listener != null ) {
+				if( !listener.tryAcquire() ) {
+					logInfo("Rejecting connection from "+sc.getRemoteAddress()+", listener "+listener.getName()+" has "+listener.getConnectionCount()
+							+" connections (max="+listener.getMaxConnections()+")");
+					releaseConnection(client);
+					rejectBusy(sc);
+					IoUtils.closeQuietly(sc);
+					return;
+				}
+				listenerAcquired = true;
+			}
 			sc.setOption(StandardSocketOptions.TCP_NODELAY, isTcpNoDelay());
 			sc.setOption(StandardSocketOptions.SO_KEEPALIVE, isKeepAlive());
 			int sndbuf = getSendBufferSize();
@@ -398,7 +547,9 @@ public class NioServer extends AbstractNetServer {
 				throw new IllegalStateException("The handler factory returned null");
 			}
 			conn = new NioConnection(sc, reactor, this, handler, decoderFactory.get(), 
-					handlerExecutor, getInitialInputBuffer(), getMaxInputBuffer(), getMaxIdleTime(), this::createSSLEngine, isSecure());
+					handlerExecutor, getInitialInputBuffer(), getMaxInputBuffer(), getMaxIdleTime(), this::createSSLEngine,
+					listener != null && !NioListener.MAIN.equals(listener.getName()) ? listener.isSecure() : isSecure());
+			conn.setListener(listener);
 			conn.setFrameTimeout(getFrameTimeout());
 			if( client != null ) {
 				clientAddresses.put(conn.getId(), client);
@@ -419,6 +570,9 @@ public class NioServer extends AbstractNetServer {
 			} else {
 				if( acquired ) {
 					releaseConnection(acquiredFor);
+				}
+				if( listenerAcquired ) {
+					listener.release();
 				}
 				IoUtils.closeQuietly(sc);
 			}
@@ -467,6 +621,10 @@ public class NioServer extends AbstractNetServer {
 			NioConnection conn = (NioConnection) connectionObject;
 			if( connections.remove(conn.getId(), conn) ) {
 				releaseConnection(clientAddresses.remove(conn.getId()));
+				NioListener l = conn.getListener();
+				if( l != null ) {
+					l.release();
+				}
 			}
 		}
 	}
@@ -500,6 +658,180 @@ public class NioServer extends AbstractNetServer {
 			}
 		}
 		return -1;
+	}
+
+	/**
+	 * Add a port to listen on, in addition to the server's own. It starts with the server, after the ones
+	 * added before it (the server's own port starts first). Call it before the server starts; the
+	 * {@value #PROPERTY_LISTENERS} setting adds listeners the same way, after the ones added here.
+	 *
+	 * @param name the listener's name, which is also its settings' name ({@code <prefix>.listener.<name>.maxConnections})
+	 *  and what a connection asks for to know which listener it came in on. Letters, digits, {@code -} and {@code _},
+	 *  not {@value NioListener#MAIN}, unique in this server.
+	 * @param port the port, 0 for any free port
+	 * @param bindAddress the address to listen on, null for all of the machine's addresses
+	 * @param secure true if its connections use TLS from the first byte; the server's key store settings are used
+	 * @return the listener, to be set optional or limited before the server starts
+	 * @throws IllegalArgumentException if the name or the port can't be used
+	 * @throws IllegalStateException if the server is running
+	 * @since 2.0.1
+	 */
+	public NioListener addListener(String name, int port, InetAddress bindAddress, boolean secure) {
+		if( isRunning() ) {
+			throw new IllegalStateException("Add listeners before the server starts");
+		}
+		checkListenerName(name);
+		checkListenerPort(name, port);
+		for (NioListener l : addedListeners) {
+			if( l.getName().equals(name) ) {
+				throw new IllegalArgumentException("The server already has a listener named "+name);
+			}
+		}
+		NioListener ret = new NioListener(this, name, port, bindAddress, secure);
+		addedListeners.add(ret);
+		return ret;
+	}
+
+	/**
+	 * @return the listeners of the current start, or of the last one, the server's own first: empty
+	 *  before the server has started
+	 */
+	public List<NioListener> getListeners() {
+		return Collections.unmodifiableList(listeners);
+	}
+
+	/**
+	 * What each listener is now: the name, the address and port it is bound to, whether it is TLS, whether it is
+	 * open, and its connections. The server's own listener is first.
+	 */
+	@Override
+	public List<ListenerInfo> getListenerInfo() {
+		List<ListenerInfo> ret = new ArrayList<ListenerInfo>();
+		for (NioListener l : listeners) {
+			ret.add(l.getInfo());
+		}
+		return ret;
+	}
+
+	/**
+	 * @return the {@value #PROPERTY_LISTENERS} setting: the value set, else the property, else empty
+	 */
+	public String getListenersSetting() {
+		String ret = listenersSetting;
+		if( ret == null ) {
+			ret = getProperty(propertyName(PROPERTY_LISTENERS));
+			ret = ret == null ? "" : ret.trim();
+			listenersSetting = ret;
+		}
+		return ret;
+	}
+
+	/**
+	 * @param setting the listeners in addition to the server's own port, in place of the property: groups of
+	 *  {@code name,port,address,secure}, for example {@code tls,8883,,true}; empty for none. Applies from the next start.
+	 * @throws IllegalArgumentException if it can't be used
+	 */
+	public void setListenersSetting(String setting) {
+		String value = setting == null ? "" : setting.trim();
+		parseListeners(value, new HashSet<String>());
+		this.listenersSetting = value;
+	}
+
+	private static void checkListenerName(String name) {
+		if( name == null || !name.matches("[A-Za-z0-9_-]+") ) {
+			throw new IllegalArgumentException("A listener's name is letters, digits, - and _, not '"+name+"'");
+		}
+		if( NioListener.MAIN.equals(name) ) {
+			throw new IllegalArgumentException("'"+NioListener.MAIN+"' is the name of the server's own listener");
+		}
+	}
+
+	private static void checkListenerPort(String name, int port) {
+		if( port < 0 || port > 65535 ) {
+			throw new IllegalArgumentException("Listener "+name+": the port "+port+" is not 0 to 65535");
+		}
+	}
+
+	/**
+	 * The listeners of a start: the server's own, the ones added in code, then the ones of the setting.
+	 * Their own settings (optional, maxConnections) are read from the properties unless set in code.
+	 */
+	private List<NioListener> buildListeners() {
+		List<NioListener> ret = new ArrayList<NioListener>();
+		ret.add(new NioListener(this, NioListener.MAIN, getPort(), getBindAddr(), isSecure()));
+		Set<String> names = new HashSet<String>();
+		names.add(NioListener.MAIN);
+		for (NioListener l : addedListeners) {
+			names.add(l.getName());
+			ret.add(l);
+		}
+		ret.addAll(parseListeners(getListenersSetting(), names));
+		return ret;
+	}
+
+	/**
+	 * @param names the names in use, each new one is added
+	 * @throws IllegalArgumentException if the text isn't groups of name,port,address,secure with unique names
+	 */
+	private List<NioListener> parseListeners(String text, Set<String> names) {
+		List<NioListener> ret = new ArrayList<NioListener>();
+		if( text == null || text.trim().isEmpty() ) {
+			return ret;
+		}
+		String[] f = text.split(",", -1);
+		if( f.length % 4 != 0 ) {
+			throw new IllegalArgumentException("The "+propertyName(PROPERTY_LISTENERS)+" setting is groups of name,port,address,secure; "
+					+f.length+" values is not a multiple of 4: '"+text+"'");
+		}
+		for (int i = 0; i < f.length; i += 4) {
+			String name = f[i].trim();
+			String where = "Listener "+(name.isEmpty() ? "number "+(i/4+1) : name)+" of the "+propertyName(PROPERTY_LISTENERS)+" setting";
+			try {
+				checkListenerName(name);
+			} catch (IllegalArgumentException e) {
+				throw new IllegalArgumentException(where+": "+e.getMessage());
+			}
+			if( !names.add(name) ) {
+				throw new IllegalArgumentException(where+": the name is used twice");
+			}
+			int port;
+			try {
+				port = Integer.parseInt(f[i+1].trim());
+			} catch (NumberFormatException e) {
+				throw new IllegalArgumentException(where+": the port '"+f[i+1].trim()+"' is not a number");
+			}
+			checkListenerPort(name, port);
+			String address = f[i+2].trim();
+			InetAddress bind = null;
+			if( !address.isEmpty() ) {
+				try {
+					bind = InetAddress.getByName(address);
+				} catch (java.net.UnknownHostException e) {
+					throw new IllegalArgumentException(where+": the address '"+address+"' is not known");
+				}
+			}
+			String secure = f[i+3].trim();
+			if( !secure.equalsIgnoreCase("true") && !secure.equalsIgnoreCase("false") ) {
+				throw new IllegalArgumentException(where+": secure is true or false, not '"+secure+"'");
+			}
+			ret.add(new NioListener(this, name, port, bind, Boolean.parseBoolean(secure)));
+		}
+		return ret;
+	}
+
+	/** The listeners setting is checked with the others */
+	@Override
+	public List<SettingProblem> validateSettings(Map<String, String> values) {
+		List<SettingProblem> ret = super.validateSettings(values);
+		String text = values.get(propertyName(PROPERTY_LISTENERS));
+		if( text != null && !text.trim().isEmpty() ) {
+			try {
+				parseListeners(text, new HashSet<String>(Collections.singleton(NioListener.MAIN)));
+			} catch (IllegalArgumentException e) {
+				ret.add(new SettingProblem(propertyName(PROPERTY_LISTENERS), e.getMessage()));
+			}
+		}
+		return ret;
 	}
 
 	/**
@@ -756,6 +1088,15 @@ public class NioServer extends AbstractNetServer {
 				.advanced(true)
 				.setter(value -> setReactorCount(Integer.parseInt(value)))
 				.getter(() -> String.valueOf(getReactorCount()))
+				.build());
+		ret.add(SettingDescriptor.builder(PROPERTY_LISTENERS, SettingType.TEXT)
+				.label("More ports")
+				.description("Ports to listen on besides the server's own, as groups of name,port,address,secure with no spaces, "
+						+"for example tls,8883,,true for a TLS port on every address. An empty address is all of the machine's addresses. "
+						+"Each listener's maxConnections and optional can be set as listener.<name>.maxConnections and listener.<name>.optional.")
+				.advanced(true)
+				.setter(value -> setListenersSetting(value))
+				.getter(() -> getListenersSetting())
 				.build());
 		ret.add(SettingDescriptor.builder(PROPERTY_FRAME_TIMEOUT, SettingType.TIME_SPAN)
 				.label("Frame timeout")

@@ -89,6 +89,14 @@ public final class ServerMain {
 		default List<ParleyConnection> connectionList() {
 			return Collections.emptyList();
 		}
+
+		/**
+		 * the ports it accepts connections on, each with the address it is bound to and whether it is TLS
+		 * (empty if it doesn't say); {@link #port()} is still the server's own port
+		 */
+		default List<ListenerInfo> listeners() {
+			return Collections.emptyList();
+		}
 	}
 
 	/** Makes the servers, set up from the system properties {@link #run} has set */
@@ -136,6 +144,11 @@ public final class ServerMain {
 			@Override
 			public List<ParleyConnection> connectionList() {
 				return server.getConnectionList();
+			}
+
+			@Override
+			public List<ListenerInfo> listeners() {
+				return server.getListenerInfo();
 			}
 		};
 	}

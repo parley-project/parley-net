@@ -2,6 +2,32 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Added (2026-12-15: a non-blocking server on more than one port)
+
+- **Listeners** (`NioListener`, `NioServer.addListener`, the `listeners` setting): a `NioServer` can accept connections on
+  more ports than its own, each with its own bind address and secure flag, so one server can serve a plain and a TLS
+  port (or a localhost port and a public one). A listener only accepts: the handler, the limits, the login bans, the
+  registry and the TLS settings (key store, protocols, client certificates) are the server's and shared by all of them.
+  - **The server's own port is the listener `main`**, and `getPort`/`setPort`, `getBindAddr`, `isSecure` and `getLocalPort`
+    are unchanged. A server with no added listener and no `listeners` setting does what it did before.
+  - **`<prefix>.listeners=name,port,address,secure,...`**: groups of four values, e.g. `tls,8883,,true`. An empty address
+    is all of the machine's addresses (as when no `bindAddress` is set). Names are letters, digits, `-` and `_`, unique,
+    and not `main`. `addListener(name, port, address, secure)` does the same in code, before the server starts.
+  - **A connection knows its listener**: `INioConnection.getListener()` (a default method, null for other
+    implementations), so a protocol can treat the ports of one server differently by name.
+  - **Start order and failure:** the own port opens first, then the others in the order given. Every listener is required
+    unless `<prefix>.listener.<name>.optional=true` (or `setRequired(false)`): a required one that can't open stops the start,
+    the ones that opened are closed in reverse order, and the error names the listener, its address and port, and the cause.
+    An optional one is logged and is down while the server runs. The own listener is always required. After the start, a
+    listener whose channel closes stops the server if it is required and goes down if it is optional; an accept error
+    that leaves the channel open pauses that listener only, for `ACCEPT_ERROR_PAUSE`.
+  - **Limits:** `maxConnections`, the per-address limits and the login bans are the server's, one set for all listeners.
+    `<prefix>.listener.<name>.maxConnections` also limits one listener (0 = only the server's limit).
+  - **Reporting:** `NioServer.getListeners()` and `getListenerInfo()` (name, address, port, secure, open, limit,
+    connections). `AbstractNetServer.getListenerInfo()` (empty by default) and `ServerMain.Service.listeners()` (a default
+    method, empty) report them; `Service.port()` and `getLocalPort()` still give the own port.
+  - Only additions: no existing method, constructor, setting or default changed. `BlockingServer` is unchanged.
+
 ### Added (2026-12-14: input throttle for any server)
 
 - **`setInputThrottle(penaltyMillis, limitMillis)`, `getInputPenalty()` and `getInputLimit()`** on `IConnection` (blocking)

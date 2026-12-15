@@ -225,6 +225,16 @@ public interface INioConnection extends Closeable, LoginSession {
 	public SSLSession getSslSession();
 
 	/**
+	 * @return the listener of the server this connection came in on, null if it didn't come in on one (a client
+	 *  connection). A protocol reads it to treat the ports of one server differently, for example by
+	 *  {@link NioListener#getName()}.
+	 * @since 2.0.1
+	 */
+	default NioListener getListener() {
+		return null;
+	}
+
+	/**
 	 * @return the decoder that splits the input into frames
 	 */
 	public IFrameDecoder getDecoder();

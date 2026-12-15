@@ -28,6 +28,9 @@ parley.net.client.trustFile
 <server>.requireTls
 <server>.reuseAddress
 <server>.reactorCount
+<server>.listeners
+<server>.listener.*.maxConnections
+<server>.listener.*.optional
 <server>.initialInputBuffer
 <server>.maxInputBuffer
 <server>.receiveBufferSize

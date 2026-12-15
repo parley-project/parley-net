@@ -585,6 +585,15 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 		this.maxLineLength = Math.max(0, max);
 	}
 
+	/**
+	 * @return the ports this server accepts connections on, empty if it doesn't say (a server with one port that
+	 *  doesn't report it). A server that can listen on several ports overrides this.
+	 * @since 2.0.1
+	 */
+	public java.util.List<ListenerInfo> getListenerInfo() {
+		return java.util.Collections.emptyList();
+	}
+
 	/** The outcome of {@link #admit(InetAddress, Object)} */
 	protected enum Admission {
 		/** the client's address is banned for too many failed logins: send {@link #busyReply()}, then close */

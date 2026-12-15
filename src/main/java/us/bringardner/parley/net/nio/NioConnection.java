@@ -382,6 +382,18 @@ public class NioConnection extends BaseObject implements INioConnection {
 		scheduleFlush();
 	}
 
+	//  Set by the server before the connection is registered
+	private volatile NioListener listener;
+
+	void setListener(NioListener listener) {
+		this.listener = listener;
+	}
+
+	@Override
+	public NioListener getListener() {
+		return listener;
+	}
+
 	@Override
 	public boolean isSecure() {
 		TlsLayer t = tls;
