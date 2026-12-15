@@ -31,6 +31,8 @@ parley.net.client.trustFile
 <server>.listeners
 <server>.listener.*.maxConnections
 <server>.listener.*.optional
+<server>.listenerRetryInterval
+<server>.listener.*.retryInterval
 <server>.initialInputBuffer
 <server>.maxInputBuffer
 <server>.receiveBufferSize

@@ -43,8 +43,10 @@ import us.bringardner.parley.net.server.ListenerInfo;
  * <p>
  * The settings of a listener are read from the server's properties, by the listener's name:
  * {@code <prefix>.listener.<name>.maxConnections} (the most connections it may have at once, 0 = only the
- * server's limit) and {@code <prefix>.listener.<name>.optional} (true if the server may run without it
- * when it can't be opened). A value set in code wins.
+ * server's limit), {@code <prefix>.listener.<name>.optional} (true if the server may run without it
+ * when it can't be opened) and {@code <prefix>.listener.<name>.retryInterval} (how long an optional listener
+ * that is down waits before it is opened again, see {@link NioServer#getListenerRetryInterval()}).
+ * A value set in code wins.
  *
  * @author Tony Bringardner
  */
@@ -61,12 +63,19 @@ public class NioListener extends SecureBaseObject {
 	private volatile Boolean required;
 	//  null until set, or until read from the listener.<name>.maxConnections property
 	private volatile Integer maxConnections;
+	//  null until set, or until read from the listener.<name>.retryInterval property, else the server's
+	private volatile Long retryInterval;
 	private final AtomicInteger connectionCount = new AtomicInteger();
 
 	//  The server's accept thread and start()/stop() use these
 	volatile ServerSocketChannel channel;
 	volatile SelectionKey key;
 	volatile long pausedUntil;
+	//  Down (an optional listener that could not open or has failed): since when (0 = not down), when to try again
+	//  (0 = never), and what the failure was, so the same failure is not logged as an error again
+	volatile long downSince;
+	volatile long nextRetry;
+	private volatile String lastFailure;
 
 	NioListener(NioServer server, String name, int port, InetAddress bindAddress, boolean secure) {
 		this.server = server;
@@ -130,6 +139,25 @@ public class NioListener extends SecureBaseObject {
 		this.maxConnections = Math.max(0, max);
 	}
 
+	/**
+	 * @return how long (ms) to wait before an optional listener that is down is opened again, 0 for never: the value
+	 *  set, else the {@code listener.<name>.retryInterval} property, else the server's
+	 *  {@link NioServer#getListenerRetryInterval()}
+	 */
+	public long getRetryInterval() {
+		Long ret = retryInterval;
+		if( ret == null ) {
+			long v = server.getDuration(server.propertyName("listener."+name+".retryInterval"), -1);
+			return v >= 0 ? v : server.getListenerRetryInterval();
+		}
+		return ret;
+	}
+
+	/** @param milliSeconds see {@link #getRetryInterval()}; 0 never opens it again. Applies from the next failure. */
+	public void setRetryInterval(long milliSeconds) {
+		this.retryInterval = Math.max(0, milliSeconds);
+	}
+
 	/** @return the open connections that came in on this listener */
 	public int getConnectionCount() {
 		return connectionCount.get();
@@ -177,6 +205,32 @@ public class NioListener extends SecureBaseObject {
 		String address = bindAddress == null ? "*" : (addr != null ? addr.getHostAddress() : bindAddress.getHostAddress());
 		int local = getLocalPort();
 		return new ListenerInfo(name, address, local >= 0 ? local : port, isSecure(), isOpen(), getMaxConnections(), getConnectionCount());
+	}
+
+	/**
+	 * The listener is down: it could not be opened, or has failed. 
+	 * @param failure what went wrong, in words that are the same for the same failure
+	 * @param now the time
+	 * @return true if this failure is new (the first, or not the same as the last), so it is worth an error in the log
+	 */
+	boolean markDown(String failure, long now) {
+		if( downSince == 0 ) {
+			downSince = now;
+		}
+		boolean isNew = !failure.equals(lastFailure);
+		lastFailure = failure;
+		long interval = getRetryInterval();
+		nextRetry = interval > 0 ? now+interval : 0;
+		return isNew;
+	}
+
+	/** The listener is open again: @return how long (ms) it was down */
+	long markUp(long now) {
+		long was = downSince == 0 ? 0 : now-downSince;
+		downSince = 0;
+		nextRetry = 0;
+		lastFailure = null;
+		return was;
 	}
 
 	/** Reserve a place, false if the listener has its most connections */

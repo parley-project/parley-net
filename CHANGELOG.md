@@ -21,6 +21,11 @@
     An optional one is logged and is down while the server runs. The own listener is always required. After the start, a
     listener whose channel closes stops the server if it is required and goes down if it is optional; an accept error
     that leaves the channel open pauses that listener only, for `ACCEPT_ERROR_PAUSE`.
+  - **An optional listener that is down is opened again.** One that could not open at start, or failed afterwards, is tried
+    again every `<prefix>.listenerRetryInterval` (default 1 minute; `<prefix>.listener.<name>.retryInterval` for one
+    listener; 0 = never), with no limit on the tries, by the accept thread. The first failure is an error in the log, the same
+    failure again is debug, a different one is an error; when it opens, an info line says how long it was down. A listener
+    on port 0 gets another port when it is opened again. Required listeners are not retried.
   - **Limits:** `maxConnections`, the per-address limits and the login bans are the server's, one set for all listeners.
     `<prefix>.listener.<name>.maxConnections` also limits one listener (0 = only the server's limit).
   - **Reporting:** `NioServer.getListeners()` and `getListenerInfo()` (name, address, port, secure, open, limit,

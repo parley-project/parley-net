@@ -434,6 +434,8 @@ public class NioListenersTest {
 		assertTrue(known.isKnown("parley.example.listeners"));
 		assertTrue(known.isKnown("parley.example.listener.tls.maxConnections"));
 		assertTrue(known.isKnown("parley.example.listener.main.optional"));
+		assertTrue(known.isKnown("parley.example.listenerRetryInterval"));
+		assertTrue(known.isKnown("parley.example.listener.tls.retryInterval"));
 		assertFalse(known.isKnown("parley.example.listener.tls.maxConnection"));
 	}
 
@@ -566,6 +568,110 @@ public class NioListenersTest {
 		}
 		assertTrue(server.isRunning());
 		assertEquals("220 main secure=false", greeting(server.getLocalPort()));
+	}
+
+	/** An optional listener that could not open is opened again, with no restart, when the retry interval has passed */
+	@Test
+	@ErrorsExpected
+	public void anOptionalListenerThatCantOpenIsOpenedAgainWhenItsPortIsFree() throws Exception {
+		ServerSocket taken = new ServerSocket(0, 1, InetAddress.getLoopbackAddress());
+		try {
+			int port = taken.getLocalPort();
+			server = newServer();
+			server.setListenerRetryInterval(100);
+			server.addListener("late", port, InetAddress.getLoopbackAddress(), false).setRequired(false);
+			server.startAndWait(5000);
+			assertFalse(byName(server.getListenerInfo()).get("late").isOpen());
+
+			// still taken: it stays down, and the server goes on
+			Thread.sleep(350);
+			assertFalse(byName(server.getListenerInfo()).get("late").isOpen());
+			assertEquals("220 main secure=false", greeting(server.getLocalPort()));
+
+			taken.close();
+			waitFor(() -> byName(server.getListenerInfo()).get("late").isOpen(), "the listener to open again");
+			assertEquals("220 late secure=false", greeting(port));
+			assertEquals(0, server.getListeners().get(1).downSince);
+		} finally {
+			taken.close();
+		}
+	}
+
+	/** An optional listener that failed after it started is opened again too */
+	@Test
+	@ErrorsExpected
+	public void anOptionalListenerThatFailedAfterTheStartIsOpenedAgain() throws Exception {
+		AtomicReference<ServerSocketChannel> failing = new AtomicReference<ServerSocketChannel>();
+		server = failingServer(failing);
+		server.setListenerRetryInterval(100);
+		int port = freePort();
+		NioListener l = server.addListener("opt", port, InetAddress.getLoopbackAddress(), false);
+		l.setRequired(false);
+		server.startAndWait(5000);
+		ServerSocketChannel first = l.channel;
+		failing.set(first);
+
+		try (Socket s = new Socket(InetAddress.getLoopbackAddress(), port)) {
+			waitFor(() -> l.channel != null && l.channel != first && l.isOpen(), "the listener to open again");
+		}
+		assertEquals("220 opt secure=false", greeting(port));
+		assertTrue(server.isRunning());
+	}
+
+	/** A retry interval of 0 leaves the listener down until the server restarts */
+	@Test
+	@ErrorsExpected
+	public void aRetryIntervalOfZeroNeverOpensTheListenerAgain() throws Exception {
+		ServerSocket taken = new ServerSocket(0, 1, InetAddress.getLoopbackAddress());
+		try {
+			server = newServer();
+			server.setListenerRetryInterval(100);
+			NioListener l = server.addListener("never", taken.getLocalPort(), InetAddress.getLoopbackAddress(), false);
+			l.setRequired(false);
+			l.setRetryInterval(0);
+			server.startAndWait(5000);
+			taken.close();
+			Thread.sleep(600);
+			assertFalse(l.isOpen(), "the listener's own interval of 0 beats the server's 100 ms");
+		} finally {
+			taken.close();
+		}
+	}
+
+	/** The failure that is the same as the last is not an error in the log again, a different one is */
+	@Test
+	public void onlyANewKindOfFailureIsWorthAnError() {
+		server = newServer();
+		server.setListenerRetryInterval(100);
+		NioListener l = server.addListener("n", 0, null, false);
+		assertTrue(l.markDown("address in use", 1000), "the first");
+		assertEquals(1100, l.nextRetry);
+		assertFalse(l.markDown("address in use", 1100), "the same again");
+		assertEquals(1200, l.nextRetry);
+		assertTrue(l.markDown("permission denied", 1200), "a different one");
+		assertEquals(1000, l.downSince, "down since the first failure");
+		assertEquals(500, l.markUp(1500), "how long it was down");
+		assertEquals(0, l.downSince);
+		assertEquals(0, l.nextRetry);
+		assertTrue(l.markDown("address in use", 2000), "a failure after it came back is new again");
+	}
+
+	/** The interval: the server's setting or property, and a listener's own */
+	@Test
+	public void theRetryIntervalComesFromTheServerOrTheListener() {
+		server = newServer();
+		assertEquals(NioServer.DEFAULT_LISTENER_RETRY_INTERVAL, server.getListenerRetryInterval());
+		assertEquals(60000, server.addListener("a", 0, null, false).getRetryInterval());
+
+		NioServer other = newServer();
+		useSystemProperty(other.propertyName(NioServer.PROPERTY_LISTENER_RETRY_INTERVAL), "2s");
+		useSystemProperty(other.propertyName("listener.b.retryInterval"), "3s");
+		assertEquals(2000, other.getListenerRetryInterval());
+		assertEquals(2000, other.addListener("a", 0, null, false).getRetryInterval());
+		NioListener b = other.addListener("b", 0, null, false);
+		assertEquals(3000, b.getRetryInterval());
+		b.setRetryInterval(500);
+		assertEquals(500, b.getRetryInterval(), "set in code wins");
 	}
 
 	/** A server whose accept fails as if the listener's channel had been closed */

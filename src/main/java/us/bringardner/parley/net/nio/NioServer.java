@@ -99,8 +99,9 @@ import us.bringardner.parley.net.server.SessionLog;
  * limits, the login bans, the registry and the TLS settings are the server's and shared by all of them. A
  * connection can ask {@link INioConnection#getListener()} which one it came in on. The server's own
  * listener starts first and the others in the order given; the server does not start if a listener that is
- * required (all are, unless marked optional) can't be opened. A server without the setting or an added listener
- * works as it always has.
+ * required (all are, unless marked optional) can't be opened. An optional listener that can't be opened, or fails
+ * later, is down and is opened again at {@link #getListenerRetryInterval()}. A server without the setting or an
+ * added listener works as it always has.
  * <p>
  * TLS uses the server's SSLContext ({@code getSSLContext()}, from the key store settings): a 
  * secure server ({@code setSecure(true)} or the {@code secure} property) speaks TLS from the 
@@ -174,6 +175,15 @@ public class NioServer extends AbstractNetServer {
 	public static final String PROPERTY_LISTENERS = "listeners";
 	//  null until set, or until read from the property
 	private volatile String listenersSetting;
+	/**
+	 * Property: how long (ms) to wait before an optional listener that is down (it could not open, or has failed) is
+	 * opened again, 0 for never. A listener can have its own, {@code listener.<name>.retryInterval}.
+	 * @since 2.0.1
+	 */
+	public static final String PROPERTY_LISTENER_RETRY_INTERVAL = "listenerRetryInterval";
+	/** The default for {@value #PROPERTY_LISTENER_RETRY_INTERVAL}: one minute */
+	public static final long DEFAULT_LISTENER_RETRY_INTERVAL = 60000;
+	private volatile long listenerRetryInterval = -1;
 	//  The listeners added in code, and the ones of the current (or last) start: the server's own first
 	private final List<NioListener> addedListeners = new CopyOnWriteArrayList<NioListener>();
 	private volatile List<NioListener> listeners = Collections.emptyList();
@@ -276,9 +286,27 @@ public class NioServer extends AbstractNetServer {
 						soonest = until;
 					}
 				}
+				// an optional listener that is down is opened again when its time comes
+				for (NioListener l : listeners) {
+					long due = l.nextRetry;
+					if( due == 0 ) {
+						continue;
+					}
+					if( due <= now ) {
+						retryListener(l);
+						now = System.currentTimeMillis();
+						due = l.nextRetry;
+						if( due == 0 ) {
+							continue;
+						}
+					}
+					if( soonest == 0 || due < soonest ) {
+						soonest = due;
+					}
+				}
 				if( soonest != 0 ) {
-					// a paused listener selects nothing: this waits for the pause to end, for stop(), or for another listener
-					acceptSelector.select(soonest-now);
+					// a paused or down listener selects nothing: this waits for the pause or the retry, for stop(), or for another listener
+					acceptSelector.select(Math.max(1, soonest-now));
 				} else {
 					acceptSelector.select();
 				}
@@ -295,8 +323,8 @@ public class NioServer extends AbstractNetServer {
 								throw e;
 							}
 							// an optional listener that fails is down, the others go on
-							logError("Listener "+l.describe()+" of server "+getName()+" has failed and is down", e);
 							closeListener(l);
+							listenerDown(l, "Listener "+l.describe()+" of server "+getName()+" has failed and is down", e);
 						}
 					}
 				}
@@ -362,7 +390,7 @@ public class NioServer extends AbstractNetServer {
 				if( l.isRequired() ) {
 					throw new ListenerOpenException("Can't open listener "+l.describe()+" of server "+getName()+": "+e, e);
 				}
-				logError("Can't open optional listener "+l.describe()+" of server "+getName()+", going on without it", e);
+				listenerDown(l, "Can't open optional listener "+l.describe()+" of server "+getName()+", going on without it", e);
 			}
 		}
 
@@ -401,6 +429,40 @@ public class NioServer extends AbstractNetServer {
 			ch.bind(new InetSocketAddress(l.getBindAddress(), l.getPort()), getBacklog());
 		}
 		l.key = ch.register(acceptSelector, SelectionKey.OP_ACCEPT, l);
+	}
+
+	/**
+	 * An optional listener is down. The first failure, and one that is not the same as the last, is an error in the
+	 * log; the same failure again is only debug, so a port that stays down does not fill the log.
+	 */
+	private void listenerDown(NioListener l, String message, Throwable cause) {
+		String failure = cause.getClass().getName()+": "+cause.getMessage();
+		if( l.markDown(failure, System.currentTimeMillis()) ) {
+			logError(message, cause);
+		} else {
+			logDebug(() -> message+": "+failure);
+		}
+	}
+
+	/** Try to open an optional listener that is down; the accept thread calls it when its time has come */
+	private void retryListener(NioListener l) {
+		try {
+			if( l.isSecure() ) {
+				String problem = getTlsProblem();
+				if( problem != null ) {
+					throw new IOException("TLS can't be used: "+problem);
+				}
+			}
+			openListener(l, null);
+		} catch (IOException | RuntimeException e) {
+			closeListener(l);
+			listenerDown(l, "Can't open optional listener "+l.describe()+" of server "+getName()+", trying again in "
+					+Durations.format(l.getRetryInterval()), e);
+			return;
+		}
+		long was = l.markUp(System.currentTimeMillis());
+		logInfo("Listener "+l.getName()+" of server "+getName()+" is listening on "+(l.getBindAddress() == null ? "*" : l.getBindAddress().getHostAddress())
+				+":"+l.getLocalPort()+(l.isSecure() ? " (TLS)" : "")+" again, it was down for "+Durations.format(was)+".");
 	}
 
 	/** Close a listener's channel, the accepting of it stops */
@@ -712,6 +774,23 @@ public class NioServer extends AbstractNetServer {
 			ret.add(l.getInfo());
 		}
 		return ret;
+	}
+
+	/**
+	 * @return how long (ms) to wait before an optional listener that is down is opened again, 0 for never: the value
+	 *  set, else the {@value #PROPERTY_LISTENER_RETRY_INTERVAL} property, else {@value #DEFAULT_LISTENER_RETRY_INTERVAL}.
+	 *  A listener can have its own ({@link NioListener#getRetryInterval()}).
+	 */
+	public long getListenerRetryInterval() {
+		if( listenerRetryInterval < 0 ) {
+			listenerRetryInterval = Math.max(0, getDuration(propertyName(PROPERTY_LISTENER_RETRY_INTERVAL), DEFAULT_LISTENER_RETRY_INTERVAL));
+		}
+		return listenerRetryInterval;
+	}
+
+	/** @param milliSeconds see {@link #getListenerRetryInterval()}; applies to the next failure */
+	public void setListenerRetryInterval(long milliSeconds) {
+		this.listenerRetryInterval = Math.max(0, milliSeconds);
 	}
 
 	/**
@@ -1098,6 +1177,16 @@ public class NioServer extends AbstractNetServer {
 				.advanced(true)
 				.setter(value -> setListenersSetting(value))
 				.getter(() -> getListenersSetting())
+				.build());
+		ret.add(SettingDescriptor.builder(PROPERTY_LISTENER_RETRY_INTERVAL, SettingType.TIME_SPAN)
+				.label("Retry a down listener")
+				.description("How long to wait before opening again an optional extra port that could not open or has failed. 0 never opens it again. "
+						+"A listener can have its own as listener.<name>.retryInterval.")
+				.defaultValue(Durations.format(DEFAULT_LISTENER_RETRY_INTERVAL))
+				.min(0)
+				.advanced(true)
+				.setter(value -> setListenerRetryInterval(Durations.parse(value)))
+				.getter(() -> Durations.format(getListenerRetryInterval()))
 				.build());
 		ret.add(SettingDescriptor.builder(PROPERTY_FRAME_TIMEOUT, SettingType.TIME_SPAN)
 				.label("Frame timeout")
