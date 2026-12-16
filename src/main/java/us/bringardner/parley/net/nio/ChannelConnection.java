@@ -30,7 +30,6 @@ import us.bringardner.parley.io.compress.Compression;
 class ChannelConnection extends AbstractHubConnection {
 
 	private static final int BUFFER_FULL = 1;
-	private static final int THROTTLED = 2;
 
 	private final ChannelHub hub;
 	private final HubOwner owner;
@@ -43,11 +42,8 @@ class ChannelConnection extends AbstractHubConnection {
 	private String resumeHost;
 	private int resumePort;
 
-	// reasons the channel is not being read: buffer full, throttled
+	// reasons the channel is not being read
 	private int pauseReasons;
-	private long throttle;
-	private long windowStart;
-	private long windowBytes;
 
 	ChannelConnection(ChannelHub hub, ChannelListener listener, HubDirection direction, SocketAddress local,
 			SocketAddress remote, String remoteHostGiven, Executor executor, ScheduledExecutorService scheduler) {
@@ -76,7 +72,6 @@ class ChannelConnection extends AbstractHubConnection {
 			public void onMessage(INioConnection connection, ByteBuffer frame) {
 				byte[] bytes = new byte[frame.remaining()];
 				frame.get(bytes);
-				addAndThrottle(bytes.length);
 				received(bytes);
 			}
 
@@ -189,53 +184,6 @@ class ChannelConnection extends AbstractHubConnection {
 			nio.pauseReading();
 		} else {
 			nio.resumeReading();
-		}
-	}
-
-	/** The input throttle: more than the limit in one second stops reading until the second is over. */
-	private void addAndThrottle(int bytes) {
-		long wait = 0;
-		synchronized (tlsLock) {
-			if (throttle <= 0) {
-				return;
-			}
-			long now = System.currentTimeMillis();
-			if (now - windowStart >= 1000) {
-				windowStart = now;
-				windowBytes = 0;
-			}
-			windowBytes += bytes;
-			if (windowBytes >= throttle) {
-				wait = Math.max(1, windowStart + 1000 - now);
-			}
-		}
-		if (wait > 0) {
-			setPauseReason(THROTTLED, true);
-			nio.getReactor().schedule(() -> {
-				setPauseReason(THROTTLED, false);
-			}, wait);
-		}
-	}
-
-	@Override
-	public void setInputThrottle(long bytesPerSecond) {
-		if (bytesPerSecond < 0) {
-			throw new IllegalArgumentException("bytesPerSecond: " + bytesPerSecond);
-		}
-		synchronized (tlsLock) {
-			throttle = bytesPerSecond;
-			windowStart = 0;
-			windowBytes = 0;
-		}
-		if (bytesPerSecond == 0) {
-			setPauseReason(THROTTLED, false);
-		}
-	}
-
-	@Override
-	public long getInputThrottle() {
-		synchronized (tlsLock) {
-			return throttle;
 		}
 	}
 
