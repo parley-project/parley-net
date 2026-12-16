@@ -34,6 +34,7 @@ import us.bringardner.parley.core.NamedExecutors;
 import us.bringardner.parley.core.NamedThreadFactory;
 import us.bringardner.parley.core.hub.Hub;
 import us.bringardner.parley.core.hub.HubAdmission;
+import us.bringardner.parley.core.hub.HubConnectSettings;
 import us.bringardner.parley.core.hub.HubConnection;
 import us.bringardner.parley.core.hub.HubDirection;
 import us.bringardner.parley.core.hub.HubListener;
@@ -470,7 +471,12 @@ public class ChannelHub extends BaseObject implements Hub {
 	// ---- connecting
 
 	@Override
-	public HubConnection connect(String host, int port, boolean secure, HubProcessorFactory factory) throws IOException {
+	public HubConnection connect(HubConnectSettings settings) throws IOException {
+		String host = settings.getHost();
+		int port = settings.getPort();
+		boolean secure = settings.isSecure();
+		HubProcessorFactory factory = settings.getFactory();
+		long connectTimeoutMillis = settings.getConnectTimeout();
 		checkOpen();
 		HubProcessorFactory f = factory != null ? factory : defaultFactory;
 		if (f == null) {
@@ -486,7 +492,11 @@ public class ChannelHub extends BaseObject implements Hub {
 			if (address.isUnresolved()) {
 				throw new java.net.UnknownHostException(host);
 			}
-			sc.socket().connect(address, connectTimeout);
+			if (settings.getLocalAddress() != null || settings.getLocalPort() > 0) {
+				InetAddress local = settings.getLocalAddress() == null ? null : InetAddress.getByName(settings.getLocalAddress());
+				sc.bind(new InetSocketAddress(local, settings.getLocalPort()));
+			}
+			sc.socket().connect(address, connectTimeoutMillis > 0 ? (int) Math.min(Integer.MAX_VALUE, connectTimeoutMillis) : connectTimeout);
 			sc.configureBlocking(false);
 			sc.setOption(StandardSocketOptions.TCP_NODELAY, true);
 			c = new ChannelConnection(this, null, HubDirection.OUTBOUND, sc.getLocalAddress(), address, host, events(),

@@ -484,6 +484,12 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 		@Override
 		public void onIdle(HubConnection c) {
 			try (LogContext.Scope scope = session.enter()) {
+				// the timer may have fired while an event was running (a slow request): it is idle only if nothing was read or
+				// written since
+				long idle = c.getIdleTimeout();
+				if( idle > 0 && System.currentTimeMillis()-c.getLastActivity() < idle ) {
+					return;
+				}
 				// the server's rule is that an idle connection ends: the processor may say goodbye first
 				session.setCloseReason(SessionLog.REASON_IDLE);
 				inner.onIdle(c);
