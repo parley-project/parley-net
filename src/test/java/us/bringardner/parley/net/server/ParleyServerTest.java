@@ -1,0 +1,448 @@
+package us.bringardner.parley.net.server;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.util.Set;
+import java.util.function.BooleanSupplier;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import us.bringardner.parley.core.hub.HubConnection;
+import us.bringardner.parley.core.hub.HubDecoder;
+import us.bringardner.parley.core.hub.HubFrame;
+import us.bringardner.parley.core.hub.HubProcessor;
+import us.bringardner.parley.iam.AuthenticationResult;
+import us.bringardner.parley.iam.credential.PasswordCredential;
+import us.bringardner.parley.net.ServerTestSupport;
+
+/**
+ * ParleyServer: the same behaviour NioServer has for listeners, admission, the login limits and the idle time,
+ * on a hub. The processor is a line protocol (LOGIN, ECHO, STREAM).
+ */
+public class ParleyServerTest {
+
+	private static final int DELAY = 300;
+
+	private ParleyServer server;
+	private Set<Thread> threadsBefore;
+
+	@BeforeEach
+	public void remember() {
+		threadsBefore = Thread.getAllStackTraces().keySet();
+	}
+
+	@AfterEach
+	public void tearDown() throws Exception {
+		if( server != null ) {
+			server.stop(5000, false);
+			assertEquals(0, server.getConnectionCount(), "the server has no connections after it stopped");
+		}
+		// no thread of the server or of its hub is left
+		long end = System.currentTimeMillis()+5000;
+		String left = "";
+		while( System.currentTimeMillis() < end ) {
+			left = leftThreads();
+			if( left.isEmpty() ) {
+				break;
+			}
+			Thread.sleep(20);
+		}
+		assertEquals("", left, "threads left behind");
+	}
+
+	private String leftThreads() {
+		StringBuilder b = new StringBuilder();
+		for (Thread t : Thread.getAllStackTraces().keySet()) {
+			if( !threadsBefore.contains(t) && t.isAlive() && isOurs(t) ) {
+				b.append(t.getName()).append(' ');
+			}
+		}
+		return b.toString().trim();
+	}
+
+	private boolean isOurs(Thread t) {
+		String n = t.getName();
+		return n.startsWith("pserver-") || n.contains("reactor") || n.contains("Acceptor") || n.contains("hub") || n.contains("listener-retry");
+	}
+
+	/** LOGIN user password, ECHO text, SLEEP, STREAM (the next line is read from the input stream) */
+	private static HubProcessor lines(HubConnection connection, ParleySession session) {
+		connection.setDecoder(ParleyServerTest::line);
+		return new HubProcessor() {
+			@Override
+			public void onConnect(HubConnection c) {
+				send(c, "220 ready");
+			}
+
+			@Override
+			public void onMessage(HubConnection c, Object message) {
+				String[] words = message.toString().split(" ");
+				if( words[0].equals("LOGIN") && words.length == 3 ) {
+					AuthenticationResult result = session.authenticate(new PasswordCredential(words[1], words[2].toCharArray(), session.getRequester()));
+					send(c, result.getStatus() == AuthenticationResult.Status.AUTHENTICATED ? "200 ok" : "500 failed");
+				} else if( words[0].equals("REFUSE") ) {
+					session.refuseLogin("refused before the registry");
+					send(c, "500 refused");
+				} else if( words[0].equals("WHO") ) {
+					send(c, "200 "+(session.getPrincipal() == null ? "nobody" : session.getPrincipal().getName()));
+				} else {
+					send(c, "200 "+String.join(" ", words));
+				}
+			}
+
+			@Override
+			public void onTooManyLoginFailures(HubConnection c) {
+				send(c, "421 goodbye");
+			}
+
+			@Override
+			public void onIdle(HubConnection c) {
+				send(c, "421 idle");
+			}
+		};
+	}
+
+	private static HubFrame line(byte[] data, int length) {
+		for (int i = 0; i < length-1; i++) {
+			if( data[i] == '\r' && data[i+1] == '\n' ) {
+				return new HubFrame(new String(data, 0, i, StandardCharsets.UTF_8), i+2);
+			}
+		}
+		return null;
+	}
+
+	private static void send(HubConnection c, String text) {
+		try {
+			c.write((text+"\r\n").getBytes(StandardCharsets.UTF_8));
+		} catch (IOException e) {
+			throw new IllegalStateException(e);
+		}
+	}
+
+	private ParleyServer newServer() {
+		server = new ParleyServer(0, "pserver-"+System.nanoTime());
+		server.setProcessorFactory(ParleyServerTest::lines);
+		server.setUserRegistry(ServerTestSupport.registry("alice, secret, echo"));
+		server.setMaxLoginAttempts(3);
+		server.setLoginFailureDelay(DELAY);
+		return server;
+	}
+
+	private Socket connect(ParleyServer s) throws IOException {
+		Socket socket = new Socket("localhost", s.getLocalPort());
+		socket.setSoTimeout(5000);
+		return socket;
+	}
+
+	private Socket start(int loginTimeLimit) throws IOException {
+		newServer();
+		server.setLoginTimeLimit(loginTimeLimit);
+		server.startAndWait(5000);
+		return connect(server);
+	}
+
+	private static BufferedReader reader(Socket socket) throws IOException {
+		return new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
+	}
+
+	private static String send(Socket socket, BufferedReader in, String line) throws IOException {
+		OutputStream out = socket.getOutputStream();
+		out.write((line+"\r\n").getBytes(StandardCharsets.UTF_8));
+		out.flush();
+		return in.readLine();
+	}
+
+	private static long timedLogin(Socket socket, BufferedReader in, String password, String expected) throws IOException {
+		long start = System.currentTimeMillis();
+		assertEquals(expected, send(socket, in, "LOGIN alice "+password));
+		return System.currentTimeMillis()-start;
+	}
+
+	private static void waitFor(BooleanSupplier condition, String what) throws InterruptedException {
+		long end = System.currentTimeMillis()+5000;
+		while( !condition.getAsBoolean() ) {
+			assertTrue(System.currentTimeMillis() < end, "timed out waiting for "+what);
+			Thread.sleep(10);
+		}
+	}
+
+	@Test
+	public void servesAConnectionAndListsIt() throws Exception {
+		try (Socket socket = start(0)) {
+			BufferedReader in = reader(socket);
+			assertEquals("220 ready", in.readLine());
+			assertEquals("200 ECHO hi", send(socket, in, "ECHO hi"));
+			assertEquals("200 nobody", send(socket, in, "WHO"));
+			timedLogin(socket, in, "secret", "200 ok");
+			assertEquals("200 alice", send(socket, in, "WHO"));
+			assertEquals(1, server.getConnectionCount());
+			assertEquals(1, server.getConnectionList().size());
+			assertEquals("alice", server.getConnectionList().get(0).getUser());
+			assertEquals(1, server.getListenerInfo().get(0).getConnections());
+		}
+		waitFor(() -> server.getConnectionCount() == 0, "the connection to be forgotten");
+		assertEquals(0, server.getListenerInfo().get(0).getConnections());
+	}
+
+	@Test
+	public void refusalsAreHeldAndCounted() throws Exception {
+		try (Socket socket = start(0)) {
+			BufferedReader in = reader(socket);
+			assertEquals("220 ready", in.readLine());
+			assertTrue(timedLogin(socket, in, "wrong", "500 failed") >= DELAY-20, "held");
+			assertTrue(timedLogin(socket, in, "wrong", "500 failed") >= DELAY-20);
+			assertTrue(timedLogin(socket, in, "secret", "200 ok") < DELAY, "not held");
+			timedLogin(socket, in, "wrong", "500 failed");
+			timedLogin(socket, in, "wrong", "500 failed");
+			assertEquals("200 ECHO still here", send(socket, in, "ECHO still here"));
+		}
+	}
+
+	@Test
+	public void pipelinedGuessesWaitEachTime() throws Exception {
+		try (Socket socket = start(0)) {
+			BufferedReader in = reader(socket);
+			assertEquals("220 ready", in.readLine());
+			long start = System.currentTimeMillis();
+			OutputStream out = socket.getOutputStream();
+			out.write("LOGIN alice a\r\nLOGIN alice b\r\n".getBytes(StandardCharsets.UTF_8));
+			out.flush();
+			assertEquals("500 failed", in.readLine());
+			assertEquals("500 failed", in.readLine());
+			assertTrue(System.currentTimeMillis()-start >= 2*DELAY-40, "each guess waited");
+		}
+	}
+
+	@Test
+	public void tooManyClosesAfterTheReply() throws Exception {
+		try (Socket socket = start(0)) {
+			BufferedReader in = reader(socket);
+			assertEquals("220 ready", in.readLine());
+			timedLogin(socket, in, "wrong", "500 failed");
+			timedLogin(socket, in, "wrong", "500 failed");
+			timedLogin(socket, in, "wrong", "500 failed");
+			assertEquals("421 goodbye", in.readLine());
+			assertNull(in.readLine(), "closed");
+		}
+	}
+
+	@Test
+	public void aRefusalByTheProtocolIsHeldAndCounted() throws Exception {
+		try (Socket socket = start(0)) {
+			BufferedReader in = reader(socket);
+			assertEquals("220 ready", in.readLine());
+			long start = System.currentTimeMillis();
+			assertEquals("500 refused", send(socket, in, "REFUSE"));
+			assertTrue(System.currentTimeMillis()-start >= DELAY-20, "held");
+			timedLogin(socket, in, "wrong", "500 failed");
+			assertEquals("500 refused", send(socket, in, "REFUSE"));
+			assertEquals("421 goodbye", in.readLine());
+			assertNull(in.readLine(), "closed after the third refusal");
+		}
+	}
+
+	@Test
+	public void loginTimeLimit() throws Exception {
+		try (Socket socket = start(300)) {
+			BufferedReader in = reader(socket);
+			assertEquals("220 ready", in.readLine());
+			long start = System.currentTimeMillis();
+			assertNull(in.readLine(), "closed");
+			assertTrue(System.currentTimeMillis()-start < 3000);
+		}
+		server.stop(5000, false);
+		try (Socket socket = start(300)) {
+			BufferedReader in = reader(socket);
+			assertEquals("220 ready", in.readLine());
+			timedLogin(socket, in, "secret", "200 ok");
+			Thread.sleep(600);
+			assertEquals("200 ECHO logged in", send(socket, in, "ECHO logged in"), "stays open");
+		}
+	}
+
+	@Test
+	public void anIdleConnectionIsToldAndClosed() throws Exception {
+		newServer();
+		server.setMaxIdleTime(300);
+		server.startAndWait(5000);
+		try (Socket socket = connect(server)) {
+			BufferedReader in = reader(socket);
+			assertEquals("220 ready", in.readLine());
+			assertEquals("421 idle", in.readLine());
+			assertNull(in.readLine(), "closed");
+		}
+	}
+
+	@Test
+	public void theServersOwnLimitAnswersBusyAndGivesTheSlotBack() throws Exception {
+		newServer();
+		server.setMaxConnections(1);
+		server.startAndWait(5000);
+		try (Socket first = connect(server)) {
+			BufferedReader in = reader(first);
+			assertEquals("220 ready", in.readLine());
+			try (Socket second = connect(server)) {
+				// the busy reply, if the server has one, then closed: never the greeting
+				String got = reader(second).readLine();
+				assertTrue(got == null || !got.equals("220 ready"), "refused: "+got);
+			}
+			assertEquals(1, server.getConnectionCount());
+		}
+		waitFor(() -> server.getConnectionCount() == 0, "the first connection to be forgotten");
+		try (Socket third = connect(server)) {
+			assertEquals("220 ready", reader(third).readLine(), "the slot was given back");
+		}
+	}
+
+	@Test
+	public void anExtraListenerHasItsOwnLimit() throws Exception {
+		newServer();
+		ParleyListener extra = server.addListener("extra", 0, null, false);
+		extra.setMaxConnections(1);
+		server.startAndWait(5000);
+		assertEquals(2, server.getListenerInfo().size());
+		int port = extra.getLocalPort();
+		assertTrue(port > 0);
+		try (Socket a = new Socket("localhost", port)) {
+			a.setSoTimeout(5000);
+			assertEquals("220 ready", reader(a).readLine());
+			try (Socket b = new Socket("localhost", port)) {
+				b.setSoTimeout(5000);
+				String got = reader(b).readLine();
+				assertTrue(got == null || !got.equals("220 ready"), "refused: "+got);
+			}
+			// the server's own port is not limited by it
+			try (Socket c = connect(server)) {
+				assertEquals("220 ready", reader(c).readLine());
+			}
+		}
+	}
+
+	@Test
+	public void theListenersSettingOpensMorePorts() throws Exception {
+		newServer();
+		server.setListenersSetting("more,0,,false");
+		server.startAndWait(5000);
+		ParleyListener more = server.getListeners().get(1);
+		assertEquals("more", more.getName());
+		try (Socket a = new Socket("localhost", more.getLocalPort())) {
+			a.setSoTimeout(5000);
+			assertEquals("220 ready", reader(a).readLine());
+		}
+	}
+
+	@Test
+	public void aRequiredListenerThatCanNotOpenStopsTheStart() throws Exception {
+		try (ServerSocket taken = new ServerSocket(0)) {
+			newServer();
+			server.addListener("extra", taken.getLocalPort(), null, false);
+			try {
+				server.startAndWait(5000);
+			} catch (Exception e) {
+				// the start failed
+			}
+			assertNotNull(server.getStartupError(), "the start failed");
+			assertFalse(server.isRunning());
+			assertEquals(-1, server.getLocalPort(), "the server's own listener was closed again");
+		}
+	}
+
+	@Test
+	public void anOptionalListenerThatCanNotOpenIsOpenedWhenItCan() throws Exception {
+		int port;
+		ServerSocket taken = new ServerSocket(0);
+		try {
+			port = taken.getLocalPort();
+			newServer();
+			ParleyListener extra = server.addListener("extra", port, null, false);
+			extra.setRequired(false);
+			extra.setRetryInterval(200);
+			server.startAndWait(5000);
+			assertFalse(extra.isOpen(), "down");
+			try (Socket socket = connect(server)) {
+				assertEquals("220 ready", reader(socket).readLine(), "the server's own port works");
+			}
+		} finally {
+			taken.close();
+		}
+		waitFor(() -> server.getListeners().get(1).isOpen(), "the optional listener to open");
+		try (Socket socket = new Socket("localhost", port)) {
+			socket.setSoTimeout(5000);
+			assertEquals("220 ready", reader(socket).readLine());
+		}
+	}
+
+	@Test
+	public void stoppingClosesTheConnections() throws Exception {
+		Socket socket = start(0);
+		try {
+			BufferedReader in = reader(socket);
+			assertEquals("220 ready", in.readLine());
+			server.stop(5000, false);
+			assertNull(in.readLine(), "closed by the stop");
+			assertEquals(0, server.getConnectionCount());
+		} finally {
+			socket.close();
+		}
+	}
+
+	@Test
+	public void noProcessorFactoryIsAStartupError() throws Exception {
+		server = new ParleyServer(0, "pserver-"+System.nanoTime());
+		try {
+			server.startAndWait(5000);
+		} catch (Exception e) {
+			// expected
+		}
+		assertNotNull(server.getStartupError());
+	}
+
+	@Test
+	public void aProcessorCanTakeTheInputStream() throws Exception {
+		newServer();
+		HubDecoder d = ParleyServerTest::line;
+		server.setProcessorFactory((c, s) -> {
+			c.setDecoder(d);
+			return new HubProcessor() {
+				@Override
+				public void onMessage(HubConnection conn, Object message) {
+					try {
+						java.io.InputStream in = conn.getInputStream();
+						byte[] b = new byte[5];
+						int n = 0;
+						while( n < b.length ) {
+							int r = in.read(b, n, b.length-n);
+							if( r < 0 ) {
+								break;
+							}
+							n += r;
+						}
+						send(conn, "GOT "+new String(b, 0, n, StandardCharsets.UTF_8));
+					} catch (IOException e) {
+						throw new IllegalStateException(e);
+					}
+				}
+			};
+		});
+		server.startAndWait(5000);
+		try (Socket socket = connect(server)) {
+			OutputStream out = socket.getOutputStream();
+			out.write("STREAM\r\nhello".getBytes(StandardCharsets.UTF_8));
+			out.flush();
+			assertEquals("GOT hello", reader(socket).readLine());
+		}
+	}
+}

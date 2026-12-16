@@ -364,6 +364,9 @@ public class ChannelHub extends BaseObject implements Hub {
 		HubProcessorFactory factory = l.factory != null ? l.factory : defaultFactory;
 		if (answer == HubAdmission.ADMITTED && factory == null) {
 			l.release();
+			if (o != null) {
+				o.admissionRevoked(l, remoteHost, remotePort);
+			}
 			answer = HubAdmission.NOT_ALLOWED;
 		}
 		if (answer != HubAdmission.ADMITTED) {
@@ -380,6 +383,9 @@ public class ChannelHub extends BaseObject implements Hub {
 			start(c, sc, l.isSecure());
 		} catch (IOException | RuntimeException e) {
 			l.release();
+			if (o != null) {
+				o.admissionRevoked(l, remoteHost, remotePort);
+			}
 			if (c != null) {
 				connections.remove(c);
 			}

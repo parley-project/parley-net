@@ -1,0 +1,709 @@
+package us.bringardner.parley.net.server;
+
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.UnknownHostException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.TimeUnit;
+
+import javax.net.ssl.SSLContext;
+
+import us.bringardner.parley.core.LogContext;
+import us.bringardner.parley.core.hub.Hub;
+import us.bringardner.parley.core.hub.HubAdmission;
+import us.bringardner.parley.core.hub.HubConnection;
+import us.bringardner.parley.core.hub.HubListener;
+import us.bringardner.parley.core.hub.HubListenerSettings;
+import us.bringardner.parley.core.hub.HubOwner;
+import us.bringardner.parley.core.hub.HubProcessor;
+import us.bringardner.parley.core.hub.HubTlsProfile;
+import us.bringardner.parley.core.hub.Hubs;
+import us.bringardner.parley.core.setting.SettingDescriptor;
+import us.bringardner.parley.core.setting.SettingProblem;
+import us.bringardner.parley.core.setting.SettingType;
+import us.bringardner.parley.core.util.Durations;
+
+/**
+ * A server built on a {@link Hub}: it listens through the hub, and every connection it accepts is a
+ * {@link HubConnection} with a {@link HubProcessor} made by the {@link ParleyProcessorFactory}.
+ * Nothing here, and nothing in a processor, knows how the connections are made. A processor may use the connection's
+ * events (the way an {@link us.bringardner.parley.net.nio.INioHandler} does) or ask for its streams, or both in turn.
+ * <p>
+ * What every server needs is written once, here and in {@link ParleySession}: the listeners (the server's own and
+ * more, from code or the {@value #PROPERTY_LISTENERS} setting, each with its limit and whether the server can run
+ * without it), who may connect (the server's {@link #admit} and the per-listener limit), TLS, the login limits, the idle time,
+ * the log lines of a session, and the list of connections.
+ * <p>
+ * The hub is found with {@link Hubs} when the server starts, unless {@link #setHub} gave it one. A hub the server
+ * made is closed when the server stops; one it was given is left open (its listeners and the server's
+ * connections are closed). The server is the owner of its hub, so a hub serves one server.
+ */
+public class ParleyServer extends AbstractNetServer implements HubOwner {
+
+	public static final String PROPERTY_LISTENERS = "listeners";
+	public static final String PROPERTY_LISTENER_RETRY_INTERVAL = "listenerRetryInterval";
+	public static final long DEFAULT_LISTENER_RETRY_INTERVAL = 60000;
+
+	private volatile ParleyProcessorFactory processorFactory;
+	private volatile Hub hub;
+	private volatile boolean ownHub;
+
+	private volatile String listenersSetting;
+	private volatile long listenerRetryInterval = -1;
+	private final List<ParleyListener> addedListeners = new CopyOnWriteArrayList<ParleyListener>();
+	private volatile List<ParleyListener> listeners = Collections.emptyList();
+
+	private final Map<Long, ParleySession> sessions = new ConcurrentHashMap<Long, ParleySession>();
+	private final Object stopLock = new Object();
+	private volatile ScheduledExecutorService retryTimer;
+
+	public ParleyServer() {
+	}
+
+	public ParleyServer(int port) {
+		this();
+		setDefaultPort(port);
+	}
+
+	public ParleyServer(int port, String name) {
+		this(port);
+		setName(name);
+		if( name != null && !name.isEmpty() ) {
+			setPropertyPrefix(name);
+		}
+	}
+
+	public ParleyServer(int port, ParleyProcessorFactory factory) {
+		this(port);
+		setProcessorFactory(factory);
+	}
+
+	// ------------------------------------------------------------------ settings in code
+
+	/** @return what makes the processor of each connection */
+	public ParleyProcessorFactory getProcessorFactory() {
+		return processorFactory;
+	}
+
+	/** @param factory makes the processor of each connection, set before the server starts */
+	public void setProcessorFactory(ParleyProcessorFactory factory) {
+		this.processorFactory = factory;
+	}
+
+	/** @return the hub of the running server, or the one given by {@link #setHub}, else null */
+	public Hub getHub() {
+		return hub;
+	}
+
+	/**
+	 * @param hub the hub to use in place of the one {@link Hubs} finds when the server starts (null: find one).
+	 * The server becomes its owner and does not close it.
+	 */
+	public void setHub(Hub hub) {
+		if( isRunning() ) {
+			throw new IllegalStateException("Set the hub before the server starts");
+		}
+		this.hub = hub;
+		this.ownHub = false;
+	}
+
+	// ------------------------------------------------------------------ life cycle
+
+	@Override
+	public void stop() {
+		super.stop();
+		synchronized (stopLock) {
+			stopLock.notifyAll();
+		}
+	}
+
+	@Override
+	public void run() {
+		if( processorFactory == null ) {
+			logError("No processor factory defined.");
+			startupError = new IllegalStateException("No processor factory defined.");
+			return;
+		}
+		try {
+			open();
+		} catch (IOException | RuntimeException e) {
+			if( e instanceof ListenerOpenException ) {
+				logError(e.getMessage());
+			} else {
+				logError("Can't open server "+getName()+" on port "+getPort(), e);
+			}
+			startupError = e;
+			cleanup();
+			closeOwnUserRegistry();
+			return;
+		}
+		started = running = true;
+		logInfo("Server "+getName()+" is running on port "+getLocalPort()+".");
+		for (ParleyListener l : listeners) {
+			if( l.isOpen() && !ParleyListener.MAIN.equals(l.getName()) ) {
+				logListening(l, "is listening");
+			}
+		}
+		try {
+			synchronized (stopLock) {
+				while( !stopping ) {
+					stopLock.wait();
+				}
+			}
+		} catch (InterruptedException e) {
+			// stopping
+		} finally {
+			cleanup();
+			closeOwnUserRegistry();
+			running = false;
+			logInfo("Server "+getName()+" has stopped.");
+		}
+	}
+
+	private static final class ListenerOpenException extends IOException {
+		private static final long serialVersionUID = 1L;
+
+		ListenerOpenException(String message, Throwable cause) {
+			super(message, cause);
+		}
+	}
+
+	private void open() throws IOException {
+		List<ParleyListener> all;
+		try {
+			all = buildListeners();
+		} catch (IllegalArgumentException e) {
+			throw new ListenerOpenException("Can't start server "+getName()+": "+e.getMessage(), e);
+		}
+		listeners = all;
+		if( isSecure() ) {
+			// A missing key store or wrong password is a startup error, not a failed handshake later
+			getSSLContext();
+		}
+		Hub h = hub;
+		if( h == null ) {
+			h = Hubs.create(this);
+			ownHub = true;
+			hub = h;
+		} else {
+			h.setOwner(this);
+		}
+		// the server's own listener first, then the others in the order given. A failure to open the own
+		// listener, or a required one, ends the start: cleanup() closes the ones that opened, in reverse order.
+		for (int i = 0; i < all.size(); i++) {
+			ParleyListener l = all.get(i);
+			if( i == 0 ) {
+				openListener(l);
+				continue;
+			}
+			try {
+				openListener(l);
+			} catch (IOException | RuntimeException e) {
+				if( l.isRequired() ) {
+					throw new ListenerOpenException("Can't open listener "+l.describe()+" of server "+getName()+": "+e, e);
+				}
+				listenerDown(l, "Can't open optional listener "+l.describe()+" of server "+getName()+", going on without it", e);
+			}
+		}
+	}
+
+	private void openListener(ParleyListener l) throws IOException {
+		if( l.isSecure() ) {
+			// TLS that can't be used is found now, not at the first handshake
+			String problem = getTlsProblem();
+			if( problem != null ) {
+				throw new IOException("TLS can't be used: "+problem);
+			}
+		}
+		HubListenerSettings s = new HubListenerSettings(l.getPort())
+				.name(l.getName())
+				.secure(l.isSecure())
+				.maxConnections(l.getMaxConnections())
+				.factory(this::makeProcessor);
+		if( l.getBindAddress() != null ) {
+			s.bindAddress(l.getBindAddress().getHostAddress());
+		}
+		l.setHubListener(hub.listen(s));
+	}
+
+	private void closeListener(ParleyListener l) {
+		HubListener h = l.getHubListener();
+		l.setHubListener(null);
+		if( h != null ) {
+			h.close();
+		}
+	}
+
+	private void listenerDown(ParleyListener l, String message, Throwable cause) {
+		String failure = cause.getClass().getName()+": "+cause.getMessage();
+		if( l.markDown(failure, System.currentTimeMillis()) ) {
+			logError(message, cause);
+		} else {
+			logDebug(() -> message+": "+failure);
+		}
+		long interval = l.getRetryInterval();
+		if( interval > 0 && !stopping ) {
+			ScheduledExecutorService t = timer();
+			try {
+				t.schedule(() -> retryListener(l), interval, TimeUnit.MILLISECONDS);
+			} catch (RuntimeException e) {
+				// the timer is shut down: the server is stopping
+			}
+		}
+	}
+
+	private ScheduledExecutorService timer() {
+		synchronized (stopLock) {
+			ScheduledExecutorService t = retryTimer;
+			if( t == null ) {
+				ThreadFactory f = r -> {
+					Thread th = new Thread(r, getName()+"-listener-retry");
+					th.setDaemon(true);
+					return th;
+				};
+				t = Executors.newSingleThreadScheduledExecutor(f);
+				retryTimer = t;
+			}
+			return t;
+		}
+	}
+
+	private void retryListener(ParleyListener l) {
+		if( stopping || !running ) {
+			return;
+		}
+		try {
+			openListener(l);
+		} catch (IOException | RuntimeException e) {
+			closeListener(l);
+			listenerDown(l, "Can't open optional listener "+l.describe()+" of server "+getName()+", trying again in "
+					+Durations.format(l.getRetryInterval()), e);
+			return;
+		}
+		long was = l.markUp(System.currentTimeMillis());
+		logInfo("Listener "+l.getName()+" of server "+getName()+" is listening on "+where(l)+" again, it was down for "+Durations.format(was)+".");
+		if( stopping ) {
+			closeListener(l);
+		}
+	}
+
+	private void logListening(ParleyListener l, String what) {
+		logInfo("Listener "+l.getName()+" of server "+getName()+" "+what+" on "+where(l)+".");
+	}
+
+	private String where(ParleyListener l) {
+		return (l.getBindAddress() == null ? "*" : l.getBindAddress().getHostAddress())+":"+l.getLocalPort()+(l.isSecure() ? " (TLS)" : "");
+	}
+
+	private void cleanup() {
+		ScheduledExecutorService t;
+		synchronized (stopLock) {
+			t = retryTimer;
+			retryTimer = null;
+		}
+		if( t != null ) {
+			t.shutdownNow();
+		}
+		// the listeners close in the reverse of the order they opened, the server's own last
+		List<ParleyListener> all = listeners;
+		for (int i = all.size()-1; i >= 0; i--) {
+			closeListener(all.get(i));
+		}
+		for (ParleySession s : new ArrayList<ParleySession>(sessions.values())) {
+			s.getConnection().close();
+		}
+		Hub h = hub;
+		if( h != null && ownHub ) {
+			hub = null;
+			ownHub = false;
+			h.close();
+		}
+		sessions.clear();
+	}
+
+	// ------------------------------------------------------------------ the hub's owner
+
+	@Override
+	public HubAdmission admit(HubListener listener, String remoteHost, int remotePort) {
+		InetAddress client = address(remoteHost);
+		Admission admission = admit(client, client == null ? null : new java.net.InetSocketAddress(client, remotePort));
+		switch( admission ) {
+		case ADMITTED:
+			return HubAdmission.ADMITTED;
+		case BANNED:
+			return HubAdmission.BANNED;
+		case BUSY:
+			return HubAdmission.BUSY;
+		default:
+			return HubAdmission.NOT_ALLOWED;
+		}
+	}
+
+	@Override
+	public void admissionRevoked(HubListener listener, String remoteHost, int remotePort) {
+		releaseConnection(address(remoteHost));
+	}
+
+	@Override
+	public byte[] getBusyReply(HubListener listener) {
+		byte[] ret = busyReply();
+		return ret == null ? new byte[0] : ret;
+	}
+
+	@Override
+	public HubTlsProfile getTlsProfile(HubListener listener) {
+		if( getTlsProblem() != null ) {
+			return null;
+		}
+		final boolean clientAuth = isNeedClientAuth();
+		return new HubTlsProfile() {
+			@Override
+			public SSLContext getSslContext() {
+				try {
+					return ParleyServer.this.getSSLContext();
+				} catch (IOException e) {
+					throw new IllegalStateException("TLS can't be used: "+e.getMessage(), e);
+				}
+			}
+
+			@Override
+			public boolean isClientAuthRequired() {
+				return clientAuth;
+			}
+		};
+	}
+
+	private static InetAddress address(String host) {
+		try {
+			return host == null ? null : InetAddress.getByName(host);
+		} catch (UnknownHostException e) {
+			return null;
+		}
+	}
+
+	// ------------------------------------------------------------------ connections
+
+	/** Makes the session and the processor of a new connection: called by the hub, for every listener */
+	private HubProcessor makeProcessor(HubConnection connection) {
+		InetAddress client = address(connection.getRemoteHost());
+		String id = SessionLog.id(getName(), connection.getId());
+		ParleySession session = new ParleySession(this, connection, id, client, connection.getRemotePort());
+		HubProcessor inner = processorFactory.create(connection, session);
+		if( inner == null ) {
+			releaseConnection(client);
+			throw new IllegalStateException("The processor factory returned null");
+		}
+		sessions.put(connection.getId(), session);
+		long idle = getMaxIdleTime();
+		if( idle > 0 ) {
+			connection.setIdleTimeout(idle);
+		}
+		try (LogContext.Scope scope = session.enter()) {
+			logInfo(SessionLog.connected(session.getRemoteAddress()));
+		}
+		int limit = getLoginTimeLimit();
+		if( limit > 0 && isLoginRequired() ) {
+			session.startLoginLimit(limit);
+		}
+		return new SessionProcessor(session, inner);
+	}
+
+	/** Puts the session's ID in front of what is logged during every event, and does the server's part of the events */
+	private final class SessionProcessor implements HubProcessor {
+		private final ParleySession session;
+		private final HubProcessor inner;
+
+		SessionProcessor(ParleySession session, HubProcessor inner) {
+			this.session = session;
+			this.inner = inner;
+		}
+
+		@Override
+		public void onConnect(HubConnection c) {
+			try (LogContext.Scope scope = session.enter()) {
+				inner.onConnect(c);
+			}
+		}
+
+		@Override
+		public void onMessage(HubConnection c, Object message) {
+			try (LogContext.Scope scope = session.enter()) {
+				inner.onMessage(c, message);
+			}
+		}
+
+		@Override
+		public void onIdle(HubConnection c) {
+			try (LogContext.Scope scope = session.enter()) {
+				// the server's rule is that an idle connection ends: the processor may say goodbye first
+				session.setCloseReason(SessionLog.REASON_IDLE);
+				inner.onIdle(c);
+				c.closeAfterFlush();
+			}
+		}
+
+		@Override
+		public void onDeadline(HubConnection c) {
+			try (LogContext.Scope scope = session.enter()) {
+				if( session.isLoginLimitDue() ) {
+					logInfo("Login time limit reached, closing "+c);
+					session.setCloseReason(SessionLog.REASON_LOGIN_TIME_LIMIT);
+					c.close();
+					return;
+				}
+				inner.onDeadline(c);
+			}
+		}
+
+		@Override
+		public void onTooManyLoginFailures(HubConnection c) {
+			try (LogContext.Scope scope = session.enter()) {
+				inner.onTooManyLoginFailures(c);
+			}
+		}
+
+		@Override
+		public void onError(HubConnection c, Throwable error) {
+			try (LogContext.Scope scope = session.enter()) {
+				session.setCloseReason(error instanceof IOException ? SessionLog.REASON_CONNECTION_LOST : SessionLog.REASON_ERROR);
+				inner.onError(c, error);
+			}
+		}
+
+		@Override
+		public void onClose(HubConnection c) {
+			try (LogContext.Scope scope = session.enter()) {
+				try {
+					inner.onClose(c);
+				} finally {
+					String why = session.getCloseReason();
+					if( why == null && stopping ) {
+						why = SessionLog.REASON_SERVER_STOPPING;
+					}
+					logInfo(SessionLog.disconnected(why, System.currentTimeMillis()-session.getConnectTime()));
+					if( sessions.remove(c.getId(), session) ) {
+						releaseConnection(session.getClientAddress());
+					}
+				}
+			}
+		}
+	}
+
+	@Override
+	public int getConnectionCount() {
+		return sessions.size();
+	}
+
+	/** @return the sessions of the open connections (a copy) */
+	public List<ParleySession> getSessions() {
+		return new ArrayList<ParleySession>(sessions.values());
+	}
+
+	@Override
+	public List<ParleyConnection> getConnectionList() {
+		List<ParleyConnection> ret = new ArrayList<ParleyConnection>();
+		for (ParleySession s : sessions.values()) {
+			us.bringardner.parley.iam.ParleyPrincipal p = s.getPrincipal();
+			ret.add(new ParleyConnection(ParleyConnection.address(s.getRemoteAddress()), p == null ? null : p.getName(), s.getConnection().isSecure()));
+		}
+		return ret;
+	}
+
+	/** @return the port of the server's own listener, -1 while it is not open */
+	@Override
+	public int getLocalPort() {
+		List<ParleyListener> all = listeners;
+		return all.isEmpty() ? -1 : all.get(0).getLocalPort();
+	}
+
+	// ------------------------------------------------------------------ listeners
+
+	/**
+	 * Add a listener, before the server starts.
+	 * @param name letters, digits, - and _
+	 * @param port the port, 0 for any free port
+	 * @param bindAddress the address to bind to, null for all of them
+	 * @param secure true if connections are TLS from the first byte
+	 * @return the listener, to set its limit and whether the server can run without it
+	 */
+	public ParleyListener addListener(String name, int port, InetAddress bindAddress, boolean secure) {
+		if( isRunning() ) {
+			throw new IllegalStateException("Add listeners before the server starts");
+		}
+		checkListenerName(name);
+		checkListenerPort(name, port);
+		for (ParleyListener l : addedListeners) {
+			if( l.getName().equals(name) ) {
+				throw new IllegalArgumentException("The server already has a listener named "+name);
+			}
+		}
+		ParleyListener ret = new ParleyListener(this, name, port, bindAddress, secure);
+		addedListeners.add(ret);
+		return ret;
+	}
+
+	/** @return the listeners of the current (or last) start, the server's own first */
+	public List<ParleyListener> getListeners() {
+		return Collections.unmodifiableList(listeners);
+	}
+
+	@Override
+	public List<ListenerInfo> getListenerInfo() {
+		List<ListenerInfo> ret = new ArrayList<ListenerInfo>();
+		for (ParleyListener l : listeners) {
+			ret.add(l.getInfo());
+		}
+		return ret;
+	}
+
+	public long getListenerRetryInterval() {
+		if( listenerRetryInterval < 0 ) {
+			listenerRetryInterval = Math.max(0, getDuration(propertyName(PROPERTY_LISTENER_RETRY_INTERVAL), DEFAULT_LISTENER_RETRY_INTERVAL));
+		}
+		return listenerRetryInterval;
+	}
+
+	public void setListenerRetryInterval(long milliSeconds) {
+		this.listenerRetryInterval = Math.max(0, milliSeconds);
+	}
+
+	/** @return the {@value #PROPERTY_LISTENERS} setting: groups of name,port,address,secure */
+	public String getListenersSetting() {
+		String ret = listenersSetting;
+		if( ret == null ) {
+			ret = getProperty(propertyName(PROPERTY_LISTENERS));
+			ret = ret == null ? "" : ret.trim();
+			listenersSetting = ret;
+		}
+		return ret;
+	}
+
+	public void setListenersSetting(String setting) {
+		String value = setting == null ? "" : setting.trim();
+		parseListeners(value, new HashSet<String>());
+		this.listenersSetting = value;
+	}
+
+	private static void checkListenerName(String name) {
+		if( name == null || !name.matches("[A-Za-z0-9_-]+") ) {
+			throw new IllegalArgumentException("A listener's name is letters, digits, - and _, not '"+name+"'");
+		}
+		if( ParleyListener.MAIN.equals(name) ) {
+			throw new IllegalArgumentException("'"+ParleyListener.MAIN+"' is the name of the server's own listener");
+		}
+	}
+
+	private static void checkListenerPort(String name, int port) {
+		if( port < 0 || port > 65535 ) {
+			throw new IllegalArgumentException("Listener "+name+": the port "+port+" is not 0 to 65535");
+		}
+	}
+
+	private List<ParleyListener> buildListeners() {
+		List<ParleyListener> ret = new ArrayList<ParleyListener>();
+		ret.add(new ParleyListener(this, ParleyListener.MAIN, getPort(), getBindAddr(), isSecure()));
+		Set<String> names = new HashSet<String>();
+		names.add(ParleyListener.MAIN);
+		for (ParleyListener l : addedListeners) {
+			names.add(l.getName());
+			ret.add(l);
+		}
+		ret.addAll(parseListeners(getListenersSetting(), names));
+		return ret;
+	}
+
+	private List<ParleyListener> parseListeners(String text, Set<String> names) {
+		List<ParleyListener> ret = new ArrayList<ParleyListener>();
+		if( text == null || text.trim().isEmpty() ) {
+			return ret;
+		}
+		String[] f = text.split(",", -1);
+		if( f.length % 4 != 0 ) {
+			throw new IllegalArgumentException("The "+propertyName(PROPERTY_LISTENERS)+" setting is groups of name,port,address,secure; "
+					+f.length+" values is not a multiple of 4: '"+text+"'");
+		}
+		for (int i = 0; i < f.length; i += 4) {
+			String name = f[i].trim();
+			String where = "Listener "+(name.isEmpty() ? "number "+(i/4+1) : name)+" of the "+propertyName(PROPERTY_LISTENERS)+" setting";
+			try {
+				checkListenerName(name);
+			} catch (IllegalArgumentException e) {
+				throw new IllegalArgumentException(where+": "+e.getMessage());
+			}
+			if( !names.add(name) ) {
+				throw new IllegalArgumentException(where+": the name is used twice");
+			}
+			int port;
+			try {
+				port = Integer.parseInt(f[i+1].trim());
+			} catch (NumberFormatException e) {
+				throw new IllegalArgumentException(where+": the port '"+f[i+1].trim()+"' is not a number");
+			}
+			checkListenerPort(name, port);
+			String address = f[i+2].trim();
+			InetAddress bind = null;
+			if( !address.isEmpty() ) {
+				try {
+					bind = InetAddress.getByName(address);
+				} catch (UnknownHostException e) {
+					throw new IllegalArgumentException(where+": the address '"+address+"' is not known");
+				}
+			}
+			String secure = f[i+3].trim();
+			if( !secure.equalsIgnoreCase("true") && !secure.equalsIgnoreCase("false") ) {
+				throw new IllegalArgumentException(where+": secure is true or false, not '"+secure+"'");
+			}
+			ret.add(new ParleyListener(this, name, port, bind, Boolean.parseBoolean(secure)));
+		}
+		return ret;
+	}
+
+	@Override
+	public List<SettingProblem> validateSettings(Map<String, String> values) {
+		List<SettingProblem> ret = super.validateSettings(values);
+		String text = values.get(propertyName(PROPERTY_LISTENERS));
+		if( text != null && !text.trim().isEmpty() ) {
+			try {
+				parseListeners(text, new HashSet<String>(Collections.singleton(ParleyListener.MAIN)));
+			} catch (IllegalArgumentException e) {
+				ret.add(new SettingProblem(propertyName(PROPERTY_LISTENERS), e.getMessage()));
+			}
+		}
+		return ret;
+	}
+
+	@Override
+	public List<SettingDescriptor> getSettingDescriptors() {
+		List<SettingDescriptor> ret = super.getSettingDescriptors();
+		ret.add(SettingDescriptor.builder(PROPERTY_LISTENERS, SettingType.TEXT)
+				.label("More ports")
+				.description("Ports to listen on besides the server's own, as groups of name,port,address,secure with no spaces, "
+						+"for example tls,8883,,true for a TLS port on every address. An empty address is all of the machine's addresses. "
+						+"Each listener's maxConnections and optional can be set as listener.<name>.maxConnections and listener.<name>.optional.")
+				.advanced(true)
+				.setter(value -> setListenersSetting(value))
+				.getter(() -> getListenersSetting())
+				.build());
+		ret.add(SettingDescriptor.builder(PROPERTY_LISTENER_RETRY_INTERVAL, SettingType.TIME_SPAN)
+				.label("Retry a down listener")
+				.description("How long to wait before opening again an optional extra port that could not open or has failed. 0 never opens it again. "
+						+"A listener can have its own as listener.<name>.retryInterval.")
+				.defaultValue(Durations.format(DEFAULT_LISTENER_RETRY_INTERVAL))
+				.min(0)
+				.advanced(true)
+				.setter(value -> setListenerRetryInterval(Durations.parse(value)))
+				.getter(() -> Durations.format(getListenerRetryInterval()))
+				.build());
+		return ret;
+	}
+}
