@@ -168,9 +168,13 @@ public class ChannelHub extends BaseObject implements Hub {
 		ChannelListener l;
 		try {
 			ch.configureBlocking(false);
-			ch.setOption(StandardSocketOptions.SO_REUSEADDR, true);
+			ch.setOption(StandardSocketOptions.SO_REUSEADDR, settings.isReuseAddress());
+			if (settings.getReceiveBufferSize() > 0) {
+				// before binding, so it applies to the window of the accepted sockets
+				ch.setOption(StandardSocketOptions.SO_RCVBUF, settings.getReceiveBufferSize());
+			}
 			InetAddress bind = settings.getBindAddress() == null ? null : InetAddress.getByName(settings.getBindAddress());
-			ch.bind(new InetSocketAddress(bind, settings.getPort()));
+			ch.bind(new InetSocketAddress(bind, settings.getPort()), settings.getBacklog());
 			l = new ChannelListener(this, settings, ch);
 		} catch (IOException | RuntimeException e) {
 			IoUtils.closeQuietly(ch);
@@ -262,6 +266,11 @@ public class ChannelHub extends BaseObject implements Hub {
 			}
 		}
 
+		void post(Runnable task) {
+			tasks.add(task);
+			wakeup();
+		}
+
 		private void runTasks() {
 			Runnable t;
 			while ((t = tasks.poll()) != null) {
@@ -322,6 +331,32 @@ public class ChannelHub extends BaseObject implements Hub {
 		}
 	}
 
+	/** A listener whose accept failed stops accepting for a while, so a failure that repeats does not spin the acceptor */
+	private void pauseAccepting(ChannelListener l, long pause) {
+		SelectionKey k = l.key;
+		if (pause <= 0 || k == null) {
+			return;
+		}
+		try {
+			k.interestOps(0);
+			scheduler().schedule(() -> {
+				Acceptor a;
+				synchronized (this) {
+					a = acceptor;
+				}
+				if (a != null) {
+					a.post(() -> {
+						if (k.isValid() && l.isOpen()) {
+							k.interestOps(SelectionKey.OP_ACCEPT);
+						}
+					});
+				}
+			}, pause, java.util.concurrent.TimeUnit.MILLISECONDS);
+		} catch (CancelledKeyException | java.util.concurrent.RejectedExecutionException e) {
+			// closed meanwhile
+		}
+	}
+
 	private void acceptAll(ChannelListener l) {
 		for (;;) {
 			SocketChannel sc = null;
@@ -334,7 +369,9 @@ public class ChannelHub extends BaseObject implements Hub {
 			} catch (IOException | RuntimeException e) {
 				IoUtils.closeQuietly(sc);
 				if (l.isOpen() && !closed.get()) {
-					logError("Can't accept a connection on " + l, e);
+					long pause = l.settings.getAcceptErrorPause();
+					logError("Can't accept a connection on " + l + ", not accepting for " + pause + " ms", e);
+					pauseAccepting(l, pause);
 				}
 				return;
 			}
@@ -377,7 +414,12 @@ public class ChannelHub extends BaseObject implements Hub {
 		ChannelConnection c = null;
 		try {
 			sc.configureBlocking(false);
-			sc.setOption(StandardSocketOptions.TCP_NODELAY, true);
+			HubListenerSettings ls = l.settings;
+			sc.setOption(StandardSocketOptions.TCP_NODELAY, ls.isTcpNoDelay());
+			sc.setOption(StandardSocketOptions.SO_KEEPALIVE, ls.isKeepAlive());
+			if (ls.getSendBufferSize() > 0) {
+				sc.setOption(StandardSocketOptions.SO_SNDBUF, ls.getSendBufferSize());
+			}
 			c = new ChannelConnection(this, l, HubDirection.INBOUND, sc.getLocalAddress(), remote, null, events(),
 					scheduler());
 			start(c, sc, l.isSecure());

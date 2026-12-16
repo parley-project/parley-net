@@ -27,8 +27,11 @@ class ChannelListener implements HubListener {
 	private final AtomicInteger count = new AtomicInteger();
 	private final AtomicBoolean open = new AtomicBoolean(true);
 
+	final HubListenerSettings settings;
+
 	ChannelListener(ChannelHub hub, HubListenerSettings settings, ServerSocketChannel channel) throws IOException {
 		this.hub = hub;
+		this.settings = settings;
 		this.name = settings.getName();
 		this.bindAddress = settings.getBindAddress();
 		this.secure = settings.isSecure();

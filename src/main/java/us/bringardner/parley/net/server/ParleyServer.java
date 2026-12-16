@@ -54,6 +54,11 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 	public static final String PROPERTY_LISTENER_RETRY_INTERVAL = "listenerRetryInterval";
 	public static final long DEFAULT_LISTENER_RETRY_INTERVAL = 60000;
 
+	public static final String PROPERTY_RECEIVE_BUFFER_SIZE = "receiveBufferSize";
+	public static final String PROPERTY_SEND_BUFFER_SIZE = "sendBufferSize";
+
+	private volatile Integer receiveBufferSize;
+	private volatile Integer sendBufferSize;
 	private volatile ParleyProcessorFactory processorFactory;
 	private volatile Hub hub;
 	private volatile boolean ownHub;
@@ -115,6 +120,34 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 		}
 		this.hub = hub;
 		this.ownHub = false;
+	}
+
+	/** @return SO_RCVBUF in bytes for accepted sockets, 0 = the system's default: the value set, else the property, else 0 */
+	public int getReceiveBufferSize() {
+		Integer ret = receiveBufferSize;
+		if( ret == null ) {
+			ret = Math.max(0, getIntProperty(propertyName(PROPERTY_RECEIVE_BUFFER_SIZE), 0));
+			receiveBufferSize = ret;
+		}
+		return ret;
+	}
+
+	public void setReceiveBufferSize(int bytes) {
+		this.receiveBufferSize = bytes;
+	}
+
+	/** @return SO_SNDBUF in bytes for accepted sockets, 0 = the system's default: the value set, else the property, else 0 */
+	public int getSendBufferSize() {
+		Integer ret = sendBufferSize;
+		if( ret == null ) {
+			ret = Math.max(0, getIntProperty(propertyName(PROPERTY_SEND_BUFFER_SIZE), 0));
+			sendBufferSize = ret;
+		}
+		return ret;
+	}
+
+	public void setSendBufferSize(int bytes) {
+		this.sendBufferSize = bytes;
 	}
 
 	// ------------------------------------------------------------------ life cycle
@@ -229,6 +262,12 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 				.name(l.getName())
 				.secure(l.isSecure())
 				.maxConnections(l.getMaxConnections())
+				.backlog(getBacklog())
+				.reuseAddress(isReuseAddress())
+				.receiveBufferSize(getReceiveBufferSize())
+				.sendBufferSize(getSendBufferSize())
+				.tcpNoDelay(isTcpNoDelay())
+				.keepAlive(isKeepAlive())
 				.factory(this::makeProcessor);
 		if( l.getBindAddress() != null ) {
 			s.bindAddress(l.getBindAddress().getHostAddress());
@@ -685,6 +724,24 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 	@Override
 	public List<SettingDescriptor> getSettingDescriptors() {
 		List<SettingDescriptor> ret = super.getSettingDescriptors();
+		ret.add(SettingDescriptor.builder(PROPERTY_RECEIVE_BUFFER_SIZE, SettingType.WHOLE_NUMBER)
+				.label("Receive buffer size")
+				.description("SO_RCVBUF in bytes for accepted sockets. 0 uses the system's default.")
+				.defaultValue("0")
+				.min(0)
+				.advanced(true)
+				.setter(value -> setReceiveBufferSize(Integer.parseInt(value)))
+				.getter(() -> String.valueOf(getReceiveBufferSize()))
+				.build());
+		ret.add(SettingDescriptor.builder(PROPERTY_SEND_BUFFER_SIZE, SettingType.WHOLE_NUMBER)
+				.label("Send buffer size")
+				.description("SO_SNDBUF in bytes for accepted sockets. 0 uses the system's default.")
+				.defaultValue("0")
+				.min(0)
+				.advanced(true)
+				.setter(value -> setSendBufferSize(Integer.parseInt(value)))
+				.getter(() -> String.valueOf(getSendBufferSize()))
+				.build());
 		ret.add(SettingDescriptor.builder(PROPERTY_LISTENERS, SettingType.TEXT)
 				.label("More ports")
 				.description("Ports to listen on besides the server's own, as groups of name,port,address,secure with no spaces, "

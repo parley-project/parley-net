@@ -194,7 +194,7 @@ public class ParleyServerTest {
 			assertEquals(1, server.getListenerInfo().get(0).getConnections());
 		}
 		waitFor(() -> server.getConnectionCount() == 0, "the connection to be forgotten");
-		assertEquals(0, server.getListenerInfo().get(0).getConnections());
+		waitFor(() -> server.getListenerInfo().get(0).getConnections() == 0, "the listener to count it out");
 	}
 
 	@Test
@@ -443,6 +443,19 @@ public class ParleyServerTest {
 			out.write("STREAM\r\nhello".getBytes(StandardCharsets.UTF_8));
 			out.flush();
 			assertEquals("GOT hello", reader(socket).readLine());
+		}
+	}
+
+	@Test
+	public void theSocketSettingsGoToTheHub() throws Exception {
+		newServer();
+		server.setReceiveBufferSize(65536);
+		server.setSendBufferSize(65536);
+		server.startAndWait(5000);
+		try (Socket socket = connect(server)) {
+			BufferedReader in = reader(socket);
+			assertEquals("220 ready", in.readLine());
+			assertEquals("200 ECHO ok", send(socket, in, "ECHO ok"));
 		}
 	}
 }
