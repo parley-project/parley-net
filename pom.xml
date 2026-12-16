@@ -171,6 +171,15 @@
 			<version>${project.version}</version>
 		</dependency>
 
+		<!-- HubConformanceTest: what every hub must do; ChannelHubConformanceTest runs it against the channel hub -->
+		<dependency>
+			<groupId>us.bringardner.parley</groupId>
+			<artifactId>parley-core</artifactId>
+			<version>${project.version}</version>
+			<type>test-jar</type>
+			<scope>test</scope>
+		</dependency>
+
 		<!-- The tests' logger: ParleyLogger, so no third-party logging library is needed (parent's surefire
 		     configuration sets the level). Test scope only: libraries never bring a logger of their own. -->
 		<dependency>
