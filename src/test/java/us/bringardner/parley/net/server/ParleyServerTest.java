@@ -331,6 +331,18 @@ public class ParleyServerTest {
 		}
 	}
 
+	/** the listeners setting is read and checked, but an application is not offered it as one of the server's descriptions */
+	@Test
+	public void theListenersSettingHasNoDescriptorButIsStillChecked() throws Exception {
+		newServer();
+		for (us.bringardner.parley.core.setting.SettingDescriptor d : server.getSettingDescriptors()) {
+			assertFalse(d.getKey().equals(ParleyServer.PROPERTY_LISTENERS), "listeners is not described");
+		}
+		String name = server.propertyName(ParleyServer.PROPERTY_LISTENERS);
+		assertEquals(1, server.validateSettings(java.util.Map.of(name, "not,enough")).size(), "a bad value is still refused");
+		assertEquals(0, server.validateSettings(java.util.Map.of(name, "more,0,,false")).size());
+	}
+
 	@Test
 	public void theListenersSettingOpensMorePorts() throws Exception {
 		newServer();

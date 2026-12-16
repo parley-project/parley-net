@@ -748,15 +748,6 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 				.setter(value -> setSendBufferSize(Integer.parseInt(value)))
 				.getter(() -> String.valueOf(getSendBufferSize()))
 				.build());
-		ret.add(SettingDescriptor.builder(PROPERTY_LISTENERS, SettingType.TEXT)
-				.label("More ports")
-				.description("Ports to listen on besides the server's own, as groups of name,port,address,secure with no spaces, "
-						+"for example tls,8883,,true for a TLS port on every address. An empty address is all of the machine's addresses. "
-						+"Each listener's maxConnections and optional can be set as listener.<name>.maxConnections and listener.<name>.optional.")
-				.advanced(true)
-				.setter(value -> setListenersSetting(value))
-				.getter(() -> getListenersSetting())
-				.build());
 		ret.add(SettingDescriptor.builder(PROPERTY_LISTENER_RETRY_INTERVAL, SettingType.TIME_SPAN)
 				.label("Retry a down listener")
 				.description("How long to wait before opening again an optional extra port that could not open or has failed. 0 never opens it again. "
