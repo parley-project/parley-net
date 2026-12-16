@@ -332,16 +332,32 @@ public class ParleyServerTest {
 		}
 	}
 
-	/** the listeners setting is read and checked, but an application is not offered it as one of the server's descriptions */
+	/** the listeners setting is one an application is offered: a list of records, one for each port */
 	@Test
-	public void theListenersSettingHasNoDescriptorButIsStillChecked() throws Exception {
+	public void theListenersSettingIsDescribedAsRecordsOfPorts() throws Exception {
 		newServer();
+		us.bringardner.parley.core.setting.SettingDescriptor listeners = null;
 		for (us.bringardner.parley.core.setting.SettingDescriptor d : server.getSettingDescriptors()) {
-			assertFalse(d.getKey().equals(ParleyServer.PROPERTY_LISTENERS), "listeners is not described");
+			if( d.getKey().equals(ParleyServer.PROPERTY_LISTENERS) ) {
+				listeners = d;
+			}
 		}
+		assertNotNull(listeners, "listeners is described");
+		assertEquals(us.bringardner.parley.core.setting.SettingType.RECORDS, listeners.getType());
+		java.util.List<String> keys = new java.util.ArrayList<String>();
+		for (us.bringardner.parley.core.setting.SettingDescriptor f : listeners.getFields()) {
+			keys.add(f.getKey());
+		}
+		assertEquals(java.util.List.of("name", "port", "address", "secure", "maxConnections", "required", "retryInterval"), keys);
+		// it gives and takes the value the server reads
+		listeners.apply("name=more,port=0;name=two,port=0,maxConnections=3");
+		assertEquals("name=more,port=0;name=two,port=0,maxConnections=3", listeners.currentValue());
 		String name = server.propertyName(ParleyServer.PROPERTY_LISTENERS);
-		assertEquals(1, server.validateSettings(java.util.Map.of(name, "not,enough")).size(), "a bad value is still refused");
-		assertEquals(0, server.validateSettings(java.util.Map.of(name, "more,0,,false")).size());
+		assertEquals(1, server.validateSettings(java.util.Map.of(name, "not,enough")).size(), "a bad value is refused once");
+		assertEquals(1, server.validateSettings(java.util.Map.of(name, "name=a")).size(), "a record without a port is refused once");
+		assertEquals(1, server.validateSettings(java.util.Map.of(name, "name=main,port=1")).size(), "the server's own name can't be used");
+		assertEquals(0, server.validateSettings(java.util.Map.of(name, "more,0,,false")).size(), "the older form is still read");
+		assertEquals(0, server.validateSettings(java.util.Map.of(name, "name=more,port=0")).size());
 	}
 
 	@Test

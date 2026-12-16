@@ -2,6 +2,10 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Added (2026-12-16: ParleyServer describes its ports)
+
+- **`ParleyServer` describes the `listeners` setting again, as a list of records** (parley-core `SettingType.RECORDS`), one record for each port, with the fields `name`, `port`, `address`, `secure`, `maxConnections`, `required` and `retryInterval`, so an application that asks a server for its settings gets a table of ports to show and edit (the label is "Ports"). The value is the one the server already reads (`name=tls,port=8883,secure=true;name=lan,port=2121`), and the older four-field form is still read. A value that is wrong is reported once.
+
 ### Added (2026-12-16: ports of a ParleyServer, named and removable)
 
 - **`ParleyServer.removeListener(name)`** takes away a listener `addListener` added. Like `addListener` it works only while the

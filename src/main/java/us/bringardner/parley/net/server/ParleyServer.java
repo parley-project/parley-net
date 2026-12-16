@@ -852,7 +852,12 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 	public List<SettingProblem> validateSettings(Map<String, String> values) {
 		List<SettingProblem> ret = super.validateSettings(values);
 		String text = values.get(propertyName(PROPERTY_LISTENERS));
-		if( text != null && !text.trim().isEmpty() ) {
+		boolean said = false;
+		for (SettingProblem p : ret) {
+			said |= p.getKey().equals(propertyName(PROPERTY_LISTENERS));
+		}
+		// what the descriptor says is wrong with the ports is not said twice
+		if( !said && text != null && !text.trim().isEmpty() ) {
 			try {
 				parseListeners(text, new HashSet<String>(Collections.singleton(ParleyListener.MAIN)));
 			} catch (IllegalArgumentException e) {
@@ -865,6 +870,30 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 	@Override
 	public List<SettingDescriptor> getSettingDescriptors() {
 		List<SettingDescriptor> ret = super.getSettingDescriptors();
+		ret.add(SettingDescriptor.builder(PROPERTY_LISTENERS, SettingType.RECORDS)
+				.label("Ports")
+				.description("The ports the server listens on besides its own (which is one of the settings above): one record for each, "
+						+"each with its own address, TLS setting and limit. They are opened when the server starts.")
+				.fields(
+						SettingDescriptor.builder("name", SettingType.TEXT).label("Name")
+								.description("Letters, digits, - and _. The server's own port is called "+ParleyListener.MAIN+".").required(true).build(),
+						SettingDescriptor.builder("port", SettingType.WHOLE_NUMBER).label("Port")
+								.description("0 to 65535; 0 is any free port.").min(0).max(65535).required(true).build(),
+						SettingDescriptor.builder("address", SettingType.TEXT).label("Address")
+								.description("The address to listen on. Empty is all of them.").build(),
+						SettingDescriptor.builder("secure", SettingType.TRUE_FALSE).label("TLS")
+								.description("true if connections are TLS from the first byte.").defaultValue("false").build(),
+						SettingDescriptor.builder("maxConnections", SettingType.WHOLE_NUMBER).label("Most connections")
+								.description("The most connections the port accepts at once. Empty or 0 is no limit.").min(0).build(),
+						SettingDescriptor.builder("required", SettingType.TRUE_FALSE).label("Required")
+								.description("true: the server doesn't start if the port can't be opened. false: the server runs without it.")
+								.defaultValue("true").build(),
+						SettingDescriptor.builder("retryInterval", SettingType.TIME_SPAN).label("Try again after")
+								.description("For a port the server can run without: how long to wait before opening it again after it failed, such as 30s or 5m. 0 never.")
+								.min(0).build())
+				.setter(value -> setListenersSetting(value))
+				.getter(() -> getListenersSetting())
+				.build());
 		ret.add(SettingDescriptor.builder(PROPERTY_RECEIVE_BUFFER_SIZE, SettingType.WHOLE_NUMBER)
 				.label("Receive buffer size")
 				.description("SO_RCVBUF in bytes for accepted sockets. 0 uses the system's default.")
