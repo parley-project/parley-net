@@ -597,6 +597,28 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 		return ret;
 	}
 
+	/**
+	 * Remove a listener that {@link #addListener} added, before the server starts. The server's own listener
+	 * ({@value ParleyListener#MAIN}) can not be removed, and a port of the {@value #PROPERTY_LISTENERS} setting
+	 * is removed by changing the setting.
+	 * @param name the listener's name
+	 * @return true if it was removed, false if the server has no added listener of that name
+	 */
+	public boolean removeListener(String name) {
+		if( isRunning() ) {
+			throw new IllegalStateException("Remove listeners before the server starts");
+		}
+		if( ParleyListener.MAIN.equals(name) ) {
+			throw new IllegalArgumentException("'"+ParleyListener.MAIN+"' is the server's own listener and can not be removed");
+		}
+		for (ParleyListener l : addedListeners) {
+			if( l.getName().equals(name) ) {
+				return addedListeners.remove(l);
+			}
+		}
+		return false;
+	}
+
 	/** @return the listeners of the current (or last) start, the server's own first */
 	public List<ParleyListener> getListeners() {
 		return Collections.unmodifiableList(listeners);
@@ -622,7 +644,10 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 		this.listenerRetryInterval = Math.max(0, milliSeconds);
 	}
 
-	/** @return the {@value #PROPERTY_LISTENERS} setting: groups of name,port,address,secure */
+	/**
+	 * @return the {@value #PROPERTY_LISTENERS} setting: ports named as name=x,port=n,address=a,secure=b,maxConnections=n,required=b,
+	 * retryInterval=t, separated by ;. Only name and port are required. The older form, groups of name,port,address,secure, is still read.
+	 */
 	public String getListenersSetting() {
 		String ret = listenersSetting;
 		if( ret == null ) {
@@ -667,11 +692,121 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 		return ret;
 	}
 
+	/** the fields of a port in the named form of the setting */
+	private static final List<String> LISTENER_FIELDS = Collections.unmodifiableList(java.util.Arrays.asList(
+			"name", "port", "address", "secure", "maxConnections", "required", "retryInterval"));
+
+	/** the setting: ports named as name=x,port=n,... separated by ;, or the older groups of name,port,address,secure */
 	private List<ParleyListener> parseListeners(String text, Set<String> names) {
-		List<ParleyListener> ret = new ArrayList<ParleyListener>();
 		if( text == null || text.trim().isEmpty() ) {
-			return ret;
+			return new ArrayList<ParleyListener>();
 		}
+		return text.indexOf('=') >= 0 ? parseNamedListeners(text, names) : parseOldListeners(text, names);
+	}
+
+	private List<ParleyListener> parseNamedListeners(String text, Set<String> names) {
+		List<ParleyListener> ret = new ArrayList<ParleyListener>();
+		String[] ports = text.split(";", -1);
+		int number = 0;
+		for (String portText : ports) {
+			if( portText.trim().isEmpty() ) {
+				continue;
+			}
+			number++;
+			Map<String, String> f = new java.util.LinkedHashMap<String, String>();
+			String where = "Listener number "+number+" of the "+propertyName(PROPERTY_LISTENERS)+" setting";
+			for (String field : portText.split(",", -1)) {
+				int eq = field.indexOf('=');
+				if( eq < 0 ) {
+					throw new IllegalArgumentException(where+": '"+field.trim()+"' is not name=value");
+				}
+				String key = field.substring(0, eq).trim();
+				if( !LISTENER_FIELDS.contains(key) ) {
+					throw new IllegalArgumentException(where+": '"+key+"' is not one of "+String.join(", ", LISTENER_FIELDS));
+				}
+				if( f.put(key, field.substring(eq+1).trim()) != null ) {
+					throw new IllegalArgumentException(where+": "+key+" is given twice");
+				}
+			}
+			String name = f.get("name");
+			if( name == null || name.isEmpty() ) {
+				throw new IllegalArgumentException(where+": name is required");
+			}
+			where = "Listener "+name+" of the "+propertyName(PROPERTY_LISTENERS)+" setting";
+			try {
+				checkListenerName(name);
+			} catch (IllegalArgumentException e) {
+				throw new IllegalArgumentException(where+": "+e.getMessage());
+			}
+			if( !names.add(name) ) {
+				throw new IllegalArgumentException(where+": the name is used twice");
+			}
+			if( f.get("port") == null ) {
+				throw new IllegalArgumentException(where+": port is required");
+			}
+			ParleyListener l = listenerOf(where, name, f.get("port"), f.getOrDefault("address", ""), f.getOrDefault("secure", "false"));
+			String max = f.get("maxConnections");
+			if( max != null ) {
+				try {
+					int n = Integer.parseInt(max);
+					if( n < 0 ) {
+						throw new NumberFormatException();
+					}
+					l.setMaxConnections(n);
+				} catch (NumberFormatException e) {
+					throw new IllegalArgumentException(where+": maxConnections '"+max+"' is not a whole number, 0 or more");
+				}
+			}
+			String required = f.get("required");
+			if( required != null ) {
+				if( !required.equalsIgnoreCase("true") && !required.equalsIgnoreCase("false") ) {
+					throw new IllegalArgumentException(where+": required is true or false, not '"+required+"'");
+				}
+				l.setRequired(Boolean.parseBoolean(required));
+			}
+			String retry = f.get("retryInterval");
+			if( retry != null ) {
+				try {
+					l.setRetryInterval(Durations.parse(retry));
+				} catch (RuntimeException e) {
+					throw new IllegalArgumentException(where+": retryInterval '"+retry+"' is not a time span");
+				}
+			}
+			ret.add(l);
+		}
+		return ret;
+	}
+
+	private ParleyListener listenerOf(String where, String name, String portText, String address, String secure) {
+		int port;
+		try {
+			port = Integer.parseInt(portText.trim());
+		} catch (NumberFormatException e) {
+			throw new IllegalArgumentException(where+": the port '"+portText.trim()+"' is not a number");
+		}
+		try {
+			checkListenerPort(name, port);
+		} catch (IllegalArgumentException e) {
+			throw new IllegalArgumentException(where+": "+e.getMessage());
+		}
+		address = address.trim();
+		InetAddress bind = null;
+		if( !address.isEmpty() ) {
+			try {
+				bind = InetAddress.getByName(address);
+			} catch (UnknownHostException e) {
+				throw new IllegalArgumentException(where+": the address '"+address+"' is not known");
+			}
+		}
+		secure = secure.trim();
+		if( !secure.equalsIgnoreCase("true") && !secure.equalsIgnoreCase("false") ) {
+			throw new IllegalArgumentException(where+": secure is true or false, not '"+secure+"'");
+		}
+		return new ParleyListener(this, name, port, bind, Boolean.parseBoolean(secure));
+	}
+
+	private List<ParleyListener> parseOldListeners(String text, Set<String> names) {
+		List<ParleyListener> ret = new ArrayList<ParleyListener>();
 		String[] f = text.split(",", -1);
 		if( f.length % 4 != 0 ) {
 			throw new IllegalArgumentException("The "+propertyName(PROPERTY_LISTENERS)+" setting is groups of name,port,address,secure; "

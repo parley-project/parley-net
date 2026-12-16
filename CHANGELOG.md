@@ -2,6 +2,17 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Added (2026-12-16: ports of a ParleyServer, named and removable)
+
+- **`ParleyServer.removeListener(name)`** takes away a listener `addListener` added. Like `addListener` it works only while the
+  server is stopped (`IllegalStateException` when it runs). The server's own listener, `main`, can't be removed
+  (`IllegalArgumentException`). It returns false if the server has no added listener of that name. A port of the `listeners`
+  setting is removed by changing the setting.
+- **The `listeners` setting names its fields** (`ParleyServer` only): `name=tls,port=8883,secure=true;name=lan,port=2121,address=10.0.0.5,maxConnections=10,required=false,retryInterval=30s`.
+  Ports are separated by `;`, fields by `,`. Only `name` and `port` are required; `address` defaults to all, `secure` to false,
+  and `maxConnections`, `required` and `retryInterval` to what a listener has without them. **The older form
+  (`name,port,address,secure,...`) is still read**: a value with an `=` is the named form, one without is the older form.
+
 ### Added (2026-12-15: a non-blocking server on more than one port)
 
 - **Listeners** (`NioListener`, `NioServer.addListener`, the `listeners` setting): a `NioServer` can accept connections on

@@ -3,6 +3,7 @@ package us.bringardner.parley.net.server;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -354,6 +355,88 @@ public class ParleyServerTest {
 			a.setSoTimeout(5000);
 			assertEquals("220 ready", reader(a).readLine());
 		}
+	}
+
+	@Test
+	public void theNamedListenersSettingOpensMorePortsWithTheirOwnFields() throws Exception {
+		newServer();
+		server.setListenersSetting("name=one,port=0,maxConnections=1,required=false,retryInterval=5s; name=two,port=0,secure=false");
+		server.startAndWait(5000);
+		assertEquals(3, server.getListeners().size());
+		ParleyListener one = server.getListeners().get(1);
+		assertEquals("one", one.getName());
+		assertEquals(1, one.getMaxConnections());
+		assertFalse(one.isRequired());
+		assertEquals(5000, one.getRetryInterval());
+		ParleyListener two = server.getListeners().get(2);
+		assertEquals("two", two.getName());
+		assertEquals(0, two.getMaxConnections());
+		assertTrue(two.isRequired());
+		try (Socket a = new Socket("localhost", two.getLocalPort())) {
+			a.setSoTimeout(5000);
+			assertEquals("220 ready", reader(a).readLine());
+		}
+	}
+
+	@Test
+	public void theNamedListenersSettingIsChecked() throws Exception {
+		newServer();
+		String name = server.propertyName(ParleyServer.PROPERTY_LISTENERS);
+		String[] bad = {
+				"port=1",
+				"name=a",
+				"name=a,port=x",
+				"name=a,port=99999",
+				"name=a,port=1,secure=maybe",
+				"name=a,port=1,maxConnections=-1",
+				"name=a,port=1,required=sometimes",
+				"name=a,port=1,retryInterval=soon",
+				"name=a,port=1,colour=red",
+				"name=a,port=1,port=2",
+				"name=a,port=1;name=a,port=2",
+				"name=main,port=1",
+				"name=a,port=1,oops"
+		};
+		for (String value : bad) {
+			assertEquals(1, server.validateSettings(java.util.Map.of(name, value)).size(), "refused: "+value);
+		}
+		assertEquals(0, server.validateSettings(java.util.Map.of(name, "name=a,port=1;name=b,port=2,address=127.0.0.1,secure=true,maxConnections=3,required=false,retryInterval=1m")).size());
+		assertEquals(0, server.validateSettings(java.util.Map.of(name, "name=a,port=1;")).size(), "an empty port is skipped");
+	}
+
+	@Test
+	public void theOlderFourFieldFormIsStillRead() throws Exception {
+		newServer();
+		server.setListenersSetting("a,0,,false,b,0,,false");
+		assertEquals(0, server.validateSettings(java.util.Map.of(server.propertyName(ParleyServer.PROPERTY_LISTENERS), "a,0,,false,b,0,,false")).size());
+		server.startAndWait(5000);
+		assertEquals(3, server.getListeners().size());
+		assertEquals("b", server.getListeners().get(2).getName());
+	}
+
+	@Test
+	public void anAddedListenerCanBeRemovedBeforeTheServerStarts() throws Exception {
+		newServer();
+		server.addListener("gone", 0, null, false);
+		server.addListener("kept", 0, null, false);
+		assertFalse(server.removeListener("nothere"));
+		assertTrue(server.removeListener("gone"));
+		assertFalse(server.removeListener("gone"));
+		server.addListener("gone", 0, null, false);
+		assertTrue(server.removeListener("gone"));
+		server.startAndWait(5000);
+		assertEquals(2, server.getListeners().size());
+		assertEquals("kept", server.getListeners().get(1).getName());
+	}
+
+	@Test
+	public void theServersOwnListenerAndARunningServerKeepTheirListeners() throws Exception {
+		newServer();
+		assertThrows(IllegalArgumentException.class, () -> server.removeListener(ParleyListener.MAIN));
+		server.addListener("extra", 0, null, false);
+		server.startAndWait(5000);
+		assertThrows(IllegalStateException.class, () -> server.removeListener("extra"));
+		assertEquals(2, server.getListeners().size());
 	}
 
 	@Test
