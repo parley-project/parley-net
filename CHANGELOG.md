@@ -2,6 +2,12 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Added (2026-12-16: ServerManager, a process that runs servers for an administrator)
+
+- **`ServerManager`, `ServerManagerMBean` and `ServerManagerMain`** (package `us.bringardner.parley.net.server`, beside `ServerMain`). A *set-up* is one server of one type of server (the last part of its class name, found as `ParleyServer` services as parley-server-admin finds them), with a name, settings by full name, and on or off. The manager keeps each set-up in a folder (a `FileSource`, one `<id>.setup` file each), starts the ones that are on when the process starts, and offers, as an MXBean (`us.bringardner.parley:type=ServerManager`), plain data and calls: `serverTypes`, `describe`, `check`, `setups`, `setup`, `settings`, `create`, `change`, `delete`, `turnOn`, `turnOff`, `start`, `stop`, `restart`. A running server keeps its settings until it is restarted (`SetupInfo.isRestartNeeded`). Each start makes a new server, since a server's thread can't start twice. One set-up that can't start is FAILED with its error and the others run.
+- **`ServerManagerMain`** runs it as a process: a JMX connector on the loopback address only (default port 9020, `parley.manager.jmxPort`), open only to a user who holds the permission `parley-admin` in the user registry named by `parley.iam.registry` (no registry: the process does not start). Settings are `-D` options or `parley-manager.properties` in the settings folder; `parley.manager.folder` names where the set-ups are kept (default `manager` in the settings folder).
+- `ListenerInfo` can be rebuilt from JMX data (`@ConstructorProperties`), as the design in the Claude Doc "Parley Servers: Self-Description Design" (Q48) needs.
+
 ### Added (2026-12-16: ParleyServer describes its ports)
 
 - **`ParleyServer` describes the `listeners` setting again, as a list of records** (parley-core `SettingType.RECORDS`), one record for each port, with the fields `name`, `port`, `address`, `secure`, `maxConnections`, `required` and `retryInterval`, so an application that asks a server for its settings gets a table of ports to show and edit (the label is "Ports"). The value is the one the server already reads (`name=tls,port=8883,secure=true;name=lan,port=2121`), and the older four-field form is still read. A value that is wrong is reported once.

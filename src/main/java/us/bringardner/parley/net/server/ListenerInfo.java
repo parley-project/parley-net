@@ -42,6 +42,7 @@ public final class ListenerInfo {
 	 * @param maxConnections the most connections it may have, 0 for only the server's limit
 	 * @param connections the connections open now that came in on it
 	 */
+	@java.beans.ConstructorProperties({ "name", "address", "port", "secure", "open", "maxConnections", "connections" })
 	public ListenerInfo(String name, String address, int port, boolean secure, boolean open, int maxConnections, int connections) {
 		this.name = name;
 		this.address = address;
