@@ -130,8 +130,14 @@ public final class ServerManagerMain {
 		Map<String, Object> env = new HashMap<>();
 		env.put(JMXConnectorServer.AUTHENTICATOR, authenticator);
 		env.put(RMIConnectorServer.RMI_SERVER_SOCKET_FACTORY_ATTRIBUTE, loopback);
-		JMXConnectorServer connector = javax.management.remote.JMXConnectorServerFactory.newJMXConnectorServer(url(port), env, mbs);
+		// The connector is made and put in the registry by hand, not through a jndi: address: that needs the module
+		// jdk.naming.rmi, which a trimmed Java runtime (the one the servers run on) does not have. The address a client
+		// uses (url) is still the jndi one, which the full Java it connects with can read.
+		System.setProperty("java.rmi.server.hostname", InetAddress.getLoopbackAddress().getHostAddress());
+		javax.management.remote.rmi.RMIJRMPServerImpl impl = new javax.management.remote.rmi.RMIJRMPServerImpl(0, null, loopback, env);
+		JMXConnectorServer connector = new RMIConnectorServer(new JMXServiceURL("service:jmx:rmi://127.0.0.1"), env, impl, mbs);
 		connector.start();
+		rmi.rebind("manager", impl.toStub());
 		return new Connection(connector, rmi, port);
 	}
 
@@ -245,6 +251,8 @@ public final class ServerManagerMain {
 		if (ServerMain.printVersion("ServerManager", args)) {
 			return;
 		}
+		// every address the connector gives out is the loopback address, the only one it listens on
+		System.setProperty("java.rmi.server.hostname", InetAddress.getLoopbackAddress().getHostAddress());
 		us.bringardner.parley.net.FatalErrorHandler.install(true);
 		ServerMain.configure("ServerManager", args);
 		FileSource conf = ServerMain.confDir();
