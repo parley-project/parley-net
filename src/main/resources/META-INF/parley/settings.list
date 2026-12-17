@@ -42,3 +42,5 @@ parley.net.client.trustFile
 <server>.file
 parley.manager.folder
 parley.manager.jmxPort
+parley.manager.startedBy
+parley.admin.settings

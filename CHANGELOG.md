@@ -2,6 +2,12 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Added (2026-12-17: a manager that starts with no files)
+
+- **`-Dparley.admin.settings=<file>`** makes the manager keep nothing of its own on a disk: it reads the data store from the administration page's settings file, keeps its set-ups, its registry choice (`registry.properties`) and a file registry in the `manager` folder of that data store, and until a data store is chosen it runs nothing, writes nothing, and uses a registry that lives in memory, so the first person to sign in makes the first administrator. Without the setting the manager works as before (`parley-manager.properties`, `/etc/parley/manager`).
+- `isConfigured()`, `reloadStore()` (read where the data store is again, switch to the registry it holds, start what is on; primary-domain administrators only) and `getStartedBy()` (`system`, or `admin` with `-Dparley.manager.startedBy=admin`) on `ServerManagerMBean`.
+- A registry that was chosen but can't be started refuses everyone; it is never replaced by one that anyone could make the first administrator of.
+
 ### Added (2026-12-16: choosing the user registry, and the primary domain)
 
 - **The permission is the registry's own `admin`** (`ServerManagerMBean.ADMIN_PERMISSION`), not a made-up `parley-admin`. Users files and registries that gave `parley-admin` must give `admin` instead.

@@ -121,14 +121,19 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 		}
 	}
 
-	private final FileSource folder;
+	private volatile FileSource folder;
+	/** how the process was started: {@value #STARTED_BY_SYSTEM} unless the program that runs it says otherwise */
+	private volatile String startedBy = STARTED_BY_SYSTEM;
+	/** what makes the process read where its record is again, or null when it is told only once, as it starts */
+	private volatile java.util.concurrent.Callable<Boolean> storeReloader;
 	private volatile UserRegistry userRegistry;
 	private volatile RegistryAdmin registryAdmin = new RegistryAdmin(null, null, false);
 	private final Map<String, ServerType> types = new LinkedHashMap<>();
 	private final Map<String, Entry> entries = new LinkedHashMap<>();
 
 	/**
-	 * @param folder where the record is kept; made when the first set-up is kept
+	 * @param folder where the record is kept; made when the first set-up is kept. Null: there is no place for it yet, so
+	 *        there are no set-ups and none can be made until {@link #useFolder(FileSource)} gives one
 	 * @param serverTypes the types of server there are
 	 * @throws IOException if the record can't be read
 	 */
@@ -185,9 +190,75 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 	/** The name of the folder, inside the process's own, that holds the data of the set-ups */
 	static final String DATA_FOLDER = "data";
 
+	/** what {@link #getStartedBy()} says for a process the system started (a service, or a person at a prompt) */
+	public static final String STARTED_BY_SYSTEM = "system";
+	/** what {@link #getStartedBy()} says for a process the administration page started */
+	public static final String STARTED_BY_ADMIN = "admin";
+
+	/** what a refused call says while there is no place to keep the set-ups yet */
+	static final String NOT_CONFIGURED = "The data store has not been chosen yet";
+
+	private FileSource folder() {
+		FileSource f = folder;
+		if (f == null) {
+			throw new IllegalStateException(NOT_CONFIGURED);
+		}
+		return f;
+	}
+
 	@Override
 	public String getFolder() {
-		return folder.getAbsolutePath();
+		FileSource f = folder;
+		return f == null ? "" : f.getAbsolutePath();
+	}
+
+	@Override
+	public boolean isConfigured() {
+		return folder != null;
+	}
+
+	/**
+	 * Keep the set-ups in another folder from now on (or, with null, in none): what ran is stopped, and the record of the
+	 * new folder is read. Nothing is started.
+	 */
+	public void useFolder(FileSource newFolder) throws IOException {
+		synchronized (entries) {
+			stopAll();
+			entries.clear();
+			this.folder = newFolder;
+			load();
+		}
+	}
+
+	@Override
+	public String getStartedBy() {
+		return startedBy;
+	}
+
+	/** @param by {@value #STARTED_BY_SYSTEM} or {@value #STARTED_BY_ADMIN} */
+	public void setStartedBy(String by) {
+		this.startedBy = by == null || by.trim().isEmpty() ? STARTED_BY_SYSTEM : by.trim();
+	}
+
+	/** What {@link #reloadStore()} does, or null for a process that is told where its record is only as it starts. */
+	public void setStoreReloader(java.util.concurrent.Callable<Boolean> reloader) {
+		this.storeReloader = reloader;
+	}
+
+	@Override
+	public boolean reloadStore() {
+		RegistryAdmin.allowedOrRefuse(isPrimaryDomainAdministrator());
+		java.util.concurrent.Callable<Boolean> r = storeReloader;
+		if (r == null) {
+			return false;
+		}
+		try {
+			return Boolean.TRUE.equals(r.call());
+		} catch (RuntimeException e) {
+			throw e;
+		} catch (Exception e) {
+			throw new IllegalStateException("The data store can't be used: " + e.getMessage(), e);
+		}
 	}
 
 	@Override
@@ -196,7 +267,7 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 			throw new IllegalArgumentException("Not a set-up id: " + id);
 		}
 		try {
-			return folder.getChild(DATA_FOLDER).getChild(id).getAbsolutePath();
+			return folder().getChild(DATA_FOLDER).getChild(id).getAbsolutePath();
 		} catch (IOException e) {
 			throw new java.io.UncheckedIOException(e);
 		}
@@ -214,7 +285,7 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 		if (value == null || !value.equals(dataFolder(id))) {
 			return;
 		}
-		FileSource data = folder.getChild(DATA_FOLDER).getChild(id);
+		FileSource data = folder().getChild(DATA_FOLDER).getChild(id);
 		if (!data.isDirectory() && !data.mkdirs()) {
 			throw new IOException("Can't make the data folder " + data.getAbsolutePath());
 		}
@@ -223,10 +294,10 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 	// ------------------------------------------------------------------ the record
 
 	private void load() throws IOException {
-		if (!folder.exists()) {
+		if (folder == null || !folder.exists()) {
 			return;
 		}
-		FileSource[] files = folder.listFiles();
+		FileSource[] files = folder().listFiles();
 		if (files == null) {
 			return;
 		}
@@ -252,7 +323,7 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 
 	private Entry read(String id) throws IOException {
 		Properties p = new Properties();
-		try (InputStream in = folder.getChild(id + EXTENSION).getInputStream()) {
+		try (InputStream in = folder().getChild(id + EXTENSION).getInputStream()) {
 			p.load(new java.io.InputStreamReader(in, StandardCharsets.UTF_8));
 		}
 		String type = p.getProperty(KEY_TYPE);
@@ -278,11 +349,11 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 			e.settings.forEach((k, v) -> p.setProperty(SETTING_PREFIX + k, v));
 			java.io.StringWriter w = new java.io.StringWriter();
 			p.store(w, null);
-			if (!folder.exists() && !folder.mkdirs()) {
-				throw new IOException("Can't make " + folder);
+			if (!folder().exists() && !folder().mkdirs()) {
+				throw new IOException("Can't make " + folder());
 			}
-			FileSource file = folder.getChild(e.id + EXTENSION);
-			FileSource temp = folder.getChild("." + file.getName() + ".new");
+			FileSource file = folder().getChild(e.id + EXTENSION);
+			FileSource temp = folder().getChild("." + file.getName() + ".new");
 			try (OutputStream out = temp.getOutputStream()) {
 				out.write(w.toString().getBytes(StandardCharsets.UTF_8));
 			}
@@ -473,7 +544,7 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 			}
 			synchronized (entries) {
 				try {
-					FileSource file = folder.getChild(id + EXTENSION);
+					FileSource file = folder().getChild(id + EXTENSION);
 					if (file.exists() && !file.delete()) {
 						throw new IOException("Can't delete " + file);
 					}
@@ -669,12 +740,14 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 	@Override
 	public void createRegistry(String registryType, Map<String, String> settings, String admin, String password) {
 		RegistryAdmin.allowedOrRefuse(isPrimaryDomainAdministrator());
+		folder();
 		registryAdmin.create(registryType, settings, admin, password);
 	}
 
 	@Override
 	public synchronized void useRegistry(String registryType, Map<String, String> settings, String admin, String password) {
 		RegistryAdmin.allowedOrRefuse(isPrimaryDomainAdministrator());
+		folder();
 		UserRegistry made = registryAdmin.use(registryType, settings, admin, password);
 		UserRegistry old = userRegistry;
 		userRegistry = made;

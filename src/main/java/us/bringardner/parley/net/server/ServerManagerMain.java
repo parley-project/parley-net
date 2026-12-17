@@ -76,6 +76,25 @@ public final class ServerManagerMain {
 	/** The name of the user file the process makes in its own folder when no user registry is set */
 	public static final String DEFAULT_USER_FILE = "users.txt";
 
+	/**
+	 * The setting that names the administration page's settings file. With it the process keeps nothing of its own on a
+	 * disk: where it keeps the set-ups and which user registry it uses are read from the data store that file names, and
+	 * until an administrator has chosen a data store it runs nothing and writes nothing (see {@link #runWithAdminFiles}).
+	 */
+	public static final String PROPERTY_ADMIN_SETTINGS = "parley.admin.settings";
+
+	/** The setting that says who started the process ({@value ServerManager#STARTED_BY_ADMIN} or {@value ServerManager#STARTED_BY_SYSTEM}) */
+	public static final String PROPERTY_STARTED_BY = "parley.manager.startedBy";
+
+	/** the administration page's own name for its one setting, where the data store is (its {@code AdminSettings.DATA_STORE}) */
+	static final String ADMIN_DATA_STORE = "dataStore";
+
+	/** the folder of the data store that is the process's own */
+	static final String STORE_FOLDER = "manager";
+
+	/** the file, in the process's folder of the data store, that holds the registry choice */
+	static final String REGISTRY_FILE = "registry.properties";
+
 	private ServerManagerMain() {
 	}
 
@@ -376,6 +395,131 @@ public final class ServerManagerMain {
 		}
 	}
 
+	/**
+	 * The folder of the data store that is the process's own, read from the administration page's settings file.
+	 *
+	 * @return null while the settings file is not there or names no data store
+	 */
+	static FileSource storeFolder(FileSource adminSettings) throws IOException {
+		if (!adminSettings.exists()) {
+			return null;
+		}
+		Properties p = new Properties();
+		try (InputStream in = adminSettings.getInputStream()) {
+			p.load(new InputStreamReader(in, StandardCharsets.UTF_8));
+		}
+		String store = p.getProperty(ADMIN_DATA_STORE);
+		if (store == null || store.trim().isEmpty()) {
+			return null;
+		}
+		return FileSource.of(store.trim()).getChild(STORE_FOLDER);
+	}
+
+	/**
+	 * The user registry that the registry file holds, started, or null when there is no such file (no registry was chosen).
+	 * A registry that was chosen and can't be started refuses everyone, so that it is never replaced by one that anyone could
+	 * make the first administrator of.
+	 */
+	static UserRegistry storedRegistry(FileSource file) throws IOException {
+		if (!file.exists()) {
+			return null;
+		}
+		Properties p = new Properties();
+		try (InputStream in = file.getInputStream()) {
+			p.load(new InputStreamReader(in, StandardCharsets.UTF_8));
+		}
+		String prefix = UserRegistry.PROPERTY_REGISTRY + ".";
+		for (String name : System.getProperties().stringPropertyNames()) {
+			if (name.equals(UserRegistry.PROPERTY_REGISTRY) || name.startsWith(prefix)) {
+				System.clearProperty(name);
+			}
+		}
+		for (String name : p.stringPropertyNames()) {
+			System.setProperty(name, p.getProperty(name));
+		}
+		try {
+			return registry(null);
+		} catch (Exception e) {
+			System.err.println("ServerManager: the user registry can't be started, so no one is let in: " + e);
+			return new us.bringardner.parley.iam.registry.UnavailableUserRegistry(String.valueOf(e.getMessage()));
+		}
+	}
+
+	/**
+	 * Read where the data store is, and set the manager up to match: keep the set-ups in the data store's folder, use the
+	 * registry it holds, and start what is on. With no data store chosen the manager has no folder, runs nothing, and uses
+	 * a registry that lives in memory only, so the first person to sign in can make the first administrator and nothing
+	 * is written anywhere. A registry the manager already uses is kept when the data store holds none.
+	 */
+	static void applyAdminFiles(FileSource adminSettings, ServerManager manager) throws Exception {
+		FileSource folder = storeFolder(adminSettings);
+		manager.useFolder(folder);
+		if (folder == null) {
+			manager.setRegistrySettings(null, null, false);
+			if (manager.getUserRegistry() == null) {
+				manager.setUserRegistry(new us.bringardner.parley.iam.registry.BasicUserRegistry());
+			}
+			return;
+		}
+		FileSource file = folder.getChild(REGISTRY_FILE);
+		UserRegistry stored = storedRegistry(file);
+		manager.setRegistrySettings(file, folder, stored != null);
+		if (stored != null) {
+			UserRegistry old = manager.getUserRegistry();
+			manager.setUserRegistry(stored);
+			if (old != null) {
+				try {
+					old.close();
+				} catch (IOException | RuntimeException e) {
+					System.err.println("ServerManager: the old user registry did not close cleanly: " + e);
+				}
+			}
+		} else if (manager.getUserRegistry() == null) {
+			manager.setUserRegistry(new us.bringardner.parley.iam.registry.BasicUserRegistry());
+		}
+		manager.startAll();
+	}
+
+	/**
+	 * Run for an administration page that owns the files: see {@link #PROPERTY_ADMIN_SETTINGS}.
+	 */
+	static void runWithAdminFiles(FileSource adminSettings) throws Exception {
+		int port = Integer.getInteger(PROPERTY_JMX_PORT, DEFAULT_JMX_PORT);
+		ServerManager manager = new ServerManager(null, ServerManager.discover());
+		manager.setStartedBy(System.getProperty(PROPERTY_STARTED_BY));
+		manager.setStoreReloader(() -> {
+			applyAdminFiles(adminSettings, manager);
+			return true;
+		});
+		applyAdminFiles(adminSettings, manager);
+		Connection connection = open(manager, port, authenticator(manager::getUserRegistry));
+		System.out.println("ServerManager: " + (manager.isConfigured() ? manager.setups().size() + " set-ups" : "no data store yet")
+				+ ", JMX on 127.0.0.1:" + connection.getPort() + " for users who hold " + ServerManagerMBean.ADMIN_PERMISSION);
+		if (needsFirstAdministrator(manager.getUserRegistry())) {
+			System.out.println("ServerManager: there is no administrator yet. The first person to sign in on the administration page makes one.");
+		}
+		waitForEnd(connection, manager);
+	}
+
+	private static void waitForEnd(Connection connection, ServerManager manager) throws InterruptedException {
+		CountDownLatch done = new CountDownLatch(1);
+		Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+			try {
+				connection.close();
+			} catch (IOException e) {
+				// the process is ending
+			}
+			manager.stopAll();
+			try {
+				manager.getUserRegistry().close();
+			} catch (IOException | RuntimeException e) {
+				// the process is ending
+			}
+			done.countDown();
+		}, "ServerManager-shutdown"));
+		done.await();
+	}
+
 	public static void main(String[] args) throws Exception {
 		if (ServerMain.printVersion("ServerManager", args)) {
 			return;
@@ -384,6 +528,11 @@ public final class ServerManagerMain {
 		System.setProperty("java.rmi.server.hostname", InetAddress.getLoopbackAddress().getHostAddress());
 		us.bringardner.parley.net.FatalErrorHandler.install(true);
 		ServerMain.configure("ServerManager", args);
+		String adminSettings = System.getProperty(PROPERTY_ADMIN_SETTINGS);
+		if (adminSettings != null && !adminSettings.trim().isEmpty()) {
+			runWithAdminFiles(FileSource.of(adminSettings.trim()));
+			return;
+		}
 		FileSource conf = ServerMain.confDir();
 		readSettingsFile(conf);
 		String folderSetting = System.getProperty(PROPERTY_FOLDER);
@@ -409,21 +558,6 @@ public final class ServerManagerMain {
 		if (needsFirstAdministrator(manager.getUserRegistry())) {
 			System.out.println("ServerManager: there is no administrator yet. The first person to sign in on the administration page makes one.");
 		}
-		CountDownLatch done = new CountDownLatch(1);
-		Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-			try {
-				connection.close();
-			} catch (IOException e) {
-				// the process is ending
-			}
-			manager.stopAll();
-			try {
-				manager.getUserRegistry().close();
-			} catch (IOException e) {
-				// the process is ending
-			}
-			done.countDown();
-		}, "ServerManager-shutdown"));
-		done.await();
+		waitForEnd(connection, manager);
 	}
 }

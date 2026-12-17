@@ -38,6 +38,24 @@ public interface ServerManagerMBean {
 	String getFolder();
 
 	/**
+	 * @return false while the process has no place to keep its set-ups yet (an administrator has not chosen the data store):
+	 *         it runs nothing and keeps nothing on any disk, and the set-up calls are refused
+	 */
+	boolean isConfigured();
+
+	/**
+	 * Read where the data store is again (the administration page has just chosen or changed it), keep the set-ups there from
+	 * now on, use the user registry the data store holds, if it holds one, and start what is on. Only an administrator of the
+	 * primary domain may.
+	 *
+	 * @return false for a process that is told where its data is only as it starts (nothing was changed)
+	 */
+	boolean reloadStore();
+
+	/** @return who started the process: {@code system} (a service, or a person at a prompt) or {@code admin} (the administration page) */
+	String getStartedBy();
+
+	/**
 	 * @param id the id of a set-up
 	 * @return the full path of the folder a set-up's data can go in: {@code <folder>/data/<id>}. Nothing is made until
 	 *         the set-up starts with that path as its data store.
