@@ -20,6 +20,13 @@ import java.util.regex.Pattern;
 import us.bringardner.parley.core.setting.SettingDescriptor;
 import us.bringardner.parley.core.setting.SettingProblem;
 import us.bringardner.parley.files.FileSource;
+import us.bringardner.parley.iam.AuthenticationResult;
+import us.bringardner.parley.iam.AuthorizationResult;
+import us.bringardner.parley.iam.PrincipalChanges;
+import us.bringardner.parley.iam.Requester;
+import us.bringardner.parley.iam.UserRegistry;
+import us.bringardner.parley.iam.permission.BasicParleyPermission;
+import us.bringardner.parley.iam.ParleyPrincipal;
 import us.bringardner.parley.plugin.Plugins;
 
 /**
@@ -115,6 +122,7 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 	}
 
 	private final FileSource folder;
+	private volatile UserRegistry userRegistry;
 	private final Map<String, ServerType> types = new LinkedHashMap<>();
 	private final Map<String, Entry> entries = new LinkedHashMap<>();
 
@@ -594,6 +602,176 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 		for (Entry e : all) {
 			stop(e.id);
 		}
+	}
+
+	// ---- users of the process's own user registry ------------------------------------------------------------------
+
+	/**
+	 * The registry whose users {@link #users()}, {@link #addUser} and the rest change. The process gives it the one it
+	 * checks sign-ins against. Without one, those calls are refused.
+	 */
+	public void setUserRegistry(UserRegistry registry) {
+		this.userRegistry = registry;
+	}
+
+	/**
+	 * Does the registry hold a user, not turned off, who has {@value ServerManagerMBean#ADMIN_PERMISSION}?
+	 *
+	 * @return false also when the registry can't list its users or can't be read, since then nobody can say
+	 */
+	static boolean hasAdministrator(UserRegistry registry) {
+		try {
+			for (ParleyPrincipal p : registry.findPrincipals(null, UserRegistry.Kind.USER, 0)) {
+				if (isAdministrator(registry, p)) {
+					return true;
+				}
+			}
+		} catch (IOException | RuntimeException e) {
+			LOG.log(System.Logger.Level.WARNING, "Can't tell whether there is an administrator: " + e);
+		}
+		return false;
+	}
+
+	/** @return true if the registry has this user turned on and the user holds {@value ServerManagerMBean#ADMIN_PERMISSION} */
+	static boolean isAdministrator(UserRegistry registry, ParleyPrincipal user) {
+		try {
+			if (!registry.isEnabled(user)) {
+				return false;
+			}
+			Requester asker = Requester.withoutAddress(ServerManagerMain.LOGIN_SERVER_NAME)
+					.loggedIn(AuthenticationResult.authenticated(user, "manager"));
+			return registry.checkPermission(asker, new BasicParleyPermission(ADMIN_PERMISSION, null), null)
+					.getStatus() == AuthorizationResult.Status.ALLOWED;
+		} catch (IOException | RuntimeException e) {
+			return false;
+		}
+	}
+
+	/** @return true if there is a registry and it lets the process change it */
+	static boolean canChange(UserRegistry registry) {
+		try {
+			return registry != null && registry.canModify(UserRegistry.SUPER_USER);
+		} catch (IOException | RuntimeException e) {
+			return false;
+		}
+	}
+
+	private UserRegistry changeableRegistry() {
+		UserRegistry r = userRegistry;
+		if (!canChange(r)) {
+			throw new IllegalStateException("The user registry of this process can't be changed here");
+		}
+		return r;
+	}
+
+	/** Make every change in the set as the process itself; the registry may refuse a step with an IllegalArgumentException. */
+	private void change(UserRegistry r, PrincipalChanges changes) {
+		try {
+			if (!r.apply(UserRegistry.SUPER_USER, changes)) {
+				throw new IllegalStateException("The user registry of this process can't be changed here");
+			}
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		} finally {
+			changes.clear();
+		}
+	}
+
+	@Override
+	public boolean isUsersChangeable() {
+		return canChange(userRegistry);
+	}
+
+	@Override
+	public List<UserInfo> users() {
+		UserRegistry r = changeableRegistry();
+		try {
+			List<UserInfo> ret = new ArrayList<>();
+			for (ParleyPrincipal p : r.findPrincipals(null, UserRegistry.Kind.USER, 0)) {
+				boolean enabled = r.isEnabled(p);
+				ret.add(new UserInfo(p.getName(), enabled && isAdministrator(r, p), enabled));
+			}
+			return ret;
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
+	}
+
+	@Override
+	public void addUser(String name, String password, boolean administrator) {
+		UserRegistry r = changeableRegistry();
+		if (password == null || password.isEmpty()) {
+			throw new IllegalArgumentException("A password can't be empty");
+		}
+		char[] chars = password.toCharArray();
+		try {
+			PrincipalChanges changes = new PrincipalChanges().createUser(name).setPassword(name, chars);
+			if (administrator) {
+				changes.grant(name, new BasicParleyPermission(ADMIN_PERMISSION, null));
+			}
+			change(r, changes);
+		} finally {
+			java.util.Arrays.fill(chars, ' ');
+		}
+	}
+
+	@Override
+	public void changePassword(String name, String password) {
+		UserRegistry r = changeableRegistry();
+		if (password == null || password.isEmpty()) {
+			throw new IllegalArgumentException("A password can't be empty");
+		}
+		char[] chars = password.toCharArray();
+		try {
+			change(r, new PrincipalChanges().setPassword(requireUser(r, name), chars));
+		} finally {
+			java.util.Arrays.fill(chars, ' ');
+		}
+	}
+
+	@Override
+	public void removeUser(String name) {
+		UserRegistry r = changeableRegistry();
+		String user = requireUser(r, name);
+		synchronized (this) {
+			ParleyPrincipal p = findUser(r, user);
+			if (p != null && isAdministrator(r, p)) {
+				int others = 0;
+				try {
+					for (ParleyPrincipal o : r.findPrincipals(null, UserRegistry.Kind.USER, 0)) {
+						if (!o.getName().equals(user) && isAdministrator(r, o)) {
+							others++;
+						}
+					}
+				} catch (IOException e) {
+					throw new UncheckedIOException(e);
+				}
+				if (others == 0) {
+					throw new IllegalArgumentException("The last administrator can't be taken away: no one could manage the servers then");
+				}
+			}
+			change(r, new PrincipalChanges().delete(user));
+		}
+	}
+
+	private static ParleyPrincipal findUser(UserRegistry r, String name) {
+		try {
+			for (ParleyPrincipal p : r.findPrincipals(name, UserRegistry.Kind.USER, 0)) {
+				if (p.getName().equals(name)) {
+					return p;
+				}
+			}
+			return null;
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
+	}
+
+	private static String requireUser(UserRegistry r, String name) {
+		if (name == null || findUser(r, name) == null) {
+			throw new IllegalArgumentException("There is no user " + name);
+		}
+		return name;
 	}
 
 	@Override

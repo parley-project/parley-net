@@ -2,6 +2,12 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Added (2026-12-16: the first administrator, and users, through the manager)
+
+- **The first person to sign in makes the first administrator.** While the process's user registry can be changed and has no user who holds `parley-admin`, a JMX sign-in with a third credential, `ServerManagerMain.FIRST_ADMINISTRATOR`, makes that user from the name and password given, with `parley-admin`, and lets them in. It works once: when there is an administrator it is refused, and every refused sign-in says "Not let in". While there is none, a refused sign-in says `ServerManagerMain.NO_ADMINISTRATOR`, so an administration page can tell, with empty credentials, that the form for the first administrator is needed. A registry that can't be changed (or can't list its users) never offers it. The connector is on the loopback address, so only a program on that machine can do it.
+- **When no user registry is set, the process makes one**: a `FileUserRegistry` on `users.txt` in the manager's folder, made empty, with only its owner able to read it, if it is not there. A process with `parley.iam.registry` set uses that registry as before.
+- `ServerManagerMBean` has `isUsersChangeable()`, `users()`, `addUser(name, password, administrator)`, `changePassword(name, password)` and `removeUser(name)` for the process's own registry (`ServerManager.setUserRegistry`). The last administrator can't be removed. Passwords reach the registry as it hashes them; none is kept or logged.
+
 ### Changed (2026-12-16: every server describes the data store)
 
 - `AbstractNetServer.getSettingDescriptors()` now has the `dataStore` setting for every server, like any other setting, so an application can show and set it. A server that keeps no data in one starts without it. A server that added `dataStoreDescriptor()` itself no longer needs to (it would be listed twice): it was opt-in before.

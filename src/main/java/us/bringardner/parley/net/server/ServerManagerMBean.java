@@ -127,6 +127,76 @@ public interface ServerManagerMBean {
 	/** Stop a set-up's server if it is running, then start it with the settings kept now. */
 	void restart(String id);
 
+	/**
+	 * @return true when the process's user registry can be changed through {@link #users()}, {@link #addUser},
+	 *         {@link #changePassword} and {@link #removeUser}; false for a registry that can only be read (a directory
+	 *         service, say) or when the process has none that can be changed
+	 */
+	boolean isUsersChangeable();
+
+	/**
+	 * @return the users of the process's user registry, by name, those turned off included
+	 * @throws IllegalStateException if the registry can't be changed ({@link #isUsersChangeable()}), since a page that
+	 *         can't change it has no use for the list
+	 */
+	List<UserInfo> users();
+
+	/**
+	 * Make a user.
+	 *
+	 * @param name the user's name
+	 * @param password the user's password; not empty
+	 * @param administrator true to give the user {@value #ADMIN_PERMISSION}, which every call here needs
+	 * @throws IllegalArgumentException if the name is not usable or is taken, or the password is empty
+	 * @throws IllegalStateException if the registry can't be changed
+	 */
+	void addUser(String name, String password, boolean administrator);
+
+	/**
+	 * Give a user a new password.
+	 *
+	 * @throws IllegalArgumentException if there is no such user or the password is empty
+	 * @throws IllegalStateException if the registry can't be changed
+	 */
+	void changePassword(String name, String password);
+
+	/**
+	 * Take a user away.
+	 *
+	 * @throws IllegalArgumentException if there is no such user, or it is the last administrator (the process could
+	 *         then no longer be managed)
+	 * @throws IllegalStateException if the registry can't be changed
+	 */
+	void removeUser(String name);
+
+	/** One user of the process's user registry */
+	final class UserInfo {
+		private final String name;
+		private final boolean administrator;
+		private final boolean enabled;
+
+		@ConstructorProperties({ "name", "administrator", "enabled" })
+		public UserInfo(String name, boolean administrator, boolean enabled) {
+			this.name = name;
+			this.administrator = administrator;
+			this.enabled = enabled;
+		}
+
+		public String getName() {
+			return name;
+		}
+
+		/** @return true if the user holds {@value ServerManagerMBean#ADMIN_PERMISSION} (and is not turned off) */
+		public boolean isAdministrator() {
+			return administrator;
+		}
+
+		/** @return false if the registry has the user turned off, so they can't sign in */
+		public boolean isEnabled() {
+			return enabled;
+		}
+	}
+
 	/** One type of server the process has */
 	final class ServerTypeInfo {
 		private final String id;

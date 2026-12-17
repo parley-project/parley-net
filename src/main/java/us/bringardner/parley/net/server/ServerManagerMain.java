@@ -3,6 +3,7 @@ package us.bringardner.parley.net.server;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
@@ -26,6 +27,7 @@ import javax.security.auth.Subject;
 import us.bringardner.parley.files.FileSource;
 import us.bringardner.parley.iam.AuthenticationResult;
 import us.bringardner.parley.iam.AuthorizationResult;
+import us.bringardner.parley.iam.PrincipalChanges;
 import us.bringardner.parley.iam.Requester;
 import us.bringardner.parley.iam.UserRegistry;
 import us.bringardner.parley.iam.credential.PasswordCredential;
@@ -58,6 +60,21 @@ public final class ServerManagerMain {
 	public static final String SETTINGS_FILE = "parley-manager.properties";
 	/** the name logins are made under in the user registry ({@link Requester#getServerName()}) */
 	public static final String LOGIN_SERVER_NAME = "parley-server-manager";
+
+	/**
+	 * A third credential, after the user name and the password, that asks to make the first administrator: the registry
+	 * has none yet, and the person who connects with this chooses the name and password.
+	 */
+	public static final String FIRST_ADMINISTRATOR = "first-administrator";
+
+	/**
+	 * What a refused sign-in says while there is no administrator yet, in place of "Not let in", so a client that tries
+	 * with empty credentials can tell that the first administrator is to be made.
+	 */
+	public static final String NO_ADMINISTRATOR = "No administrator yet";
+
+	/** The name of the user file the process makes in its own folder when no user registry is set */
+	public static final String DEFAULT_USER_FILE = "users.txt";
 
 	private ServerManagerMain() {
 	}
@@ -165,40 +182,92 @@ public final class ServerManagerMain {
 	 * Let in the user who gives a name and password ({@code String[] {name, password}}, which is what JMX clients send as
 	 * their credentials) when the registry says the password is right and the user holds
 	 * {@value ServerManagerMBean#ADMIN_PERMISSION}.
+	 * <p>
+	 * While the registry can be changed and has no such user, a third credential, {@value #FIRST_ADMINISTRATOR}, makes
+	 * the first administrator from the name and password given, and lets that user in. It works once: from then on there
+	 * is an administrator, and it is refused. The connector is open to this machine only, so only a program on this
+	 * machine can do it. While there is no administrator, every other refused sign-in says {@value #NO_ADMINISTRATOR}.
 	 */
 	public static JMXAuthenticator authenticator(UserRegistry registry) {
 		return credentials -> {
 			String user = null;
 			char[] password = null;
-			if (credentials instanceof String[] && ((String[]) credentials).length == 2) {
-				user = ((String[]) credentials)[0];
-				password = ((String[]) credentials)[1] == null ? null : ((String[]) credentials)[1].toCharArray();
+			boolean first = false;
+			if (credentials instanceof String[]) {
+				String[] given = (String[]) credentials;
+				if (given.length == 2 || given.length == 3) {
+					user = given[0];
+					password = given[1] == null ? null : given[1].toCharArray();
+					first = given.length == 3 && FIRST_ADMINISTRATOR.equals(given[2]);
+				}
 			}
 			if (user == null || password == null) {
 				throw new SecurityException("A user name and password are needed");
 			}
-			Requester requester = Requester.withoutAddress(LOGIN_SERVER_NAME);
-			PasswordCredential credential = new PasswordCredential(user, password, requester);
-			AuthenticationResult result;
 			try {
-				result = registry.authenticate(credential);
+				if (first) {
+					makeFirstAdministrator(registry, user, password);
+				}
+				Requester requester = Requester.withoutAddress(LOGIN_SERVER_NAME);
+				PasswordCredential credential = new PasswordCredential(user, password, requester);
+				AuthenticationResult result;
+				try {
+					result = registry.authenticate(credential);
+				} finally {
+					credential.clear();
+				}
+				if (result.getStatus() != AuthenticationResult.Status.AUTHENTICATED) {
+					throw refused(registry);
+				}
+				AuthorizationResult allowed = registry.checkPermission(requester.loggedIn(result),
+						new BasicParleyPermission(ServerManagerMBean.ADMIN_PERMISSION, null), null);
+				if (allowed.getStatus() != AuthorizationResult.Status.ALLOWED) {
+					throw refused(registry);
+				}
+				Subject subject = new Subject();
+				subject.getPrincipals().add(new JMXPrincipal(result.getPrincipal().getName()));
+				return subject;
 			} finally {
-				credential.clear();
+				java.util.Arrays.fill(password, ' ');
 			}
-			if (result.getStatus() != AuthenticationResult.Status.AUTHENTICATED) {
-				slowDown();
-				throw new SecurityException("Not let in");
-			}
-			AuthorizationResult allowed = registry.checkPermission(requester.loggedIn(result),
-					new BasicParleyPermission(ServerManagerMBean.ADMIN_PERMISSION, null), null);
-			if (allowed.getStatus() != AuthorizationResult.Status.ALLOWED) {
-				slowDown();
-				throw new SecurityException("Not let in");
-			}
-			Subject subject = new Subject();
-			subject.getPrincipals().add(new JMXPrincipal(result.getPrincipal().getName()));
-			return subject;
 		};
+	}
+
+	/** @return true when there is no administrator and the registry can be changed, so the first one can be made */
+	public static boolean needsFirstAdministrator(UserRegistry registry) {
+		return ServerManager.canChange(registry) && !ServerManager.hasAdministrator(registry);
+	}
+
+	/** a refused sign-in, after the wait */
+	private static SecurityException refused(UserRegistry registry) {
+		slowDown();
+		return new SecurityException(needsFirstAdministrator(registry) ? NO_ADMINISTRATOR : "Not let in");
+	}
+
+	/** Make the user, with the permission, if and only if there is no administrator. */
+	private static void makeFirstAdministrator(UserRegistry registry, String user, char[] password) {
+		synchronized (registry) {
+			if (!needsFirstAdministrator(registry)) {
+				throw refused(registry);
+			}
+			if (user.trim().isEmpty() || password.length == 0) {
+				throw new SecurityException("A user name and password are needed");
+			}
+			PrincipalChanges changes = new PrincipalChanges().createUser(user).setPassword(user, password)
+					.grant(user, new BasicParleyPermission(ServerManagerMBean.ADMIN_PERMISSION, null));
+			try {
+				if (!registry.apply(UserRegistry.SUPER_USER, changes)) {
+					throw new SecurityException("Not let in");
+				}
+			} catch (IllegalArgumentException e) {
+				// a name the registry can't use, or one that is taken by a user who is not an administrator
+				throw new SecurityException(e.getMessage());
+			} catch (IOException e) {
+				throw new SecurityException("The user registry can't be changed now: " + e.getMessage());
+			} finally {
+				changes.clear();
+			}
+		}
 	}
 
 	/** a failed login waits, so guessing is slow */
@@ -216,10 +285,36 @@ public final class ServerManagerMain {
 	 * @throws IllegalStateException if none is named
 	 */
 	static UserRegistry registry() throws Exception {
+		return registry(null);
+	}
+
+	/**
+	 * The user registry the settings name ({@code parley.iam.registry}), started. When they name none, it is a
+	 * {@link FileUserRegistry} on {@value #DEFAULT_USER_FILE} in the folder, made empty with only its owner able to read
+	 * it if it is not there yet: a new process has no users, and the first person to sign in makes the first
+	 * administrator ({@link #FIRST_ADMINISTRATOR}).
+	 *
+	 * @param folder the process's own folder, or null for none (then a registry must be named)
+	 * @throws IllegalStateException if none is named and there is no folder
+	 */
+	static UserRegistry registry(FileSource folder) throws Exception {
 		String className = System.getProperty(UserRegistry.PROPERTY_REGISTRY);
 		if (className == null || className.trim().isEmpty()) {
-			throw new IllegalStateException("No user registry: set " + UserRegistry.PROPERTY_REGISTRY
-					+ ", so that only an administrator can manage servers");
+			if (folder == null) {
+				throw new IllegalStateException("No user registry: set " + UserRegistry.PROPERTY_REGISTRY
+						+ ", so that only an administrator can manage servers");
+			}
+			FileSource file = folder.getChild(DEFAULT_USER_FILE);
+			if (!file.exists()) {
+				folder.mkdirs();
+				try (OutputStream out = file.getOutputStream()) {
+					out.write("# The users of the server manager: name , password , permissions\n".getBytes(StandardCharsets.UTF_8));
+				}
+				ownerOnly(file);
+			}
+			FileUserRegistry made = new FileUserRegistry();
+			made.initialize(file);
+			return made;
 		}
 		Object made = Class.forName(className.trim()).getDeclaredConstructor().newInstance();
 		if (!(made instanceof UserRegistry)) {
@@ -228,6 +323,18 @@ public final class ServerManagerMain {
 		UserRegistry registry = (UserRegistry) made;
 		registry.initialize();
 		return registry;
+	}
+
+	/** only the owner can read or change the file; where the file system can't, it is left as it is */
+	private static void ownerOnly(FileSource file) {
+		try {
+			file.setGroupReadable(false);
+			file.setGroupWritable(false);
+			file.setOtherReadable(false);
+			file.setOtherWritable(false);
+		} catch (IOException | RuntimeException e) {
+			System.err.println("ServerManager: can't make " + file + " readable by its owner only: " + e);
+		}
 	}
 
 	/** Read the settings file, if there is one, as defaults under the command line and the -D options. */
@@ -257,23 +364,27 @@ public final class ServerManagerMain {
 		ServerMain.configure("ServerManager", args);
 		FileSource conf = ServerMain.confDir();
 		readSettingsFile(conf);
+		String folderSetting = System.getProperty(PROPERTY_FOLDER);
+		FileSource folder = folderSetting == null || folderSetting.trim().isEmpty() ? conf.getChild("manager")
+				: FileSource.of(folderSetting.trim());
 		UserRegistry registry;
 		try {
-			registry = registry();
+			registry = registry(folder);
 		} catch (Exception e) {
 			System.err.println("ServerManager can't start: " + e.getMessage());
 			System.exit(1);
 			return;
 		}
-		String folderSetting = System.getProperty(PROPERTY_FOLDER);
-		FileSource folder = folderSetting == null || folderSetting.trim().isEmpty() ? conf.getChild("manager")
-				: FileSource.of(folderSetting.trim());
 		int port = Integer.getInteger(PROPERTY_JMX_PORT, DEFAULT_JMX_PORT);
 		ServerManager manager = new ServerManager(folder, ServerManager.discover());
+		manager.setUserRegistry(registry);
 		int running = manager.startAll();
 		Connection connection = open(manager, port, authenticator(registry));
 		System.out.println("ServerManager: " + manager.setups().size() + " set-ups, " + running + " running, JMX on 127.0.0.1:"
 				+ connection.getPort() + " for users who hold " + ServerManagerMBean.ADMIN_PERMISSION);
+		if (needsFirstAdministrator(registry)) {
+			System.out.println("ServerManager: there is no administrator yet. The first person to sign in on the administration page makes one.");
+		}
 		CountDownLatch done = new CountDownLatch(1);
 		Runtime.getRuntime().addShutdownHook(new Thread(() -> {
 			try {
