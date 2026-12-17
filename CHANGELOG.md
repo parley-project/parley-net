@@ -2,6 +2,10 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Changed (2026-12-16: every server describes the data store)
+
+- `AbstractNetServer.getSettingDescriptors()` now has the `dataStore` setting for every server, like any other setting, so an application can show and set it. A server that keeps no data in one starts without it. A server that added `dataStoreDescriptor()` itself no longer needs to (it would be listed twice): it was opt-in before.
+
 ### Added (2026-12-16: the manager says where a set-up's data can go)
 
 - `ServerManagerMBean.getFolder()` is the full path of the process's own folder, and `dataFolder(id)` the path `<folder>/data/<id>`, where a set-up's data can go. An administrator that has no data store to give a server plugs this in, so nothing has to be made on the host first.

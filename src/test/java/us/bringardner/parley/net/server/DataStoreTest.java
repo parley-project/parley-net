@@ -49,6 +49,16 @@ public class DataStoreTest {
 		}
 	}
 
+	/** Decision (Dec 16 2026): the data store is described for every server, once, like any other setting */
+	@Test
+	public void testEveryServerDescribesTheDataStoreOnce() {
+		TestServer s = new TestServer();
+		long count = s.getSettingDescriptors().stream().filter(d -> d.getKey().equals(AbstractNetServer.PROPERTY_DATA_STORE)).count();
+		assertEquals(1, count);
+		assertEquals("", s.getSettingDescriptors().stream().filter(d -> d.getKey().equals(AbstractNetServer.PROPERTY_DATA_STORE))
+				.findFirst().get().currentValue(), "none until one is given");
+	}
+
 	@Test
 	public void testNoDataStoreByDefault() {
 		TestServer s = new TestServer();

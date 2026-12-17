@@ -114,8 +114,8 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 
 	/**
 	 * Property: where the server keeps its data, the DataStore: a {@code filesource:} URL or a path on the
-	 * default file system (see {@link #getDataStore()}). A server that keeps its data in a directory adds
-	 * {@link #dataStoreDescriptor()} to its settings; one that doesn't never shows it.
+	 * default file system (see {@link #getDataStore()}). Every server describes it ({@link #dataStoreDescriptor()}), like any
+	 * other setting, so an application can show and set it; a server that keeps no data in it starts without one.
 	 * @since 2.0.0
 	 */
 	public static final String PROPERTY_DATA_STORE = "dataStore";
@@ -343,8 +343,7 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 	}
 
 	/**
-	 * The setting for the DataStore, for a server that keeps its data in one to add in
-	 * {@link #getSettingDescriptors()}.
+	 * The setting for the DataStore. {@link #getSettingDescriptors()} has it for every server, so a server doesn't add it.
 	 *
 	 * @since 2.0.0
 	 */
@@ -352,7 +351,7 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 		return SettingDescriptor.builder(PROPERTY_DATA_STORE, SettingType.TEXT)
 				.label("Data store")
 				.description("Where the server keeps its data: a directory on any file system, as a path on the default file system "
-						+ "or a filesource: URL that names the file system and its connection settings. Empty: the server's own default.")
+						+ "or a filesource: URL that names the file system and its connection settings. Empty: the server has none, and one that needs a data store doesn't start.")
 				.defaultValue("")
 				.setter(value -> setDataStoreLocation(value))
 				.getter(() -> {
@@ -1091,6 +1090,7 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 	@Override
 	public List<SettingDescriptor> getSettingDescriptors() {
 		List<SettingDescriptor> ret = super.getSettingDescriptors();
+		ret.add(dataStoreDescriptor());
 		ret.add(SettingDescriptor.builder(PROPERTY_MAX_IDLE_TIME, SettingType.TIME_SPAN)
 				.label("Idle time")
 				.description("How long a connection may have no reads or writes before the server gives up on it. 0 means never.")
