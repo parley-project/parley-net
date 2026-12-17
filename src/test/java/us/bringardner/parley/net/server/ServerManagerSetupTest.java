@@ -111,6 +111,30 @@ public class ServerManagerSetupTest {
 	}
 
 	@Test
+	void aUsersFileThatIsNotThereIsMadeAndAnExistingUserIsNotChanged() throws Exception {
+		FileSource missing = dir.getChild("new-folder").getChild("users.txt");
+		System.setProperty(FileUserRegistry.PROPERTY_REGISTRY_FILE, missing.getAbsolutePath());
+		ByteArrayOutputStream said = new ByteArrayOutputStream();
+		assertNull(add("admin@example.com", "first-pw", said), said.toString());
+		assertTrue(FileSource.of(missing.getAbsolutePath()).exists(), "the users file and its folder are made");
+
+		assertNotNull(add("admin@example.com", "other-pw", said), "the user is already there");
+		UserRegistry registry = ServerManagerMain.registry();
+		try {
+			us.bringardner.parley.iam.credential.PasswordCredential credential = new us.bringardner.parley.iam.credential.PasswordCredential(
+					"admin@example.com", "first-pw".toCharArray(), us.bringardner.parley.iam.Requester.withoutAddress("test"));
+			try {
+				assertEquals(us.bringardner.parley.iam.AuthenticationResult.Status.AUTHENTICATED, registry.authenticate(credential).getStatus(),
+						"the first password still works");
+			} finally {
+				credential.clear();
+			}
+		} finally {
+			registry.close();
+		}
+	}
+
+	@Test
 	void anAdministratorIsRefusedForABadNameNoPasswordOrNoRegistry() throws Exception {
 		ByteArrayOutputStream said = new ByteArrayOutputStream();
 		assertNotNull(add("admin", "pw", said), "a name without a domain");

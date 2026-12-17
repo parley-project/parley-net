@@ -285,6 +285,31 @@ public final class ServerManagerMain {
 		return registry;
 	}
 
+	/**
+	 * When the settings name a users file ({@link FileUserRegistry}) that is not there yet, make it, empty, with the folders
+	 * above it: the first administrator is what puts the first user in it. A file that is there is left alone, and so is any
+	 * other kind of registry.
+	 */
+	private static void createUsersFile() throws Exception {
+		String className = System.getProperty(UserRegistry.PROPERTY_REGISTRY);
+		String path = System.getProperty(FileUserRegistry.PROPERTY_REGISTRY_FILE);
+		if (className == null || path == null || path.trim().isEmpty()
+				|| !FileUserRegistry.class.isAssignableFrom(Class.forName(className.trim()))) {
+			return;
+		}
+		FileSource file = FileSource.of(path.trim());
+		if (file.exists()) {
+			return;
+		}
+		FileSource parent = file.getParentFile();
+		if (parent != null && !parent.exists() && !parent.mkdirs()) {
+			throw new IOException("The folder " + parent + " for the users file can't be made");
+		}
+		if (!file.createNewFile()) {
+			throw new IOException("The users file " + file + " can't be made");
+		}
+	}
+
 	/** Read the settings file, if there is one, as defaults under the command line and the -D options. */
 	static void readSettingsFile(FileSource confDir) throws IOException {
 		FileSource file = confDir.getChild(SETTINGS_FILE);
@@ -334,6 +359,7 @@ public final class ServerManagerMain {
 			String domain = name.substring(at + 1);
 			UserRegistry registry;
 			try {
+				createUsersFile();
 				registry = registry();
 			} catch (Exception e) {
 				return "The user registry can't be started: " + e.getMessage();
