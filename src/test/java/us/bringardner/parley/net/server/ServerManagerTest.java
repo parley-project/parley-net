@@ -177,6 +177,52 @@ public class ServerManagerTest {
 	}
 
 	@Test
+	void theManagerSaysWhereItsFolderIsAndWhereASetupsDataCanGo() throws Exception {
+		String where = folder.getAbsolutePath();
+		assertEquals(where, manager.getFolder());
+		assertEquals(folder.getChild("data").getChild("one").getAbsolutePath(), manager.dataFolder("one"));
+		assertTrue(manager.dataFolder("one").startsWith(where));
+		// saying where makes nothing
+		assertFalse(folder.getChild("data").exists());
+		assertThrows(IllegalArgumentException.class, () -> manager.dataFolder("../x"));
+		assertThrows(IllegalArgumentException.class, () -> manager.dataFolder(null));
+	}
+
+	@Test
+	void aSetupWhoseDataStoreIsItsFolderGetsItWhenItStartsAndKeepsItAfter() throws Exception {
+		Map<String, String> m = settings("0");
+		m.put(new QuietServer().propertyName(AbstractNetServer.PROPERTY_DATA_STORE), manager.dataFolder("one"));
+		manager.create("one", "QuietServer", "First", m);
+		FileSource data = folder.getChild("data").getChild("one");
+		assertFalse(data.exists(), "nothing is made until it starts");
+		manager.start("one");
+		assertEquals("RUNNING", manager.setup("one").getState());
+		assertTrue(data.isDirectory());
+		assertEquals(data.getAbsolutePath(), manager.settings("one").get(new QuietServer().propertyName(AbstractNetServer.PROPERTY_DATA_STORE)));
+		manager.stop("one");
+		manager.delete("one");
+		assertTrue(data.isDirectory(), "the data is never taken away");
+		// a new manager still reads the set-ups and ignores the data folder
+		manager.close();
+		manager = open();
+		assertEquals(List.of(), manager.setups());
+	}
+
+	@Test
+	void aDataStoreSomewhereElseIsNotMadeByTheManager() throws Exception {
+		FileSource elsewhere = TestFiles.local(tempDir).getChild("elsewhere");
+		Map<String, String> m = settings("0");
+		m.put(new QuietServer().propertyName(AbstractNetServer.PROPERTY_DATA_STORE), elsewhere.getAbsolutePath());
+		manager.create("one", "QuietServer", "First", m);
+		try {
+			manager.start("one");
+		} catch (IllegalStateException e) {
+			// a server may refuse a folder that isn't there; the manager did not make it
+		}
+		assertFalse(folder.getChild("data").exists(), "the manager made nothing in its own folder");
+	}
+
+	@Test
 	void aSetupStartsWithItsSettingsAndStops() throws Exception {
 		manager.create("one", "QuietServer", "First", settings("0"));
 		manager.start("one");

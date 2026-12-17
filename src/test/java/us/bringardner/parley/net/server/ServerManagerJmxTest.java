@@ -83,6 +83,8 @@ public class ServerManagerJmxTest {
 		try (JMXConnector c = connect("admin", "secret-pw")) {
 			ServerManagerMBean m = proxy(c);
 			assertEquals("QuietServer", m.serverTypes().get(0).getId());
+			assertFalse(m.getFolder().isEmpty(), "the folder is read as an attribute");
+			assertEquals(m.getFolder() + java.io.File.separator + "data" + java.io.File.separator + "one", m.dataFolder("one"));
 			String portKey = new ServerManagerTest.QuietServer().propertyName("port");
 			assertEquals("records", m.describe("QuietServer").stream().filter(s -> s.getName().equals("listeners")).findFirst().get().getType());
 			assertEquals(7, m.describe("QuietServer").stream().filter(s -> s.getName().equals("listeners")).findFirst().get().getFields().size());

@@ -2,6 +2,11 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Added (2026-12-16: the manager says where a set-up's data can go)
+
+- `ServerManagerMBean.getFolder()` is the full path of the process's own folder, and `dataFolder(id)` the path `<folder>/data/<id>`, where a set-up's data can go. An administrator that has no data store to give a server plugs this in, so nothing has to be made on the host first.
+- `ServerManager.start` makes that folder when the set-up's data store setting is exactly that path. Any other data store is used as it is. The data folder is never taken away, not even when the set-up is deleted.
+
 ### Added (2026-12-16: ServerManager, a process that runs servers for an administrator)
 
 - **`ServerManager`, `ServerManagerMBean` and `ServerManagerMain`** (package `us.bringardner.parley.net.server`, beside `ServerMain`). A *set-up* is one server of one type of server (the last part of its class name, found as `ParleyServer` services as parley-server-admin finds them), with a name, settings by full name, and on or off. The manager keeps each set-up in a folder (a `FileSource`, one `<id>.setup` file each), starts the ones that are on when the process starts, and offers, as an MXBean (`us.bringardner.parley:type=ServerManager`), plain data and calls: `serverTypes`, `describe`, `check`, `setups`, `setup`, `settings`, `create`, `change`, `delete`, `turnOn`, `turnOff`, `start`, `stop`, `restart`. A running server keeps its settings until it is restarted (`SetupInfo.isRestartNeeded`). Each start makes a new server, since a server's thread can't start twice. One set-up that can't start is FAILED with its error and the others run.

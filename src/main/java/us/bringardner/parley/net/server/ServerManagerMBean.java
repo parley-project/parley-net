@@ -27,6 +27,21 @@ public interface ServerManagerMBean {
 	/** The permission a user must hold, in the user registry the process uses, to call anything here */
 	String ADMIN_PERMISSION = "parley-admin";
 
+	/**
+	 * @return the full path of the process's own folder, where it keeps its set-ups. A server's data can go in
+	 *         {@code <folder>/data/<id>} ({@link #dataFolder(String)}); the process makes that folder when it starts
+	 *         the set-up, and never takes it away
+	 */
+	String getFolder();
+
+	/**
+	 * @param id the id of a set-up
+	 * @return the full path of the folder a set-up's data can go in: {@code <folder>/data/<id>}. Nothing is made until
+	 *         the set-up starts with that path as its data store.
+	 * @throws IllegalArgumentException if the id is not usable
+	 */
+	String dataFolder(String id);
+
 	/** @return the types of server the process has, in the order it found them */
 	List<ServerTypeInfo> serverTypes();
 

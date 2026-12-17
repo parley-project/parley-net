@@ -171,6 +171,46 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 		return name.substring(name.lastIndexOf('.') + 1);
 	}
 
+	// ------------------------------------------------------------------ where things are
+
+	/** The name of the folder, inside the process's own, that holds the data of the set-ups */
+	static final String DATA_FOLDER = "data";
+
+	@Override
+	public String getFolder() {
+		return folder.getAbsolutePath();
+	}
+
+	@Override
+	public String dataFolder(String id) {
+		if (id == null || !ID.matcher(id).matches()) {
+			throw new IllegalArgumentException("Not a set-up id: " + id);
+		}
+		try {
+			return folder.getChild(DATA_FOLDER).getChild(id).getAbsolutePath();
+		} catch (IOException e) {
+			throw new java.io.UncheckedIOException(e);
+		}
+	}
+
+	/**
+	 * A set-up whose data store is the folder this process gives it ({@link #dataFolder(String)}) gets that folder when it
+	 * starts. Any other data store is the administrator's to make: it is used as it is.
+	 */
+	private void makeDataFolder(String id, ParleyServer server, Map<String, String> settings) throws IOException {
+		if (!(server instanceof AbstractNetServer)) {
+			return;
+		}
+		String value = settings.get(server.propertyName(AbstractNetServer.PROPERTY_DATA_STORE));
+		if (value == null || !value.equals(dataFolder(id))) {
+			return;
+		}
+		FileSource data = folder.getChild(DATA_FOLDER).getChild(id);
+		if (!data.isDirectory() && !data.mkdirs()) {
+			throw new IOException("Can't make the data folder " + data.getAbsolutePath());
+		}
+	}
+
 	// ------------------------------------------------------------------ the record
 
 	private void load() throws IOException {
@@ -474,6 +514,7 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 				}
 				server = t.newServer();
 				Map<String, String> settings = e.settings;
+				makeDataFolder(id, server, settings);
 				server.applySettings(settings);
 				server.startAndWait(START_TIMEOUT);
 				e.runningSettings = settings;
