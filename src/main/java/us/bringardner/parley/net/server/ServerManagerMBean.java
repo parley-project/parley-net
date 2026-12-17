@@ -38,19 +38,10 @@ public interface ServerManagerMBean {
 	String getFolder();
 
 	/**
-	 * @return false while the process has no place to keep its set-ups yet (an administrator has not chosen the data store):
-	 *         it runs nothing and keeps nothing on any disk, and the set-up calls are refused
+	 * @return where the data store is, as the process was told in its settings ({@code parley.manager.dataStore}), so a
+	 *         page can tell whether its own setting is the one the process runs with
 	 */
-	boolean isConfigured();
-
-	/**
-	 * Read where the data store is again (the administration page has just chosen or changed it), keep the set-ups there from
-	 * now on, use the user registry the data store holds, if it holds one, and start what is on. Only an administrator of the
-	 * primary domain may.
-	 *
-	 * @return false for a process that is told where its data is only as it starts (nothing was changed)
-	 */
-	boolean reloadStore();
+	String getDataStore();
 
 	/** @return who started the process: {@code system} (a service, or a person at a prompt) or {@code admin} (the administration page) */
 	String getStartedBy();
@@ -148,122 +139,21 @@ public interface ServerManagerMBean {
 	/** Stop a set-up's server if it is running, then start it with the settings kept now. */
 	void restart(String id);
 
-	/**
-	 * @return true when the process's user registry can be changed through {@link #users()}, {@link #addUser},
-	 *         {@link #changePassword} and {@link #removeUser}; false for a registry that can only be read (a directory
-	 *         service, say) or when the process has none that can be changed
-	 */
-	boolean isUsersChangeable();
-
-	/**
-	 * @return the users of the process's user registry, by name, those turned off included
-	 * @throws IllegalStateException if the registry can't be changed ({@link #isUsersChangeable()}), since a page that
-	 *         can't change it has no use for the list
-	 */
-	List<UserInfo> users();
-
-	/**
-	 * Make a user.
-	 *
-	 * @param name the user's name
-	 * @param password the user's password; not empty
-	 * @param administrator true to give the user {@value #ADMIN_PERMISSION}, which every call here needs
-	 * @throws IllegalArgumentException if the name is not usable or is taken, or the password is empty
-	 * @throws IllegalStateException if the registry can't be changed
-	 */
-	void addUser(String name, String password, boolean administrator);
-
-	/**
-	 * Give a user a new password.
-	 *
-	 * @throws IllegalArgumentException if there is no such user or the password is empty
-	 * @throws IllegalStateException if the registry can't be changed
-	 */
-	void changePassword(String name, String password);
-
-	/**
-	 * Take a user away.
-	 *
-	 * @throws IllegalArgumentException if there is no such user, or it is the last administrator (the process could
-	 *         then no longer be managed)
-	 * @throws IllegalStateException if the registry can't be changed
-	 */
-	void removeUser(String name);
-
-	/** One user of the process's user registry */
-	final class UserInfo {
-		private final String name;
-		private final boolean administrator;
-		private final boolean enabled;
-
-		@ConstructorProperties({ "name", "administrator", "enabled" })
-		public UserInfo(String name, boolean administrator, boolean enabled) {
-			this.name = name;
-			this.administrator = administrator;
-			this.enabled = enabled;
-		}
-
-		public String getName() {
-			return name;
-		}
-
-		/** @return true if the user holds {@value ServerManagerMBean#ADMIN_PERMISSION} (and is not turned off) */
-		public boolean isAdministrator() {
-			return administrator;
-		}
-
-		/** @return false if the registry has the user turned off, so they can't sign in */
-		public boolean isEnabled() {
-			return enabled;
-		}
-	}
-
 	// ---- which user registry the process uses ----
-
-	/**
-	 * @return false while the process uses the one it made for itself on the first run (a users file in its own folder), true
-	 *         once a registry was named, by the settings or by {@link #useRegistry}
-	 */
-	boolean isRegistryChosen();
 
 	/** @return the class name of the registry the process uses now */
 	String getRegistryType();
 
-	/** @return the registry types there are that an application can set up (those that describe their settings), id = class name */
-	List<ServerTypeInfo> registryTypes();
-
-	/** @return what a registry type needs to be started, in the order a form shows it */
-	List<SettingInfo> describeRegistry(String registryType);
-
-	/** @return true if a registry of that type is already where the settings point; nothing is changed */
-	boolean registryExists(String registryType, Map<String, String> settings);
-
 	/**
-	 * Make a registry where the settings point, with one user in it: its first administrator, who is {@code name@domain}
-	 * (the domain becomes the registry's primary one), so there is someone to sign in with when it is used. Only an
-	 * administrator of the primary domain may.
-	 *
-	 * @param admin the new registry's first administrator, name@domain
-	 * @param password that administrator's password
-	 * @throws IllegalArgumentException when the type can't be made here, or one is there, or the name is not name@domain
+	 * @return the settings of the registry in use as the process runs with them, by their full names, without any secret
+	 *         (a password): what a page compares with its own to tell whether they are the same registry
 	 */
-	void createRegistry(String registryType, Map<String, String> settings, String admin, String password);
-
-	/**
-	 * Use the registry the settings point to from now on, and keep the choice in the process's settings file (a secret in a
-	 * file of its own that the setting refers to). The registry must exist, and the administrator named must be known to it
-	 * and an administrator of its primary domain; the signed-in users of the old one are not let in afterwards unless the new
-	 * one has them too. Only an administrator of the primary domain of the registry in use may.
-	 *
-	 * @param admin the name of an administrator of the registry to use
-	 * @param password that administrator's password
-	 */
-	void useRegistry(String registryType, Map<String, String> settings, String admin, String password);
+	Map<String, String> getRegistryValues();
 
 	/** @return the name of the user this call is made for, or empty when it is not known */
 	String signedInAs();
 
-	/** @return true if the user this call is made for is an administrator of the primary domain, the only kind who may change the registry or the data store */
+	/** @return true if the user this call is made for is an administrator of the primary domain, the only kind of user who may sign in to the administration page */
 	boolean isPrimaryDomainAdministrator();
 
 	/** @return the name of the primary domain of the registry in use, or empty when it has none */

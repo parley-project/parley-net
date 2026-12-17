@@ -40,7 +40,6 @@ parley.net.client.trustFile
 <server>.virtualThreads
 <server>.authenticationProvider
 <server>.file
-parley.manager.folder
+parley.manager.dataStore
 parley.manager.jmxPort
 parley.manager.startedBy
-parley.admin.settings

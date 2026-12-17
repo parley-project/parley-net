@@ -22,7 +22,6 @@ import us.bringardner.parley.core.setting.SettingProblem;
 import us.bringardner.parley.files.FileSource;
 import us.bringardner.parley.iam.AuthenticationResult;
 import us.bringardner.parley.iam.AuthorizationResult;
-import us.bringardner.parley.iam.PrincipalChanges;
 import us.bringardner.parley.iam.Requester;
 import us.bringardner.parley.iam.UserRegistry;
 import us.bringardner.parley.iam.permission.BasicParleyPermission;
@@ -121,24 +120,22 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 		}
 	}
 
-	private volatile FileSource folder;
+	private final FileSource folder;
 	/** how the process was started: {@value #STARTED_BY_SYSTEM} unless the program that runs it says otherwise */
 	private volatile String startedBy = STARTED_BY_SYSTEM;
-	/** what makes the process read where its record is again, or null when it is told only once, as it starts */
-	private volatile java.util.concurrent.Callable<Boolean> storeReloader;
+	/** where the data store is, as the process was told */
+	private volatile String dataStore = "";
 	private volatile UserRegistry userRegistry;
-	private volatile RegistryAdmin registryAdmin = new RegistryAdmin(null, null, false);
 	private final Map<String, ServerType> types = new LinkedHashMap<>();
 	private final Map<String, Entry> entries = new LinkedHashMap<>();
 
 	/**
-	 * @param folder where the record is kept; made when the first set-up is kept. Null: there is no place for it yet, so
-	 *        there are no set-ups and none can be made until {@link #useFolder(FileSource)} gives one
+	 * @param folder where the record is kept; made when the first set-up is kept
 	 * @param serverTypes the types of server there are
 	 * @throws IOException if the record can't be read
 	 */
 	public ServerManager(FileSource folder, Collection<ServerType> serverTypes) throws IOException {
-		this.folder = folder;
+		this.folder = java.util.Objects.requireNonNull(folder, "folder");
 		for (ServerType t : serverTypes) {
 			types.putIfAbsent(t.getId(), t);
 		}
@@ -195,39 +192,9 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 	/** what {@link #getStartedBy()} says for a process the administration page started */
 	public static final String STARTED_BY_ADMIN = "admin";
 
-	/** what a refused call says while there is no place to keep the set-ups yet */
-	static final String NOT_CONFIGURED = "The data store has not been chosen yet";
-
-	private FileSource folder() {
-		FileSource f = folder;
-		if (f == null) {
-			throw new IllegalStateException(NOT_CONFIGURED);
-		}
-		return f;
-	}
-
 	@Override
 	public String getFolder() {
-		FileSource f = folder;
-		return f == null ? "" : f.getAbsolutePath();
-	}
-
-	@Override
-	public boolean isConfigured() {
-		return folder != null;
-	}
-
-	/**
-	 * Keep the set-ups in another folder from now on (or, with null, in none): what ran is stopped, and the record of the
-	 * new folder is read. Nothing is started.
-	 */
-	public void useFolder(FileSource newFolder) throws IOException {
-		synchronized (entries) {
-			stopAll();
-			entries.clear();
-			this.folder = newFolder;
-			load();
-		}
+		return folder.getAbsolutePath();
 	}
 
 	@Override
@@ -240,25 +207,14 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 		this.startedBy = by == null || by.trim().isEmpty() ? STARTED_BY_SYSTEM : by.trim();
 	}
 
-	/** What {@link #reloadStore()} does, or null for a process that is told where its record is only as it starts. */
-	public void setStoreReloader(java.util.concurrent.Callable<Boolean> reloader) {
-		this.storeReloader = reloader;
+	@Override
+	public String getDataStore() {
+		return dataStore;
 	}
 
-	@Override
-	public boolean reloadStore() {
-		RegistryAdmin.allowedOrRefuse(isPrimaryDomainAdministrator());
-		java.util.concurrent.Callable<Boolean> r = storeReloader;
-		if (r == null) {
-			return false;
-		}
-		try {
-			return Boolean.TRUE.equals(r.call());
-		} catch (RuntimeException e) {
-			throw e;
-		} catch (Exception e) {
-			throw new IllegalStateException("The data store can't be used: " + e.getMessage(), e);
-		}
+	/** @param where the data store the process was told to use, as it was written in the settings */
+	public void setDataStore(String where) {
+		this.dataStore = where == null ? "" : where.trim();
 	}
 
 	@Override
@@ -267,7 +223,7 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 			throw new IllegalArgumentException("Not a set-up id: " + id);
 		}
 		try {
-			return folder().getChild(DATA_FOLDER).getChild(id).getAbsolutePath();
+			return folder.getChild(DATA_FOLDER).getChild(id).getAbsolutePath();
 		} catch (IOException e) {
 			throw new java.io.UncheckedIOException(e);
 		}
@@ -285,7 +241,7 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 		if (value == null || !value.equals(dataFolder(id))) {
 			return;
 		}
-		FileSource data = folder().getChild(DATA_FOLDER).getChild(id);
+		FileSource data = folder.getChild(DATA_FOLDER).getChild(id);
 		if (!data.isDirectory() && !data.mkdirs()) {
 			throw new IOException("Can't make the data folder " + data.getAbsolutePath());
 		}
@@ -294,10 +250,10 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 	// ------------------------------------------------------------------ the record
 
 	private void load() throws IOException {
-		if (folder == null || !folder.exists()) {
+		if (!folder.exists()) {
 			return;
 		}
-		FileSource[] files = folder().listFiles();
+		FileSource[] files = folder.listFiles();
 		if (files == null) {
 			return;
 		}
@@ -323,7 +279,7 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 
 	private Entry read(String id) throws IOException {
 		Properties p = new Properties();
-		try (InputStream in = folder().getChild(id + EXTENSION).getInputStream()) {
+		try (InputStream in = folder.getChild(id + EXTENSION).getInputStream()) {
 			p.load(new java.io.InputStreamReader(in, StandardCharsets.UTF_8));
 		}
 		String type = p.getProperty(KEY_TYPE);
@@ -349,11 +305,11 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 			e.settings.forEach((k, v) -> p.setProperty(SETTING_PREFIX + k, v));
 			java.io.StringWriter w = new java.io.StringWriter();
 			p.store(w, null);
-			if (!folder().exists() && !folder().mkdirs()) {
-				throw new IOException("Can't make " + folder());
+			if (!folder.exists() && !folder.mkdirs()) {
+				throw new IOException("Can't make " + folder);
 			}
-			FileSource file = folder().getChild(e.id + EXTENSION);
-			FileSource temp = folder().getChild("." + file.getName() + ".new");
+			FileSource file = folder.getChild(e.id + EXTENSION);
+			FileSource temp = folder.getChild("." + file.getName() + ".new");
 			try (OutputStream out = temp.getOutputStream()) {
 				out.write(w.toString().getBytes(StandardCharsets.UTF_8));
 			}
@@ -544,7 +500,7 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 			}
 			synchronized (entries) {
 				try {
-					FileSource file = folder().getChild(id + EXTENSION);
+					FileSource file = folder.getChild(id + EXTENSION);
 					if (file.exists() && !file.delete()) {
 						throw new IOException("Can't delete " + file);
 					}
@@ -691,19 +647,6 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 		return userRegistry;
 	}
 
-	/**
-	 * Where a registry choice is kept ({@code parley-manager.properties}), the folder for a secret that a setting refers to, and
-	 * whether the registry in use was named by the settings.
-	 */
-	public void setRegistrySettings(FileSource settingsFile, FileSource secretFolder, boolean chosen) {
-		this.registryAdmin = new RegistryAdmin(settingsFile, secretFolder, chosen);
-	}
-
-	@Override
-	public boolean isRegistryChosen() {
-		return registryAdmin.isChosen();
-	}
-
 	@Override
 	public String getRegistryType() {
 		UserRegistry r = userRegistry;
@@ -711,53 +654,8 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 	}
 
 	@Override
-	public List<ServerTypeInfo> registryTypes() {
-		List<ServerTypeInfo> ret = new ArrayList<>();
-		for (Map.Entry<String, UserRegistry> e : RegistryAdmin.types().entrySet()) {
-			String name = e.getKey();
-			ret.add(new ServerTypeInfo(name, name.substring(name.lastIndexOf('.') + 1), ""));
-		}
-		return ret;
-	}
-
-	@Override
-	public List<SettingInfo> describeRegistry(String registryType) {
-		List<SettingInfo> ret = new ArrayList<>();
-		for (SettingDescriptor d : RegistryAdmin.type(registryType).getSettingDescriptors()) {
-			FieldInfo base = field(d.getKey(), d);
-			ret.add(new SettingInfo(base.getKey(), d.getKey(), base.getLabel(), base.getDescription(), base.getType(),
-					base.getDefaultValue(), base.isRequired(), base.isAdvanced(), base.getAllowed(), base.getMin(), base.getMax(),
-					base.getUnit(), List.of()));
-		}
-		return ret;
-	}
-
-	@Override
-	public boolean registryExists(String registryType, Map<String, String> settings) {
-		return registryAdmin.exists(registryType, settings);
-	}
-
-	@Override
-	public void createRegistry(String registryType, Map<String, String> settings, String admin, String password) {
-		RegistryAdmin.allowedOrRefuse(isPrimaryDomainAdministrator());
-		folder();
-		registryAdmin.create(registryType, settings, admin, password);
-	}
-
-	@Override
-	public synchronized void useRegistry(String registryType, Map<String, String> settings, String admin, String password) {
-		RegistryAdmin.allowedOrRefuse(isPrimaryDomainAdministrator());
-		folder();
-		UserRegistry made = registryAdmin.use(registryType, settings, admin, password);
-		UserRegistry old = userRegistry;
-		userRegistry = made;
-		if (old != null) {
-			try {
-				old.close();
-			} catch (IOException | RuntimeException e) {
-				LOG.log(System.Logger.Level.WARNING, "The old user registry did not close cleanly: " + e);
-			}
-		}
+	public Map<String, String> getRegistryValues() {
+		return RegistryAdmin.values(userRegistry);
 	}
 
 	@Override
@@ -818,124 +716,6 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 		} catch (IOException | RuntimeException e) {
 			return false;
 		}
-	}
-
-	private UserRegistry changeableRegistry() {
-		UserRegistry r = userRegistry;
-		if (!canChange(r)) {
-			throw new IllegalStateException("The user registry of this process can't be changed here");
-		}
-		return r;
-	}
-
-	/** Make every change in the set as the process itself; the registry may refuse a step with an IllegalArgumentException. */
-	private void change(UserRegistry r, PrincipalChanges changes) {
-		try {
-			if (!r.apply(UserRegistry.SUPER_USER, changes)) {
-				throw new IllegalStateException("The user registry of this process can't be changed here");
-			}
-		} catch (IOException e) {
-			throw new UncheckedIOException(e);
-		} finally {
-			changes.clear();
-		}
-	}
-
-	@Override
-	public boolean isUsersChangeable() {
-		return canChange(userRegistry);
-	}
-
-	@Override
-	public List<UserInfo> users() {
-		UserRegistry r = changeableRegistry();
-		try {
-			List<UserInfo> ret = new ArrayList<>();
-			for (ParleyPrincipal p : r.findPrincipals(null, UserRegistry.Kind.USER, 0)) {
-				boolean enabled = r.isEnabled(p);
-				ret.add(new UserInfo(p.getName(), enabled && isAdministrator(r, p), enabled));
-			}
-			return ret;
-		} catch (IOException e) {
-			throw new UncheckedIOException(e);
-		}
-	}
-
-	@Override
-	public void addUser(String name, String password, boolean administrator) {
-		UserRegistry r = changeableRegistry();
-		if (password == null || password.isEmpty()) {
-			throw new IllegalArgumentException("A password can't be empty");
-		}
-		char[] chars = password.toCharArray();
-		try {
-			PrincipalChanges changes = new PrincipalChanges().createUser(name).setPassword(name, chars);
-			if (administrator) {
-				changes.grant(name, new BasicParleyPermission(ADMIN_PERMISSION, null));
-			}
-			change(r, changes);
-		} finally {
-			java.util.Arrays.fill(chars, ' ');
-		}
-	}
-
-	@Override
-	public void changePassword(String name, String password) {
-		UserRegistry r = changeableRegistry();
-		if (password == null || password.isEmpty()) {
-			throw new IllegalArgumentException("A password can't be empty");
-		}
-		char[] chars = password.toCharArray();
-		try {
-			change(r, new PrincipalChanges().setPassword(requireUser(r, name), chars));
-		} finally {
-			java.util.Arrays.fill(chars, ' ');
-		}
-	}
-
-	@Override
-	public void removeUser(String name) {
-		UserRegistry r = changeableRegistry();
-		String user = requireUser(r, name);
-		synchronized (this) {
-			ParleyPrincipal p = findUser(r, user);
-			if (p != null && isAdministrator(r, p)) {
-				int others = 0;
-				try {
-					for (ParleyPrincipal o : r.findPrincipals(null, UserRegistry.Kind.USER, 0)) {
-						if (!o.getName().equals(user) && isAdministrator(r, o)) {
-							others++;
-						}
-					}
-				} catch (IOException e) {
-					throw new UncheckedIOException(e);
-				}
-				if (others == 0) {
-					throw new IllegalArgumentException("The last administrator can't be taken away: no one could manage the servers then");
-				}
-			}
-			change(r, new PrincipalChanges().delete(user));
-		}
-	}
-
-	private static ParleyPrincipal findUser(UserRegistry r, String name) {
-		try {
-			for (ParleyPrincipal p : r.findPrincipals(name, UserRegistry.Kind.USER, 0)) {
-				if (p.getName().equals(name)) {
-					return p;
-				}
-			}
-			return null;
-		} catch (IOException e) {
-			throw new UncheckedIOException(e);
-		}
-	}
-
-	private static String requireUser(UserRegistry r, String name) {
-		if (name == null || findUser(r, name) == null) {
-			throw new IllegalArgumentException("There is no user " + name);
-		}
-		return name;
 	}
 
 	@Override
