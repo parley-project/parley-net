@@ -221,11 +221,15 @@ public interface ServerManagerMBean {
 	boolean registryExists(String registryType, Map<String, String> settings);
 
 	/**
-	 * Make an empty registry where the settings point. Only an administrator of the primary domain may.
+	 * Make a registry where the settings point, with one user in it: its first administrator, who is {@code name@domain}
+	 * (the domain becomes the registry's primary one), so there is someone to sign in with when it is used. Only an
+	 * administrator of the primary domain may.
 	 *
-	 * @throws IllegalArgumentException when the type can't be made here, or one is there
+	 * @param admin the new registry's first administrator, name@domain
+	 * @param password that administrator's password
+	 * @throws IllegalArgumentException when the type can't be made here, or one is there, or the name is not name@domain
 	 */
-	void createRegistry(String registryType, Map<String, String> settings);
+	void createRegistry(String registryType, Map<String, String> settings, String admin, String password);
 
 	/**
 	 * Use the registry the settings point to from now on, and keep the choice in the process's settings file (a secret in a

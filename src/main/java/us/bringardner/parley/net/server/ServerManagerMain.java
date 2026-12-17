@@ -254,7 +254,7 @@ public final class ServerManagerMain {
 	}
 
 	/** Make the user, with the permission, if and only if there is no administrator. */
-	private static void makeFirstAdministrator(UserRegistry registry, String user, char[] password) {
+	static void makeFirstAdministrator(UserRegistry registry, String user, char[] password) {
 		synchronized (registry) {
 			if (!needsFirstAdministrator(registry)) {
 				throw refused(registry);

@@ -154,7 +154,7 @@ public class ServerManagerUsersTest {
 			assertEquals("", m.primaryDomain());
 			assertFalse(m.isPrimaryDomainAdministrator());
 			assertThrows(SecurityException.class, () -> m.createRegistry(FileUserRegistry.class.getName(),
-					Map.of("parley.iam.registry.file", dir.getChild("other.txt").getAbsolutePath())));
+					Map.of("parley.iam.registry.file", dir.getChild("other.txt").getAbsolutePath()), "x@y.org", "pw"));
 		}
 	}
 

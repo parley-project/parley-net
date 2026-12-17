@@ -116,14 +116,60 @@ final class RegistryAdmin {
 		}
 	}
 
-	void create(String className, Map<String, String> settings) {
+	/**
+	 * Make the registry where the settings point and put its first administrator in it (a name@domain, whose domain becomes
+	 * the primary one), so there is someone to sign in with when it is used.
+	 */
+	void create(String className, Map<String, String> settings, String admin, String password) {
 		UserRegistry type = type(className);
+		Map<String, String> values = clean(type, settings);
+		if (admin == null || password == null || password.isEmpty()) {
+			throw new IllegalArgumentException("The new registry's first administrator needs a name and a password");
+		}
+		int at = admin.lastIndexOf('@');
+		if (at <= 0 || at == admin.length() - 1 || admin.indexOf('@') != at) {
+			throw new IllegalArgumentException("The name is name@domain, such as admin@example.com: the domain becomes the primary domain");
+		}
 		try {
-			type.create(clean(type, settings));
+			type.create(values);
 		} catch (UnsupportedOperationException e) {
 			throw new IllegalArgumentException(e.getMessage());
 		} catch (IOException e) {
 			throw new UncheckedIOException(e);
+		}
+		Map<String, String> previous = new LinkedHashMap<>();
+		UserRegistry made = null;
+		char[] chars = password.toCharArray();
+		try {
+			made = type.getClass().getDeclaredConstructor().newInstance();
+			for (Map.Entry<String, String> e : values.entrySet()) {
+				previous.put(e.getKey(), System.getProperty(e.getKey()));
+				System.setProperty(e.getKey(), e.getValue());
+			}
+			made.initialize();
+			try {
+				ServerManagerMain.makeFirstAdministrator(made, admin, chars);
+			} catch (SecurityException e) {
+				throw new IllegalArgumentException(e.getMessage());
+			}
+		} catch (ReflectiveOperationException | IOException e) {
+			throw new IllegalStateException("The new registry can't be started: " + e.getMessage(), e);
+		} finally {
+			java.util.Arrays.fill(chars, ' ');
+			for (Map.Entry<String, String> p : previous.entrySet()) {
+				if (p.getValue() == null) {
+					System.clearProperty(p.getKey());
+				} else {
+					System.setProperty(p.getKey(), p.getValue());
+				}
+			}
+			if (made != null) {
+				try {
+					made.close();
+				} catch (IOException | RuntimeException e) {
+					LOG.log(System.Logger.Level.WARNING, "The new user registry did not close cleanly: " + e);
+				}
+			}
 		}
 	}
 

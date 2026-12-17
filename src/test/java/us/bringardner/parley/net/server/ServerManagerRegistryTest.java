@@ -103,13 +103,15 @@ public class ServerManagerRegistryTest {
 			ServerManagerMBean m = proxy(c);
 			Map<String, String> madeSettings = Map.of(FILE, made.getAbsolutePath());
 			assertFalse(m.registryExists(type, madeSettings));
-			m.createRegistry(type, madeSettings);
+			assertThrows(RuntimeException.class, () -> m.createRegistry(type, madeSettings, "no-domain", "pw"), "the name needs a domain");
+			assertFalse(m.registryExists(type, madeSettings), "nothing is made when the administrator is refused");
+			m.createRegistry(type, madeSettings, "erin@made.org", "erin-pw");
 			assertTrue(m.registryExists(type, madeSettings));
-			assertThrows(RuntimeException.class, () -> m.createRegistry(type, madeSettings), "one that is there is not replaced");
+			assertThrows(RuntimeException.class, () -> m.createRegistry(type, madeSettings, "erin@made.org", "erin-pw"), "one that is there is not replaced");
 
-			// not there: make it first; an empty one has no administrator to sign in with
+			// not there: make it first
 			assertThrows(RuntimeException.class, () -> m.useRegistry(type, Map.of(FILE, dir.getChild("nowhere.txt").getAbsolutePath()), "bob@corp.org", "bob-pw"));
-			assertThrows(RuntimeException.class, () -> m.useRegistry(type, madeSettings, "bob@corp.org", "bob-pw"));
+			assertThrows(RuntimeException.class, () -> m.useRegistry(type, madeSettings, "bob@corp.org", "bob-pw"), "bob is not in that one");
 			// a wrong password, and a registry with no primary domain
 			assertThrows(RuntimeException.class, () -> m.useRegistry(type, Map.of(FILE, corp.getAbsolutePath()), "bob@corp.org", "wrong"));
 			assertThrows(RuntimeException.class, () -> m.useRegistry(type, Map.of(FILE, noPrimary.getAbsolutePath()), "carol", "carol-pw"));

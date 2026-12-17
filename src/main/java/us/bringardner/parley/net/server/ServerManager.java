@@ -667,9 +667,9 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 	}
 
 	@Override
-	public void createRegistry(String registryType, Map<String, String> settings) {
+	public void createRegistry(String registryType, Map<String, String> settings, String admin, String password) {
 		RegistryAdmin.allowedOrRefuse(isPrimaryDomainAdministrator());
-		registryAdmin.create(registryType, settings);
+		registryAdmin.create(registryType, settings, admin, password);
 	}
 
 	@Override
