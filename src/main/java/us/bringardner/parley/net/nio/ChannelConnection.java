@@ -273,6 +273,19 @@ class ChannelConnection extends AbstractHubConnection {
 	}
 
 	@Override
+	public String getTlsServerName() {
+		SSLSession s = isSecure() ? nio.getSslSession() : null;
+		if (s instanceof javax.net.ssl.ExtendedSSLSession) {
+			for (javax.net.ssl.SNIServerName n : ((javax.net.ssl.ExtendedSSLSession) s).getRequestedServerNames()) {
+				if (n instanceof javax.net.ssl.SNIHostName) {
+					return ((javax.net.ssl.SNIHostName) n).getAsciiName().toLowerCase(java.util.Locale.ROOT);
+				}
+			}
+		}
+		return null;
+	}
+
+	@Override
 	public HubTlsRole getTlsRole() {
 		if (!isSecure()) {
 			return null;

@@ -503,10 +503,18 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 				if( session.isLoginLimitDue() ) {
 					logInfo("Login time limit reached, closing "+c);
 					session.setCloseReason(SessionLog.REASON_LOGIN_TIME_LIMIT);
-					c.close();
+					inner.onLoginTimeLimit(c);
+					c.closeAfterFlush();
 					return;
 				}
 				inner.onDeadline(c);
+			}
+		}
+
+		@Override
+		public void onLoginTimeLimit(HubConnection c) {
+			try (LogContext.Scope scope = session.enter()) {
+				inner.onLoginTimeLimit(c);
 			}
 		}
 
