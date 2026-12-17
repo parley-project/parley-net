@@ -109,25 +109,29 @@ public class ServerManagerUsersTest {
 		assertTrue(ServerManagerMain.needsFirstAdministrator(registry));
 		// an attempt with empty credentials says what is needed
 		assertEquals(ServerManagerMain.NO_ADMINISTRATOR, refusal("", ""));
-		assertEquals(ServerManagerMain.NO_ADMINISTRATOR, refusal("alice", "pw-one"));
+		assertEquals(ServerManagerMain.NO_ADMINISTRATOR, refusal("alice@example.com", "pw-one"));
 
-		try (JMXConnector c = connect("alice", "pw-one", ServerManagerMain.FIRST_ADMINISTRATOR)) {
+		try (JMXConnector c = connect("alice@example.com", "pw-one", ServerManagerMain.FIRST_ADMINISTRATOR)) {
 			ServerManagerMBean m = proxy(c);
 			assertTrue(m.isUsersChangeable());
 			List<UserInfo> users = m.users();
 			assertEquals(1, users.size());
-			assertEquals("alice", users.get(0).getName());
+			assertEquals("alice@example.com", users.get(0).getName());
 			assertTrue(users.get(0).isAdministrator());
 			assertTrue(users.get(0).isEnabled());
+			// the caller is known through the real connection, and the domain of the name is the primary domain
+			assertEquals("alice@example.com", m.signedInAs());
+			assertEquals("example.com", m.primaryDomain());
+			assertTrue(m.isPrimaryDomainAdministrator());
 		}
 		assertFalse(ServerManagerMain.needsFirstAdministrator(registry));
 
 		// it works once: nobody else can make an administrator this way, and the refusal no longer says it is needed
-		assertEquals("Not let in", refusal("mallory", "pw-two", ServerManagerMain.FIRST_ADMINISTRATOR));
-		assertEquals("Not let in", refusal("alice", "wrong"));
+		assertEquals("Not let in", refusal("mallory@example.com", "pw-two", ServerManagerMain.FIRST_ADMINISTRATOR));
+		assertEquals("Not let in", refusal("alice@example.com", "wrong"));
 		assertEquals("Not let in", refusal("", ""));
 		// the person signs in the usual way afterwards
-		try (JMXConnector c = connect("alice", "pw-one")) {
+		try (JMXConnector c = connect("alice@example.com", "pw-one")) {
 			assertEquals(1, proxy(c).users().size());
 		}
 		// the password was kept as a hash, not as it was typed
@@ -135,8 +139,39 @@ public class ServerManagerUsersTest {
 	}
 
 	@Test
+	void theFirstAdministratorNeedsADomain() throws Exception {
+		open(new FileUserRegistry(), "# no users\n");
+		assertTrue(refusal("alice", "pw-one", ServerManagerMain.FIRST_ADMINISTRATOR).contains("name@domain"));
+		assertTrue(ServerManagerMain.needsFirstAdministrator(registry), "nothing was made");
+	}
+
+	@Test
+	void anAdministratorWithoutThePrimaryDomainMayNotChangeTheRegistry() throws Exception {
+		open(new FileUserRegistry(), "admin , secret-pw , admin\n");
+		try (JMXConnector c = connect("admin", "secret-pw")) {
+			ServerManagerMBean m = proxy(c);
+			assertEquals("admin", m.signedInAs());
+			assertEquals("", m.primaryDomain());
+			assertFalse(m.isPrimaryDomainAdministrator());
+			assertThrows(SecurityException.class, () -> m.createRegistry(FileUserRegistry.class.getName(),
+					Map.of("parley.iam.registry.file", dir.getChild("other.txt").getAbsolutePath())));
+		}
+	}
+
+	@Test
+	void aSecondAdministratorOfThePrimaryDomainIsOneToo() throws Exception {
+		open(new FileUserRegistry(), "# no users\n");
+		try (JMXConnector c = connect("alice@example.com", "pw-one", ServerManagerMain.FIRST_ADMINISTRATOR)) {
+			proxy(c).addUser("dave@example.com", "pw-four", true);
+		}
+		try (JMXConnector c = connect("dave@example.com", "pw-four")) {
+			assertTrue(proxy(c).isPrimaryDomainAdministrator());
+		}
+	}
+
+	@Test
 	void anAdministratorAddsChangesAndRemovesUsers() throws Exception {
-		open(new FileUserRegistry(), "admin , secret-pw , parley-admin\n");
+		open(new FileUserRegistry(), "admin , secret-pw , admin\n");
 		assertFalse(ServerManagerMain.needsFirstAdministrator(registry));
 		try (JMXConnector c = connect("admin", "secret-pw")) {
 			ServerManagerMBean m = proxy(c);

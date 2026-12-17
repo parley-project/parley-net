@@ -27,6 +27,8 @@ import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
 
 import us.bringardner.parley.core.BaseObject;
+import us.bringardner.parley.core.setting.SettingDescriptor;
+import us.bringardner.parley.core.setting.SettingType;
 import us.bringardner.parley.files.FileSource;
 import us.bringardner.parley.iam.AuthenticationResult;
 import us.bringardner.parley.iam.AuthorizationResult;
@@ -483,6 +485,75 @@ public class FileUserRegistry extends BaseObject implements UserRegistry {
 	/** A registry with no users, until {@link #initialize(String)} or {@link #initialize(FileSource)} reads some. */
 	public FileUserRegistry() {
 		super();
+	}
+
+	/**
+	 * The one setting this registry needs: where its users file is ({@value #PROPERTY_REGISTRY_FILE}).
+	 *
+	 * @since 2.0.1
+	 */
+	@Override
+	public List<SettingDescriptor> getSettingDescriptors() {
+		return List.of(SettingDescriptor.builder(PROPERTY_REGISTRY_FILE, SettingType.TEXT)
+				.label("Users file")
+				.description("Where the file of users is: a path on the default file system or a filesource: URL. "
+						+ "Each line is: name , password , permissions , attributes.")
+				.required(true)
+				.build());
+	}
+
+	/**
+	 * Is there a users file where the settings say? A path that is not a file (a directory, say) is an error.
+	 *
+	 * @since 2.0.1
+	 */
+	@Override
+	public boolean exists(Map<String, String> settings) throws IOException {
+		FileSource file = fileOf(settings);
+		if (!file.exists()) {
+			return false;
+		}
+		if (!file.isFile()) {
+			throw new IOException(file + " is not a file");
+		}
+		return true;
+	}
+
+	/**
+	 * Make an empty users file (a comment line only) where the settings say, readable by its owner only, with the
+	 * folders it needs. A file that is there is not replaced.
+	 *
+	 * @since 2.0.1
+	 */
+	@Override
+	public void create(Map<String, String> settings) throws IOException {
+		FileSource file = fileOf(settings);
+		if (file.exists()) {
+			throw new IOException(file + " is already there");
+		}
+		FileSource parent = file.getParentFile();
+		if (parent != null && !parent.exists()) {
+			parent.mkdirs();
+		}
+		try (OutputStream out = file.getOutputStream()) {
+			out.write("# The users: name , password , permissions , attributes\n".getBytes(StandardCharsets.UTF_8));
+		}
+		try {
+			file.setGroupReadable(false);
+			file.setGroupWritable(false);
+			file.setOtherReadable(false);
+			file.setOtherWritable(false);
+		} catch (IOException | RuntimeException e) {
+			getLogger().log(System.Logger.Level.WARNING, "Can't make {0} readable by its owner only: {1}", file, e.toString());
+		}
+	}
+
+	private static FileSource fileOf(Map<String, String> settings) throws IOException {
+		String path = settings == null ? null : settings.get(PROPERTY_REGISTRY_FILE);
+		if (path == null || path.trim().isEmpty()) {
+			throw new IOException("No users file: set " + PROPERTY_REGISTRY_FILE);
+		}
+		return FileSource.of(path.trim());
 	}
 
 	/**

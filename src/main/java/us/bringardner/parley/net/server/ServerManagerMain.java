@@ -189,7 +189,16 @@ public final class ServerManagerMain {
 	 * machine can do it. While there is no administrator, every other refused sign-in says {@value #NO_ADMINISTRATOR}.
 	 */
 	public static JMXAuthenticator authenticator(UserRegistry registry) {
+		return authenticator(() -> registry);
+	}
+
+	/**
+	 * Like {@link #authenticator(UserRegistry)} for a registry that can change while the process runs: each sign-in is
+	 * checked against the one the supplier gives then.
+	 */
+	public static JMXAuthenticator authenticator(java.util.function.Supplier<UserRegistry> current) {
 		return credentials -> {
+			UserRegistry registry = current.get();
 			String user = null;
 			char[] password = null;
 			boolean first = false;
@@ -253,7 +262,24 @@ public final class ServerManagerMain {
 			if (user.trim().isEmpty() || password.length == 0) {
 				throw new SecurityException("A user name and password are needed");
 			}
-			PrincipalChanges changes = new PrincipalChanges().createUser(user).setPassword(user, password)
+			int at = user.lastIndexOf('@');
+			if (at <= 0 || at == user.length() - 1 || user.indexOf('@') != at) {
+				throw new SecurityException("The name is name@domain, such as admin@example.com: the domain becomes the primary domain");
+			}
+			String domain = user.substring(at + 1);
+			PrincipalChanges changes = new PrincipalChanges();
+			boolean domainThere = false;
+			try {
+				for (us.bringardner.parley.iam.ParleyPrincipal d : registry.findDomains()) {
+					domainThere |= d.getName().equalsIgnoreCase(domain);
+				}
+			} catch (IOException e) {
+				throw new SecurityException("The user registry can't be read now: " + e.getMessage());
+			}
+			if (!domainThere) {
+				changes.createDomain(domain);
+			}
+			changes.setAttribute(domain, RegistryAdmin.PRIMARY, "true").createUser(user).setPassword(user, password)
 					.grant(user, new BasicParleyPermission(ServerManagerMBean.ADMIN_PERMISSION, null));
 			try {
 				if (!registry.apply(UserRegistry.SUPER_USER, changes)) {
@@ -305,14 +331,10 @@ public final class ServerManagerMain {
 						+ ", so that only an administrator can manage servers");
 			}
 			FileSource file = folder.getChild(DEFAULT_USER_FILE);
-			if (!file.exists()) {
-				folder.mkdirs();
-				try (OutputStream out = file.getOutputStream()) {
-					out.write("# The users of the server manager: name , password , permissions\n".getBytes(StandardCharsets.UTF_8));
-				}
-				ownerOnly(file);
-			}
 			FileUserRegistry made = new FileUserRegistry();
+			if (!made.exists(Map.of(UserRegistry.PROPERTY_REGISTRY + ".file", file.getAbsolutePath()))) {
+				made.create(Map.of(UserRegistry.PROPERTY_REGISTRY + ".file", file.getAbsolutePath()));
+			}
 			made.initialize(file);
 			return made;
 		}
@@ -326,7 +348,7 @@ public final class ServerManagerMain {
 	}
 
 	/** only the owner can read or change the file; where the file system can't, it is left as it is */
-	private static void ownerOnly(FileSource file) {
+	static void ownerOnly(FileSource file) {
 		try {
 			file.setGroupReadable(false);
 			file.setGroupWritable(false);
@@ -378,11 +400,13 @@ public final class ServerManagerMain {
 		int port = Integer.getInteger(PROPERTY_JMX_PORT, DEFAULT_JMX_PORT);
 		ServerManager manager = new ServerManager(folder, ServerManager.discover());
 		manager.setUserRegistry(registry);
+		String named = System.getProperty(UserRegistry.PROPERTY_REGISTRY);
+		manager.setRegistrySettings(conf.getChild(SETTINGS_FILE), folder, named != null && !named.trim().isEmpty());
 		int running = manager.startAll();
-		Connection connection = open(manager, port, authenticator(registry));
+		Connection connection = open(manager, port, authenticator(manager::getUserRegistry));
 		System.out.println("ServerManager: " + manager.setups().size() + " set-ups, " + running + " running, JMX on 127.0.0.1:"
 				+ connection.getPort() + " for users who hold " + ServerManagerMBean.ADMIN_PERMISSION);
-		if (needsFirstAdministrator(registry)) {
+		if (needsFirstAdministrator(manager.getUserRegistry())) {
 			System.out.println("ServerManager: there is no administrator yet. The first person to sign in on the administration page makes one.");
 		}
 		CountDownLatch done = new CountDownLatch(1);
@@ -394,7 +418,7 @@ public final class ServerManagerMain {
 			}
 			manager.stopAll();
 			try {
-				registry.close();
+				manager.getUserRegistry().close();
 			} catch (IOException e) {
 				// the process is ending
 			}

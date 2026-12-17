@@ -123,6 +123,7 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 
 	private final FileSource folder;
 	private volatile UserRegistry userRegistry;
+	private volatile RegistryAdmin registryAdmin = new RegistryAdmin(null, null, false);
 	private final Map<String, ServerType> types = new LinkedHashMap<>();
 	private final Map<String, Entry> entries = new LinkedHashMap<>();
 
@@ -612,6 +613,96 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 	 */
 	public void setUserRegistry(UserRegistry registry) {
 		this.userRegistry = registry;
+	}
+
+	/** The registry the process checks sign-ins against now (it changes when {@link #useRegistry} switches). */
+	public UserRegistry getUserRegistry() {
+		return userRegistry;
+	}
+
+	/**
+	 * Where a registry choice is kept ({@code parley-manager.properties}), the folder for a secret that a setting refers to, and
+	 * whether the registry in use was named by the settings.
+	 */
+	public void setRegistrySettings(FileSource settingsFile, FileSource secretFolder, boolean chosen) {
+		this.registryAdmin = new RegistryAdmin(settingsFile, secretFolder, chosen);
+	}
+
+	@Override
+	public boolean isRegistryChosen() {
+		return registryAdmin.isChosen();
+	}
+
+	@Override
+	public String getRegistryType() {
+		UserRegistry r = userRegistry;
+		return r == null ? "" : r.getClass().getName();
+	}
+
+	@Override
+	public List<ServerTypeInfo> registryTypes() {
+		List<ServerTypeInfo> ret = new ArrayList<>();
+		for (Map.Entry<String, UserRegistry> e : RegistryAdmin.types().entrySet()) {
+			String name = e.getKey();
+			ret.add(new ServerTypeInfo(name, name.substring(name.lastIndexOf('.') + 1), ""));
+		}
+		return ret;
+	}
+
+	@Override
+	public List<SettingInfo> describeRegistry(String registryType) {
+		List<SettingInfo> ret = new ArrayList<>();
+		for (SettingDescriptor d : RegistryAdmin.type(registryType).getSettingDescriptors()) {
+			FieldInfo base = field(d.getKey(), d);
+			ret.add(new SettingInfo(base.getKey(), d.getKey(), base.getLabel(), base.getDescription(), base.getType(),
+					base.getDefaultValue(), base.isRequired(), base.isAdvanced(), base.getAllowed(), base.getMin(), base.getMax(),
+					base.getUnit(), List.of()));
+		}
+		return ret;
+	}
+
+	@Override
+	public boolean registryExists(String registryType, Map<String, String> settings) {
+		return registryAdmin.exists(registryType, settings);
+	}
+
+	@Override
+	public void createRegistry(String registryType, Map<String, String> settings) {
+		RegistryAdmin.allowedOrRefuse(isPrimaryDomainAdministrator());
+		registryAdmin.create(registryType, settings);
+	}
+
+	@Override
+	public synchronized void useRegistry(String registryType, Map<String, String> settings, String admin, String password) {
+		RegistryAdmin.allowedOrRefuse(isPrimaryDomainAdministrator());
+		UserRegistry made = registryAdmin.use(registryType, settings, admin, password);
+		UserRegistry old = userRegistry;
+		userRegistry = made;
+		if (old != null) {
+			try {
+				old.close();
+			} catch (IOException | RuntimeException e) {
+				LOG.log(System.Logger.Level.WARNING, "The old user registry did not close cleanly: " + e);
+			}
+		}
+	}
+
+	@Override
+	public String signedInAs() {
+		String name = RegistryAdmin.caller();
+		return name == null ? "" : name;
+	}
+
+	@Override
+	public boolean isPrimaryDomainAdministrator() {
+		return RegistryAdmin.isPrimaryDomainAdministrator(userRegistry, RegistryAdmin.caller());
+	}
+
+	@Override
+	public String primaryDomain() {
+		UserRegistry r = userRegistry;
+		String name = r == null ? null : RegistryAdmin.primaryDomainOf(r);
+		return name == null ? "" : name;
 	}
 
 	/**

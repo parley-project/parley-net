@@ -45,7 +45,7 @@ public class ServerManagerJmxTest {
 		FileSource dir = TestFiles.local(tempDir);
 		registry = new FileUserRegistry();
 		registry.initialize(TestFiles.write(dir.getChild("users.txt"),
-				"admin , secret-pw , parley-admin\nbob , bobs-pw , read\n"));
+				"admin , secret-pw , admin\nbob , bobs-pw , read\n"));
 		manager = new ServerManager(dir.getChild("record"), List.of(new ServerManager.ServerType("QuietServer", "Quiet server",
 				"does nothing", ServerManagerTest.QuietServer::new)));
 		try (ServerSocket s = new ServerSocket(0)) {

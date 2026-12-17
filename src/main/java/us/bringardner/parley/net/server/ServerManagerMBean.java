@@ -24,8 +24,11 @@ public interface ServerManagerMBean {
 	/** The JMX name the process registers the manager under */
 	String OBJECT_NAME = "us.bringardner.parley:type=ServerManager";
 
-	/** The permission a user must hold, in the user registry the process uses, to call anything here */
-	String ADMIN_PERMISSION = "parley-admin";
+	/**
+	 * The permission a user must hold, in the user registry the process uses, to call anything here: the registry's own
+	 * {@code admin} permission ({@code StandardPermissions.ADMIN}), which covers every other permission
+	 */
+	String ADMIN_PERMISSION = "admin";
 
 	/**
 	 * @return the full path of the process's own folder, where it keeps its set-ups. A server's data can go in
@@ -196,6 +199,54 @@ public interface ServerManagerMBean {
 			return enabled;
 		}
 	}
+
+	// ---- which user registry the process uses ----
+
+	/**
+	 * @return false while the process uses the one it made for itself on the first run (a users file in its own folder), true
+	 *         once a registry was named, by the settings or by {@link #useRegistry}
+	 */
+	boolean isRegistryChosen();
+
+	/** @return the class name of the registry the process uses now */
+	String getRegistryType();
+
+	/** @return the registry types there are that an application can set up (those that describe their settings), id = class name */
+	List<ServerTypeInfo> registryTypes();
+
+	/** @return what a registry type needs to be started, in the order a form shows it */
+	List<SettingInfo> describeRegistry(String registryType);
+
+	/** @return true if a registry of that type is already where the settings point; nothing is changed */
+	boolean registryExists(String registryType, Map<String, String> settings);
+
+	/**
+	 * Make an empty registry where the settings point. Only an administrator of the primary domain may.
+	 *
+	 * @throws IllegalArgumentException when the type can't be made here, or one is there
+	 */
+	void createRegistry(String registryType, Map<String, String> settings);
+
+	/**
+	 * Use the registry the settings point to from now on, and keep the choice in the process's settings file (a secret in a
+	 * file of its own that the setting refers to). The registry must exist, and the administrator named must be known to it
+	 * and an administrator of its primary domain; the signed-in users of the old one are not let in afterwards unless the new
+	 * one has them too. Only an administrator of the primary domain of the registry in use may.
+	 *
+	 * @param admin the name of an administrator of the registry to use
+	 * @param password that administrator's password
+	 */
+	void useRegistry(String registryType, Map<String, String> settings, String admin, String password);
+
+	/** @return the name of the user this call is made for, or empty when it is not known */
+	String signedInAs();
+
+	/** @return true if the user this call is made for is an administrator of the primary domain, the only kind who may change the registry or the data store */
+	boolean isPrimaryDomainAdministrator();
+
+	/** @return the name of the primary domain of the registry in use, or empty when it has none */
+	String primaryDomain();
+
 
 	/** One type of server the process has */
 	final class ServerTypeInfo {
