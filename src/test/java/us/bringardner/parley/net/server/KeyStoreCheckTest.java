@@ -110,4 +110,29 @@ public class KeyStoreCheckTest {
 			assertFalse(badRef.getProblem().isEmpty());
 		}
 	}
+
+	@Test
+	public void aPasswordTypedInThePageIsKeptInAnOwnerOnlyFileAndTheReferenceOpensTheKeyStore() throws Exception {
+		File root = Files.createTempDirectory("secretstore").toFile();
+		File manager = new File(root, "manager");
+		assertTrue(manager.mkdirs());
+		try (ServerManager m = new ServerManager(TestFiles.local(manager.toPath()), List.of())) {
+			String ref = m.storeSecret("setup 1/../x", PASSWORD);
+			assertTrue(ref.startsWith("@file:"), ref);
+			assertFalse(ref.contains(PASSWORD));
+			File kept = new File(ref.substring("@file:".length()));
+			assertEquals(new File(root, "tls").getCanonicalFile(), kept.getParentFile().getCanonicalFile(), "inside the store's tls folder");
+			assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(kept.toPath())));
+			assertTrue(m.checkKeyStore(store.getAbsolutePath(), ref, "").isOpened());
+			// kept again under the same name: replaced, not added
+			assertEquals(ref, m.storeSecret("setup 1/../x", PASSWORD));
+			assertEquals(1, new File(root, "tls").list().length);
+			org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () -> m.storeSecret("a", ""));
+			kept.delete();
+			new File(root, "tls").delete();
+		} finally {
+			manager.delete();
+			root.delete();
+		}
+	}
 }

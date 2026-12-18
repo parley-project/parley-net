@@ -526,6 +526,38 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 		}
 	}
 
+	/** the folder of the administration's data store where secrets and key stores kept for the page are */
+	public static final String TLS_FOLDER = "tls";
+
+	@Override
+	public String storeSecret(String name, String secret) {
+		if (secret == null || secret.isEmpty()) {
+			throw new IllegalArgumentException("There is no secret to keep.");
+		}
+		String safe = name == null ? "" : name.trim().replaceAll("[^A-Za-z0-9._-]", "-");
+		if (safe.isEmpty() || safe.startsWith(".")) {
+			safe = "secret" + safe;
+		}
+		if (safe.length() > 80) {
+			safe = safe.substring(0, 80);
+		}
+		char[] chars = secret.toCharArray();
+		try {
+			java.io.File local = new java.io.File(storeRoot().getAbsolutePath());
+			if (!local.isDirectory()) {
+				throw new IllegalStateException("The data store is not a folder on the disk of the machine the servers run on, so a password file can't be kept there. Use a reference such as @keychain: or @env: instead.");
+			}
+			java.io.File file = new java.io.File(new java.io.File(local, TLS_FOLDER), safe + ".pw");
+			us.bringardner.parley.files.credentials.CredentialRef ref = new us.bringardner.parley.files.credentials.CredentialRef("file", file.getAbsolutePath());
+			us.bringardner.parley.files.credentials.Credentials.store(ref, chars);
+			return ref.toString();
+		} catch (IOException e) {
+			throw new IllegalStateException("The password could not be kept: " + e.getMessage(), e);
+		} finally {
+			java.util.Arrays.fill(chars, '\0');
+		}
+	}
+
 	/** only text, no blank values: a setting with no value is left to the server's default */
 	private static Map<String, String> clean(Map<String, String> settings) {
 		Map<String, String> ret = new LinkedHashMap<>();
