@@ -132,6 +132,16 @@ public class ServerManagerJmxTest {
 	}
 
 	@Test
+	void aKeyStoreCanBeCheckedOverJmxAndItsAnswerHoldsNoPassword() throws Exception {
+		try (JMXConnector c = connect("admin", "secret-pw")) {
+			ServerManagerMBean.KeyStoreCheck r = proxy(c).checkKeyStore("/no/such/keystore.p12", "x", "");
+			assertFalse(r.isFound());
+			assertTrue(r.getProblem().contains("There is no file"));
+			assertTrue(r.getCertificates().isEmpty());
+		}
+	}
+
+	@Test
 	void theSettingsEveryServerHasAreDescribedWithoutNamingAType() throws Exception {
 		try (JMXConnector c = connect("admin", "secret-pw")) {
 			List<ServerManagerMBean.SettingInfo> common = proxy(c).describeCommon();

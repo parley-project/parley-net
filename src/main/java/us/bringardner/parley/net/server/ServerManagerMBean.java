@@ -81,6 +81,18 @@ public interface ServerManagerMBean {
 	 */
 	List<ProblemInfo> check(String serverType, Map<String, String> settings);
 
+	/**
+	 * Open a key store on the machine the servers run on, to see whether a server could use it, without keeping,
+	 * changing or starting anything. The password is the one a server's key store password setting takes: a reference
+	 * ({@code @file:...}, {@code @keychain:...}, {@code @env:...}) or the password itself. Nothing returned holds it.
+	 *
+	 * @param keyStore the key store file, as the server's key store setting would have it
+	 * @param password a reference to the password, or the password
+	 * @param type the key store type (PKCS12, JKS ...), blank for the default
+	 * @return what was found; a problem in a sentence when it can't be used
+	 */
+	KeyStoreCheck checkKeyStore(String keyStore, String password, String type);
+
 	/** @return every set-up, in the order they were made */
 	List<SetupInfo> setups();
 
@@ -422,6 +434,88 @@ public interface ServerManagerMBean {
 		/** @return each port the server listens on, empty if it is not running */
 		public List<ListenerInfo> getListeners() {
 			return listeners;
+		}
+	}
+
+	/** What opening a key store found: the file, whether the password opened it, and the certificates in it */
+	final class KeyStoreCheck {
+		private final boolean found;
+		private final boolean opened;
+		private final String problem;
+		private final List<CertificateInfo> certificates;
+
+		@ConstructorProperties({ "found", "opened", "problem", "certificates" })
+		public KeyStoreCheck(boolean found, boolean opened, String problem, List<CertificateInfo> certificates) {
+			this.found = found;
+			this.opened = opened;
+			this.problem = problem == null ? "" : problem;
+			this.certificates = certificates == null ? List.of() : List.copyOf(certificates);
+		}
+
+		/** @return true if the file is there and can be read */
+		public boolean isFound() {
+			return found;
+		}
+
+		/** @return true if the password opened it */
+		public boolean isOpened() {
+			return opened;
+		}
+
+		/** @return why it can't be used, in a sentence; empty if it can */
+		public String getProblem() {
+			return problem;
+		}
+
+		public List<CertificateInfo> getCertificates() {
+			return certificates;
+		}
+	}
+
+	/** One entry of a key store */
+	final class CertificateInfo {
+		private final String alias;
+		private final String subject;
+		private final String issuer;
+		private final String notAfter;
+		private final long daysLeft;
+		private final boolean privateKey;
+
+		@ConstructorProperties({ "alias", "subject", "issuer", "notAfter", "daysLeft", "privateKey" })
+		public CertificateInfo(String alias, String subject, String issuer, String notAfter, long daysLeft, boolean privateKey) {
+			this.alias = alias;
+			this.subject = subject == null ? "" : subject;
+			this.issuer = issuer == null ? "" : issuer;
+			this.notAfter = notAfter == null ? "" : notAfter;
+			this.daysLeft = daysLeft;
+			this.privateKey = privateKey;
+		}
+
+		public String getAlias() {
+			return alias;
+		}
+
+		public String getSubject() {
+			return subject;
+		}
+
+		public String getIssuer() {
+			return issuer;
+		}
+
+		/** @return the last day it is good for, as a date (yyyy-MM-dd); empty for an entry that is not a certificate */
+		public String getNotAfter() {
+			return notAfter;
+		}
+
+		/** @return days from now to the last day (negative: it has expired) */
+		public long getDaysLeft() {
+			return daysLeft;
+		}
+
+		/** @return true if the entry has a private key (a server needs one) */
+		public boolean isPrivateKey() {
+			return privateKey;
 		}
 	}
 }

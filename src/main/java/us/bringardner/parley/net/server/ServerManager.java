@@ -456,6 +456,76 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 		return ret;
 	}
 
+	@Override
+	public KeyStoreCheck checkKeyStore(String keyStore, String password, String type) {
+		String name = keyStore == null ? "" : keyStore.trim();
+		if (name.isEmpty()) {
+			return new KeyStoreCheck(false, false, "No key store is set.", List.of());
+		}
+		java.io.File file = new java.io.File(name);
+		if (!file.isFile()) {
+			return new KeyStoreCheck(false, false, "There is no file " + name + " on the machine the servers run on.", List.of());
+		}
+		if (!file.canRead()) {
+			return new KeyStoreCheck(false, false, "The file " + name + " can't be read by the user the servers run as.", List.of());
+		}
+		ParleyServer probe = new ParleyServer();
+		char[] secret = null;
+		try {
+			probe.setKeyStoreFileName(name);
+			if (type != null && !type.trim().isEmpty()) {
+				probe.setKeyStoreType(type.trim());
+			}
+			String word = password == null ? "" : password.trim();
+			if (word.isEmpty()) {
+				return new KeyStoreCheck(true, false, "No password is set.", List.of());
+			}
+			for (SettingDescriptor d : probe.getSettingDescriptors()) {
+				if (d.getKey().equals(ParleyServer.PROPERTY_PASS_PHRASE)) {
+					d.apply(word);
+				}
+			}
+			String plain = probe.getKeyStorePassword();
+			if (plain == null) {
+				return new KeyStoreCheck(true, false, "No password is set.", List.of());
+			}
+			secret = plain.toCharArray();
+			java.security.KeyStore ks = probe.getKeyStore(secret);
+			List<CertificateInfo> list = new ArrayList<>();
+			java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneOffset.UTC);
+			for (String alias : java.util.Collections.list(ks.aliases())) {
+				java.security.cert.Certificate c = ks.getCertificate(alias);
+				if (c instanceof java.security.cert.X509Certificate) {
+					java.security.cert.X509Certificate x = (java.security.cert.X509Certificate) c;
+					java.time.LocalDate last = x.getNotAfter().toInstant().atZone(java.time.ZoneOffset.UTC).toLocalDate();
+					list.add(new CertificateInfo(alias, x.getSubjectX500Principal().getName(), x.getIssuerX500Principal().getName(),
+							last.toString(), java.time.temporal.ChronoUnit.DAYS.between(today, last), ks.isKeyEntry(alias)));
+				} else {
+					list.add(new CertificateInfo(alias, "", "", "", 0, ks.isKeyEntry(alias)));
+				}
+			}
+			if (list.stream().noneMatch(CertificateInfo::isPrivateKey)) {
+				return new KeyStoreCheck(true, true, "The key store opened but holds no private key, which a server needs.", list);
+			}
+			return new KeyStoreCheck(true, true, "", list);
+		} catch (IllegalArgumentException e) {
+			return new KeyStoreCheck(true, false, e.getMessage(), List.of());
+		} catch (IOException | java.security.GeneralSecurityException | RuntimeException e) {
+			Throwable root = e;
+			while (root.getCause() != null && root.getCause() != root) {
+				root = root.getCause();
+			}
+			String why = root.getMessage() == null ? root.getClass().getSimpleName() : root.getMessage();
+			boolean wrong = root instanceof java.security.UnrecoverableKeyException || why.toLowerCase().contains("password")
+					|| why.toLowerCase().contains("integrity");
+			return new KeyStoreCheck(true, false, wrong ? "The password did not open the key store." : "The key store can't be read: " + why, List.of());
+		} finally {
+			if (secret != null) {
+				java.util.Arrays.fill(secret, '\0');
+			}
+		}
+	}
+
 	/** only text, no blank values: a setting with no value is left to the server's default */
 	private static Map<String, String> clean(Map<String, String> settings) {
 		Map<String, String> ret = new LinkedHashMap<>();
