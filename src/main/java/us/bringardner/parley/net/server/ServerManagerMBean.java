@@ -234,10 +234,12 @@ public interface ServerManagerMBean {
 		private final String min;
 		private final String max;
 		private final String unit;
+		private final boolean sharable;
 
-		@ConstructorProperties({ "key", "label", "description", "type", "defaultValue", "required", "advanced", "allowed", "min", "max", "unit" })
+		@ConstructorProperties({ "key", "label", "description", "type", "defaultValue", "required", "advanced", "allowed", "min", "max", "unit",
+				"sharable" })
 		public FieldInfo(String key, String label, String description, String type, String defaultValue, boolean required,
-				boolean advanced, List<String> allowed, String min, String max, String unit) {
+				boolean advanced, List<String> allowed, String min, String max, String unit, boolean sharable) {
 			this.key = key;
 			this.label = label == null ? "" : label;
 			this.description = description == null ? "" : description;
@@ -249,6 +251,7 @@ public interface ServerManagerMBean {
 			this.min = min == null ? "" : min;
 			this.max = max == null ? "" : max;
 			this.unit = unit == null ? "" : unit;
+			this.sharable = sharable;
 		}
 
 		/** @return for a setting its full name (such as {@code parley.irc.port}); for a field of a record its own name */
@@ -298,6 +301,11 @@ public interface ServerManagerMBean {
 		public String getUnit() {
 			return unit;
 		}
+
+		/** @return false when the setting holds one value for each server (a port), so a group of servers can't share it */
+		public boolean isSharable() {
+			return sharable;
+		}
 	}
 
 	/** A setting of a type of server; a list of records also has the fields of one record */
@@ -306,10 +314,11 @@ public interface ServerManagerMBean {
 		private final List<FieldInfo> fields;
 
 		@ConstructorProperties({ "key", "name", "label", "description", "type", "defaultValue", "required", "advanced", "allowed", "min",
-				"max", "unit", "fields" })
+				"max", "unit", "fields", "sharable" })
 		public SettingInfo(String key, String name, String label, String description, String type, String defaultValue,
-				boolean required, boolean advanced, List<String> allowed, String min, String max, String unit, List<FieldInfo> fields) {
-			super(key, label, description, type, defaultValue, required, advanced, allowed, min, max, unit);
+				boolean required, boolean advanced, List<String> allowed, String min, String max, String unit, List<FieldInfo> fields,
+				boolean sharable) {
+			super(key, label, description, type, defaultValue, required, advanced, allowed, min, max, unit, sharable);
 			this.name = name;
 			this.fields = fields == null ? List.of() : List.copyOf(fields);
 		}

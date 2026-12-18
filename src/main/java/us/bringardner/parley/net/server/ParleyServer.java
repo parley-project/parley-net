@@ -899,6 +899,7 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 						SettingDescriptor.builder("retryInterval", SettingType.TIME_SPAN).label("Try again after")
 								.description("For a port the server can run without: how long to wait before opening it again after it failed, such as 30s or 5m. 0 never.")
 								.min(0).build())
+				.sharable(false)
 				.setter(value -> setListenersSetting(value))
 				.getter(() -> getListenersSetting())
 				.build());

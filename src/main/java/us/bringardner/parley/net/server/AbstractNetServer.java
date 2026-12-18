@@ -561,6 +561,7 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 				.description("This server's id among the servers that share its store. Empty: the host, the server's name and its port.")
 				.defaultValue("")
 				.advanced(true)
+				.sharable(false)
 				.setter(value -> setServerId(value == null || value.isBlank() ? null : value.trim()))
 				.getter(() -> serverId == null ? "" : serverId)
 				.build());

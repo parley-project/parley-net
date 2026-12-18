@@ -1175,6 +1175,7 @@ public class NioServer extends AbstractNetServer {
 						+"for example tls,8883,,true for a TLS port on every address. An empty address is all of the machine's addresses. "
 						+"Each listener's maxConnections and optional can be set as listener.<name>.maxConnections and listener.<name>.optional.")
 				.advanced(true)
+				.sharable(false)
 				.setter(value -> setListenersSetting(value))
 				.getter(() -> getListenersSetting())
 				.build());
