@@ -94,14 +94,17 @@ public interface ServerManagerMBean {
 	KeyStoreCheck checkKeyStore(String keyStore, String password, String type);
 
 	/**
-	 * Keep a secret, such as a key store password typed in a page, in a file only the user the servers run as can read,
-	 * in the {@code tls} folder of the administration's data store, so a setting can hold a reference to it and never the
-	 * secret itself. A secret kept again under the same name replaces the file.
+	 * Keep a secret, such as a key store password typed in a page, in a file in the {@code tls} folder of the
+	 * {@code servers} folder of the administration's data store, so a setting can hold a reference to it and never the
+	 * secret itself. On a data store that is a folder on this machine's disk the file can be read by the user the servers
+	 * run as only; any other data store has no such permissions, so the file is only as private as the data store.
+	 * A secret kept again under the same name replaces the file.
 	 *
 	 * @param name what the file is for, such as the id of a set-up; only letters, digits, {@code . _ -} are kept
 	 * @param secret the secret
-	 * @return the reference to put in the setting ({@code @file:...}); it never holds the secret
-	 * @throws IllegalStateException if the data store is not a folder on this machine's disk
+	 * @return the file's path relative to the {@code servers} folder ({@code tls/NAME.pw}); the administration makes the
+	 *         reference to put in the setting from it, and it never holds the secret
+	 * @throws IllegalStateException if the file can't be written
 	 */
 	String storeSecret(String name, String secret);
 

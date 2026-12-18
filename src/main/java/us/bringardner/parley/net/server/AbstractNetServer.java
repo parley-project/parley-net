@@ -391,6 +391,22 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 	private volatile String keyStorePasswordText = "";
 
 	/**
+	 * A key store named by a {@code filesource:} URL is read through that file system (a data store that is not a folder
+	 * on this machine's disk, for one); any other name is opened as {@link SecureBaseObject#openKeyStore(String)} does.
+	 */
+	@Override
+	protected java.io.InputStream openKeyStore(String name) throws IOException {
+		if( us.bringardner.parley.files.FileSourceFactory.isUrl(name) ) {
+			us.bringardner.parley.files.FileSource file = us.bringardner.parley.files.FileSource.of(name);
+			if( !file.isFile() ) {
+				throw new IllegalStateException("KeyStore file not found ("+us.bringardner.parley.files.FileSourceFactory.safe(name)+")");
+			}
+			return file.getInputStream();
+		}
+		return super.openKeyStore(name);
+	}
+
+	/**
 	 * The TLS settings of a server: whether its own port uses TLS, and the key store its TLS ports use (its file, its password and its type). {@link #getSettingDescriptors()}
 	 * has them for every server, so a server that is described to an administration tool can be given TLS without that tool
 	 * knowing anything about it. The password may be a reference to where it is kept ({@code @file:...}, {@code @keychain:...},
@@ -412,8 +428,8 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 		ret.add(SettingDescriptor.builder(PROPERTY_KEY_STORE_NAME, SettingType.FILE_PATH)
 				.section(SettingSections.TLS)
 				.label("Key store")
-				.description("The key store file, on the machine the server runs on, that holds the certificate and private key the server's "
-						+ "TLS ports use. A port with TLS on can't open without one.")
+				.description("The key store file that holds the certificate and private key the server's TLS ports use. A port with "
+						+ "TLS on can't open without one. A path on the machine the server runs on, or a filesource: URL for a file in any file system.")
 				.setter(this::setKeyStoreFileName)
 				.getter(() -> {
 					String ret1 = getKeyStoreFileName();

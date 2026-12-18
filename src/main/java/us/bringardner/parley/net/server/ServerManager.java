@@ -462,12 +462,17 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 		if (name.isEmpty()) {
 			return new KeyStoreCheck(false, false, "No key store is set.", List.of());
 		}
-		java.io.File file = new java.io.File(name);
-		if (!file.isFile()) {
-			return new KeyStoreCheck(false, false, "There is no file " + name + " on the machine the servers run on.", List.of());
-		}
-		if (!file.canRead()) {
-			return new KeyStoreCheck(false, false, "The file " + name + " can't be read by the user the servers run as.", List.of());
+		String shown = us.bringardner.parley.files.FileSourceFactory.safe(name);
+		try {
+			FileSource file = FileSource.of(name);
+			if (!file.isFile()) {
+				return new KeyStoreCheck(false, false, "There is no file " + shown + ".", List.of());
+			}
+			if (!file.canRead()) {
+				return new KeyStoreCheck(false, false, "The file " + shown + " can't be read by the user the servers run as.", List.of());
+			}
+		} catch (IOException | RuntimeException e) {
+			return new KeyStoreCheck(false, false, "The file " + shown + " can't be opened: " + e.getMessage(), List.of());
 		}
 		ParleyServer probe = new ParleyServer();
 		char[] secret = null;
@@ -526,7 +531,10 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 		}
 	}
 
-	/** the folder of the administration's data store where secrets and key stores kept for the page are */
+	/** the folder of the administration's data store that every file a setting names is relative to */
+	public static final String FILES_FOLDER = "servers";
+
+	/** the folder of {@link #FILES_FOLDER} where secrets and key stores kept for the page are */
 	public static final String TLS_FOLDER = "tls";
 
 	@Override
@@ -543,14 +551,33 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 		}
 		char[] chars = secret.toCharArray();
 		try {
-			java.io.File local = new java.io.File(storeRoot().getAbsolutePath());
-			if (!local.isDirectory()) {
-				throw new IllegalStateException("The data store is not a folder on the disk of the machine the servers run on, so a password file can't be kept there. Use a reference such as @keychain: or @env: instead.");
+			FileSource folder = storeRoot().getChild(FILES_FOLDER).getChild(TLS_FOLDER);
+			FileSource file = folder.getChild(safe + ".pw");
+			java.io.File local = null;
+			try {
+				local = file.toFile();
+			} catch (UnsupportedOperationException e) {
+				// not on the local disk: written through the file system below
 			}
-			java.io.File file = new java.io.File(new java.io.File(local, TLS_FOLDER), safe + ".pw");
-			us.bringardner.parley.files.credentials.CredentialRef ref = new us.bringardner.parley.files.credentials.CredentialRef("file", file.getAbsolutePath());
-			us.bringardner.parley.files.credentials.Credentials.store(ref, chars);
-			return ref.toString();
+			if (local != null) {
+				// on the local disk the file is owner-only
+				us.bringardner.parley.files.credentials.CredentialRef ref = new us.bringardner.parley.files.credentials.CredentialRef("file", local.getAbsolutePath());
+				us.bringardner.parley.files.credentials.Credentials.store(ref, chars);
+			} else {
+				byte[] bytes = new String(chars).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+				try {
+					if (!folder.exists()) {
+						folder.mkdirs();
+					}
+					try (java.io.OutputStream out = file.getOutputStream()) {
+						out.write(bytes);
+					}
+				} finally {
+					java.util.Arrays.fill(bytes, (byte) 0);
+				}
+			}
+			// the file as a setting names it: relative to the servers folder (the administration says where that is)
+			return TLS_FOLDER + "/" + safe + ".pw";
 		} catch (IOException e) {
 			throw new IllegalStateException("The password could not be kept: " + e.getMessage(), e);
 		} finally {

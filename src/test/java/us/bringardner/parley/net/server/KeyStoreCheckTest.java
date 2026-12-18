@@ -117,22 +117,59 @@ public class KeyStoreCheckTest {
 		File manager = new File(root, "manager");
 		assertTrue(manager.mkdirs());
 		try (ServerManager m = new ServerManager(TestFiles.local(manager.toPath()), List.of())) {
-			String ref = m.storeSecret("setup 1/../x", PASSWORD);
-			assertTrue(ref.startsWith("@file:"), ref);
-			assertFalse(ref.contains(PASSWORD));
-			File kept = new File(ref.substring("@file:".length()));
-			assertEquals(new File(root, "tls").getCanonicalFile(), kept.getParentFile().getCanonicalFile(), "inside the store's tls folder");
+			String path = m.storeSecret("setup 1/../x", PASSWORD);
+			assertTrue(path.startsWith(ServerManager.TLS_FOLDER + "/"), path);
+			assertFalse(path.contains(PASSWORD));
+			File servers = new File(root, ServerManager.FILES_FOLDER);
+			File kept = new File(servers, path);
+			assertTrue(kept.isFile(), "kept under the servers folder of the store");
+			assertEquals(new File(servers, "tls").getCanonicalFile(), kept.getParentFile().getCanonicalFile(), "inside the tls folder");
 			assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(kept.toPath())));
-			assertTrue(m.checkKeyStore(store.getAbsolutePath(), ref, "").isOpened());
+			assertTrue(m.checkKeyStore(store.getAbsolutePath(), "@file:" + kept.getAbsolutePath(), "").isOpened());
 			// kept again under the same name: replaced, not added
-			assertEquals(ref, m.storeSecret("setup 1/../x", PASSWORD));
-			assertEquals(1, new File(root, "tls").list().length);
+			assertEquals(path, m.storeSecret("setup 1/../x", PASSWORD));
+			assertEquals(1, new File(servers, "tls").list().length);
 			org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () -> m.storeSecret("a", ""));
 			kept.delete();
-			new File(root, "tls").delete();
+			new File(servers, "tls").delete();
+			servers.delete();
 		} finally {
 			manager.delete();
 			root.delete();
+		}
+	}
+
+	@Test
+	public void aKeyStoreAndItsPasswordInAFileSystemThatIsNotTheLocalDiskAreCheckedAndOpened() throws Exception {
+		us.bringardner.parley.files.memory.MemoryFileSourceFactory mem = new us.bringardner.parley.files.memory.MemoryFileSourceFactory();
+		us.bringardner.parley.files.FileSource servers = mem.createFileSource("/store/servers");
+		assertTrue(servers.mkdirs());
+		us.bringardner.parley.files.FileSource keys = servers.getChild("server.p12");
+		try (java.io.OutputStream out = keys.getOutputStream()) {
+			out.write(Files.readAllBytes(store.toPath()));
+		}
+		try (ServerManager m = new ServerManager(mem.createFileSource("/store/manager"), List.of())) {
+			String path = m.storeSecret("setup 1", PASSWORD);
+			assertEquals("tls/setup-1.pw", path);
+			us.bringardner.parley.files.FileSource kept = servers.getChild(path);
+			assertTrue(kept.isFile(), "written through the file system");
+
+			String keyStoreUrl = keys.toURL().toString();
+			String passwordRef = "@file:" + kept.toURL();
+			ServerManagerMBean.KeyStoreCheck r = m.checkKeyStore(keyStoreUrl, passwordRef, "");
+			assertTrue(r.isFound(), r.getProblem());
+			assertTrue(r.isOpened(), r.getProblem());
+			assertEquals("", r.getProblem());
+			assertEquals("server", r.getCertificates().get(0).getAlias());
+
+			ServerManagerMBean.KeyStoreCheck missing = m.checkKeyStore(servers.getChild("nothing.p12").toURL().toString(), passwordRef, "");
+			assertFalse(missing.isFound());
+			assertTrue(missing.getProblem().startsWith("There is no file"), missing.getProblem());
+
+			// a server opens the same key store through the same URL
+			ParleyServer server = new ParleyServer();
+			server.setKeyStoreFileName(keyStoreUrl);
+			assertTrue(server.getKeyStore(PASSWORD.toCharArray()).isKeyEntry("server"));
 		}
 	}
 }
