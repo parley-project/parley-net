@@ -55,6 +55,7 @@ import javax.net.ssl.SSLEngine;
 
 import java.util.List;
 import us.bringardner.parley.core.setting.SettingDescriptor;
+import us.bringardner.parley.core.setting.SettingSections;
 import us.bringardner.parley.core.setting.SettingProblem;
 import us.bringardner.parley.core.setting.SettingType;
 import us.bringardner.parley.core.util.Durations;
@@ -1143,6 +1144,7 @@ public class NioServer extends AbstractNetServer {
 	public List<SettingDescriptor> getSettingDescriptors() {
 		List<SettingDescriptor> ret = super.getSettingDescriptors();
 		ret.add(SettingDescriptor.builder(PROPERTY_RECEIVE_BUFFER_SIZE, SettingType.WHOLE_NUMBER)
+				.section(SettingSections.PORTS)
 				.label("Receive buffer size")
 				.description("SO_RCVBUF in bytes for accepted sockets. 0 uses the system's default.")
 				.defaultValue("0")
@@ -1152,6 +1154,7 @@ public class NioServer extends AbstractNetServer {
 				.getter(() -> String.valueOf(getReceiveBufferSize()))
 				.build());
 		ret.add(SettingDescriptor.builder(PROPERTY_SEND_BUFFER_SIZE, SettingType.WHOLE_NUMBER)
+				.section(SettingSections.PORTS)
 				.label("Send buffer size")
 				.description("SO_SNDBUF in bytes for accepted sockets. 0 uses the system's default.")
 				.defaultValue("0")
@@ -1161,6 +1164,7 @@ public class NioServer extends AbstractNetServer {
 				.getter(() -> String.valueOf(getSendBufferSize()))
 				.build());
 		ret.add(SettingDescriptor.builder(PROPERTY_REACTOR_COUNT, SettingType.WHOLE_NUMBER)
+				.section(SettingSections.SOCKETS)
 				.label("Reactor threads")
 				.description("How many threads wait for connections to have something to read.")
 				.defaultValue(String.valueOf(DEFAULT_REACTOR_COUNT))
@@ -1170,6 +1174,7 @@ public class NioServer extends AbstractNetServer {
 				.getter(() -> String.valueOf(getReactorCount()))
 				.build());
 		ret.add(SettingDescriptor.builder(PROPERTY_LISTENERS, SettingType.TEXT)
+				.section(SettingSections.PORTS)
 				.label("More ports")
 				.description("Ports to listen on besides the server's own, as groups of name,port,address,secure with no spaces, "
 						+"for example tls,8883,,true for a TLS port on every address. An empty address is all of the machine's addresses. "
@@ -1180,6 +1185,7 @@ public class NioServer extends AbstractNetServer {
 				.getter(() -> getListenersSetting())
 				.build());
 		ret.add(SettingDescriptor.builder(PROPERTY_LISTENER_RETRY_INTERVAL, SettingType.TIME_SPAN)
+				.section(SettingSections.PORTS)
 				.label("Retry a down listener")
 				.description("How long to wait before opening again an optional extra port that could not open or has failed. 0 never opens it again. "
 						+"A listener can have its own as listener.<name>.retryInterval.")
@@ -1190,6 +1196,7 @@ public class NioServer extends AbstractNetServer {
 				.getter(() -> Durations.format(getListenerRetryInterval()))
 				.build());
 		ret.add(SettingDescriptor.builder(PROPERTY_FRAME_TIMEOUT, SettingType.TIME_SPAN)
+				.section(SettingSections.TIMEOUTS)
 				.label("Frame timeout")
 				.description("The most time a frame may take to arrive once its first byte is here. 0 means no limit.")
 				.defaultValue("0")
@@ -1199,6 +1206,7 @@ public class NioServer extends AbstractNetServer {
 				.getter(() -> Durations.format(getFrameTimeout()))
 				.build());
 		ret.add(SettingDescriptor.builder(PROPERTY_TLS_SHUTDOWN_TIMEOUT, SettingType.TIME_SPAN)
+				.section(SettingSections.TIMEOUTS)
 				.label("TLS shutdown timeout")
 				.description("How long to wait for the client's TLS close_notify after TLS is ended on a connection (FTP CCC) before going on in clear text. 0 does not wait.")
 				.defaultValue(Durations.format(DEFAULT_TLS_SHUTDOWN_TIMEOUT))
@@ -1208,6 +1216,7 @@ public class NioServer extends AbstractNetServer {
 				.getter(() -> Durations.format(getTlsShutdownTimeout()))
 				.build());
 		ret.add(SettingDescriptor.builder(PROPERTY_INITIAL_INPUT_BUFFER, SettingType.WHOLE_NUMBER)
+				.section(SettingSections.SOCKETS)
 				.label("First input buffer")
 				.description("The size in bytes of a connection's input buffer when it starts.")
 				.defaultValue(String.valueOf(NioConnection.DEFAULT_INITIAL_INPUT_BUFFER))
@@ -1217,6 +1226,7 @@ public class NioServer extends AbstractNetServer {
 				.getter(() -> String.valueOf(getInitialInputBuffer()))
 				.build());
 		ret.add(SettingDescriptor.builder(PROPERTY_MAX_INPUT_BUFFER, SettingType.WHOLE_NUMBER)
+				.section(SettingSections.SOCKETS)
 				.label("Largest input buffer")
 				.description("The most bytes a connection's input buffer may grow to, which must hold the largest frame.")
 				.defaultValue(String.valueOf(NioConnection.DEFAULT_MAX_INPUT_BUFFER))

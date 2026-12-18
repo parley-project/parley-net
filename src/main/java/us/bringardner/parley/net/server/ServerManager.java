@@ -424,7 +424,7 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 			boolean store = server instanceof AbstractNetServer && d.getKey().equals(AbstractNetServer.PROPERTY_DATA_STORE);
 			ret.add(new SettingInfo(base.getKey(), d.getKey(), base.getLabel(), base.getDescription(), base.getType(),
 					store ? ((AbstractNetServer) server).getShortName() : withDomain(base.getDefaultValue()), store || base.isRequired(), base.isAdvanced(), base.getAllowed(), base.getMin(), base.getMax(),
-					base.getUnit(), fields, base.isSharable()));
+					base.getUnit(), fields, base.isSharable(), base.getSection()));
 		}
 		return ret;
 	}
@@ -444,7 +444,7 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 	private static FieldInfo field(String key, SettingDescriptor d) {
 		return new FieldInfo(key, d.getLabel(), d.getDescription(), d.getType().name().toLowerCase(), d.getDefaultValue(),
 				d.isRequired(), d.isAdvanced(), d.getAllowed(), d.getMin() == null ? "" : String.valueOf(d.getMin()),
-				d.getMax() == null ? "" : String.valueOf(d.getMax()), d.getUnit() == null ? "" : d.getUnit().name().toLowerCase(), d.isSharable());
+				d.getMax() == null ? "" : String.valueOf(d.getMax()), d.getUnit() == null ? "" : d.getUnit().name().toLowerCase(), d.isSharable(), d.getSection());
 	}
 
 	@Override

@@ -29,6 +29,7 @@ import us.bringardner.parley.core.hub.HubProcessor;
 import us.bringardner.parley.core.hub.HubTlsProfile;
 import us.bringardner.parley.core.hub.Hubs;
 import us.bringardner.parley.core.setting.SettingDescriptor;
+import us.bringardner.parley.core.setting.SettingSections;
 import us.bringardner.parley.core.setting.SettingProblem;
 import us.bringardner.parley.core.setting.SettingType;
 import us.bringardner.parley.core.util.Durations;
@@ -879,6 +880,7 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 	public List<SettingDescriptor> getSettingDescriptors() {
 		List<SettingDescriptor> ret = super.getSettingDescriptors();
 		ret.add(SettingDescriptor.builder(PROPERTY_LISTENERS, SettingType.RECORDS)
+				.section(SettingSections.PORTS)
 				.label("Ports")
 				.description("The ports the server listens on besides its own (which is one of the settings above): one record for each, "
 						+"each with its own address, TLS setting and limit. They are opened when the server starts.")
@@ -904,6 +906,7 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 				.getter(() -> getListenersSetting())
 				.build());
 		ret.add(SettingDescriptor.builder(PROPERTY_RECEIVE_BUFFER_SIZE, SettingType.WHOLE_NUMBER)
+				.section(SettingSections.PORTS)
 				.label("Receive buffer size")
 				.description("SO_RCVBUF in bytes for accepted sockets. 0 uses the system's default.")
 				.defaultValue("0")
@@ -913,6 +916,7 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 				.getter(() -> String.valueOf(getReceiveBufferSize()))
 				.build());
 		ret.add(SettingDescriptor.builder(PROPERTY_SEND_BUFFER_SIZE, SettingType.WHOLE_NUMBER)
+				.section(SettingSections.PORTS)
 				.label("Send buffer size")
 				.description("SO_SNDBUF in bytes for accepted sockets. 0 uses the system's default.")
 				.defaultValue("0")
@@ -922,6 +926,7 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 				.getter(() -> String.valueOf(getSendBufferSize()))
 				.build());
 		ret.add(SettingDescriptor.builder(PROPERTY_LISTENER_RETRY_INTERVAL, SettingType.TIME_SPAN)
+				.section(SettingSections.PORTS)
 				.label("Retry a down listener")
 				.description("How long to wait before opening again an optional extra port that could not open or has failed. 0 never opens it again. "
 						+"A listener can have its own as listener.<name>.retryInterval.")

@@ -35,6 +35,7 @@ import java.net.InetAddress;
 
 import java.util.List;
 import us.bringardner.parley.core.setting.SettingDescriptor;
+import us.bringardner.parley.core.setting.SettingSections;
 import us.bringardner.parley.files.credentials.CredentialException;
 import us.bringardner.parley.files.credentials.CredentialRequest;
 import us.bringardner.parley.files.credentials.Credentials;
@@ -369,6 +370,7 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 	 */
 	protected SettingDescriptor dataStoreDescriptor() {
 		return SettingDescriptor.builder(PROPERTY_DATA_STORE, SettingType.TEXT)
+				.section(SettingSections.STORAGE)
 				.label("Data store")
 				.description("Where the server keeps its data. A server that an administration tool runs always has one, named relative to "
 						+ "the administration's own data store: ftp is the folder ftp in it, and /mail/data is mail/data. Servers that name "
@@ -399,6 +401,7 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 	protected List<SettingDescriptor> keyStoreDescriptors() {
 		List<SettingDescriptor> ret = new ArrayList<>();
 		ret.add(SettingDescriptor.builder(PROPERTY_SECURE, SettingType.TRUE_FALSE)
+				.section(SettingSections.TLS)
 				.label("Use TLS")
 				.description("Use TLS on the server's own port, from the first byte. It is all or nothing: a port is either TLS or plain. "
 						+ "Other ports are added with their own TLS setting. TLS needs a key store.")
@@ -407,6 +410,7 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 				.getter(() -> String.valueOf(isSecure()))
 				.build());
 		ret.add(SettingDescriptor.builder(PROPERTY_KEY_STORE_NAME, SettingType.FILE_PATH)
+				.section(SettingSections.TLS)
 				.label("Key store")
 				.description("The key store file, on the machine the server runs on, that holds the certificate and private key the server's "
 						+ "TLS ports use. A port with TLS on can't open without one.")
@@ -417,6 +421,7 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 				})
 				.build());
 		ret.add(SettingDescriptor.builder(PROPERTY_PASS_PHRASE, SettingType.SECRET)
+				.section(SettingSections.TLS)
 				.label("Key store password")
 				.description("Where the key store's password is kept: a reference such as @file:..., @keychain:... or @env:.... "
 						+ "In a properties file the password itself is also read.")
@@ -424,6 +429,7 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 				.getter(() -> keyStorePasswordText)
 				.build());
 		ret.add(SettingDescriptor.builder(PROPERTY_KEY_STORE_TYPE, SettingType.TEXT)
+				.section(SettingSections.TLS)
 				.label("Key store type")
 				.description("The type of the key store file, such as PKCS12 or JKS.")
 				.defaultValue(KeyStore.getDefaultType())
@@ -547,6 +553,7 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 	protected java.util.List<SettingDescriptor> storeSharingDescriptors() {
 		java.util.List<SettingDescriptor> ret = new java.util.ArrayList<>();
 		ret.add(SettingDescriptor.builder(PROPERTY_SHARED_STORE, SettingType.CHOICE)
+				.section(SettingSections.STORAGE)
 				.label("Shared store")
 				.description("How the servers that use this server's store are let in: off (this server is the only one), "
 						+ "host (others on this machine) or cluster (others on any machine).")
@@ -557,6 +564,7 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 				.getter(() -> getStoreSharing().name().toLowerCase(java.util.Locale.ROOT))
 				.build());
 		ret.add(SettingDescriptor.builder(PROPERTY_SERVER_ID, SettingType.TEXT)
+				.section(SettingSections.STORAGE)
 				.label("Server id")
 				.description("This server's id among the servers that share its store. Empty: the host, the server's name and its port.")
 				.defaultValue("")
@@ -1189,6 +1197,7 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 		ret.add(dataStoreDescriptor());
 		ret.addAll(keyStoreDescriptors());
 		ret.add(SettingDescriptor.builder(PROPERTY_MAX_IDLE_TIME, SettingType.TIME_SPAN)
+				.section(SettingSections.TIMEOUTS)
 				.label("Idle time")
 				.description("How long a connection may have no reads or writes before the server gives up on it. 0 means never.")
 				.defaultValue(Durations.format(getDefaultMaxIdleTime()))
@@ -1197,6 +1206,7 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 				.getter(() -> Durations.format(getMaxIdleTime()))
 				.build());
 		ret.add(SettingDescriptor.builder(PROPERTY_MAX_LINE_LENGTH, SettingType.WHOLE_NUMBER)
+				.section(SettingSections.TIMEOUTS)
 				.label("Longest line")
 				.description("The longest line, in bytes, a client may send. A longer line ends the session. 0 means no limit, which lets a client use up the server's memory.")
 				.defaultValue(String.valueOf(DEFAULT_MAX_LINE_LENGTH))
@@ -1206,6 +1216,7 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 				.getter(() -> String.valueOf(getMaxLineLength()))
 				.build());
 		ret.add(SettingDescriptor.builder(PROPERTY_LOGIN_BAN_FAILURES, SettingType.WHOLE_NUMBER)
+				.section(SettingSections.LOGINS)
 				.label("Failed logins that ban an address")
 				.description("How many failed logins from one client address, over all its connections and within the ban window, ban the address. A banned address's new connections are refused for the ban time. 0 means never ban.")
 				.defaultValue(String.valueOf(DEFAULT_LOGIN_BAN_FAILURES))
@@ -1214,6 +1225,7 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 				.getter(() -> String.valueOf(getLoginBanFailures()))
 				.build());
 		ret.add(SettingDescriptor.builder(PROPERTY_LOGIN_BAN_WINDOW, SettingType.TIME_SPAN)
+				.section(SettingSections.LOGINS)
 				.label("Ban window")
 				.description("How long a failed login counts towards a ban.")
 				.defaultValue(Durations.format(DEFAULT_LOGIN_BAN_WINDOW))
@@ -1223,6 +1235,7 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 				.getter(() -> Durations.format(getLoginBanWindow()))
 				.build());
 		ret.add(SettingDescriptor.builder(PROPERTY_LOGIN_BAN_TIME, SettingType.TIME_SPAN)
+				.section(SettingSections.LOGINS)
 				.label("Ban time")
 				.description("How long a banned address is refused.")
 				.defaultValue(Durations.format(DEFAULT_LOGIN_BAN_TIME))
@@ -1232,6 +1245,7 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 				.getter(() -> Durations.format(getLoginBanTime()))
 				.build());
 		ret.add(SettingDescriptor.builder(PROPERTY_LOGIN_BAN_LOG_ONLY, SettingType.TRUE_FALSE)
+				.section(SettingSections.LOGINS)
 				.label("Log bans only")
 				.description("Log the bans without refusing the connections of a banned address, to try the limits on live traffic first.")
 				.defaultValue("false")
