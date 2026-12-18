@@ -239,7 +239,8 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 	 * A server's data store is a name, and it is always relative to the data store of the administration, which is the folder
 	 * that holds this process's own: {@code ftp} is {@code <store>/ftp}, and {@code /mail/data} is {@code <store>/mail/data}.
 	 * Servers that name the same place share it. The name can't be empty, can't be a file source address, can't leave the
-	 * store with {@code ..} and can't be the process's own folder or inside it. The folder is made when it is not there.
+	 * store with {@code ..} and can't be the process's own folder or inside it. The folder is made when it is not there,
+	 * and so is the store's {@code .parley-locks} folder, where the file locks of every server in the store are kept.
 	 *
 	 * @return the settings to give the server: the same, with the data store written as the place it will be
 	 * @throws IOException if the folder can't be made
@@ -250,6 +251,12 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 		}
 		String key = server.propertyName(AbstractNetServer.PROPERTY_DATA_STORE);
 		FileSource data = confine(storeRoot(), folder.getName(), settings.get(key));
+		// every data store is in the store, so one lock folder there is the nearest one for all of them: the servers
+		// share their file locks, and none of them warns that it has to use a private folder
+		FileSource locks = storeRoot().getChild(us.bringardner.parley.files.fileproxy.FileProxyFactory.LOCK_DIRECTORY_NAME);
+		if (!locks.isDirectory() && !locks.mkdirs() && !locks.isDirectory()) {
+			throw new IOException("Can't make the lock folder " + locks.getAbsolutePath());
+		}
 		if (!data.isDirectory() && !data.mkdirs()) {
 			throw new IOException("Can't make the data folder " + data.getAbsolutePath());
 		}

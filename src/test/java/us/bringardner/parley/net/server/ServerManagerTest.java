@@ -232,6 +232,19 @@ public class ServerManagerTest {
 	}
 
 	@Test
+	void theStoreGetsOneLockFolderWhenASetupStartsSoNoServerHasToUseAPrivateOne() throws Exception {
+		FileSource locks = store().getChild(".parley-locks");
+		manager.create("one", "QuietServer", "First", settings("0"));
+		assertFalse(locks.exists(), "nothing is made until a set-up starts");
+		manager.start("one");
+		assertTrue(locks.isDirectory());
+		manager.stop("one");
+		manager.start("one");
+		assertTrue(locks.isDirectory(), "a start with the folder there leaves it");
+		manager.stop("one");
+	}
+
+	@Test
 	void aNameWithFoldersIsTakenFromTheStoreOfTheAdministration() throws Exception {
 		assertEquals(null, startWithDataStore("ftp/pub"));
 		assertTrue(store().getChild("ftp").getChild("pub").isDirectory());
