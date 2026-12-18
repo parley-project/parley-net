@@ -27,11 +27,17 @@ package us.bringardner.parley.net.server;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.util.UUID;
+import java.security.KeyStore;
+import java.util.ArrayList;
+import java.util.Arrays;
 
 import java.net.InetAddress;
 
 import java.util.List;
 import us.bringardner.parley.core.setting.SettingDescriptor;
+import us.bringardner.parley.files.credentials.CredentialException;
+import us.bringardner.parley.files.credentials.CredentialRequest;
+import us.bringardner.parley.files.credentials.Credentials;
 import us.bringardner.parley.core.setting.SettingType;
 import us.bringardner.parley.core.util.Durations;
 import us.bringardner.parley.core.util.AbstractCoreServer;
@@ -359,6 +365,71 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 					return ret == null ? "" : ret;
 				})
 				.build();
+	}
+
+	// ------------------------------------------------------------------ the key store (TLS)
+
+	/** the text the key store password setting was given (a reference or the password), which is all it ever shows */
+	private volatile String keyStorePasswordText = "";
+
+	/**
+	 * The settings of the key store a server's TLS ports use: its file, its password and its type. {@link #getSettingDescriptors()}
+	 * has them for every server, so a server that is described to an administration tool can be given TLS without that tool
+	 * knowing anything about it. The password may be a reference to where it is kept ({@code @file:...}, {@code @keychain:...},
+	 * {@code @env:...}) or, as in a properties file, the password itself; it is never shown again, only what was given.
+	 *
+	 * @since 2.0.1
+	 */
+	protected List<SettingDescriptor> keyStoreDescriptors() {
+		List<SettingDescriptor> ret = new ArrayList<>();
+		ret.add(SettingDescriptor.builder(PROPERTY_KEY_STORE_NAME, SettingType.FILE_PATH)
+				.label("Key store")
+				.description("The key store file, on the machine the server runs on, that holds the certificate and private key the server's "
+						+ "TLS ports use. A port with TLS on can't open without one.")
+				.setter(this::setKeyStoreFileName)
+				.getter(() -> {
+					String ret1 = getKeyStoreFileName();
+					return ret1 == null ? "" : ret1;
+				})
+				.build());
+		ret.add(SettingDescriptor.builder(PROPERTY_PASS_PHRASE, SettingType.SECRET)
+				.label("Key store password")
+				.description("Where the key store's password is kept: a reference such as @file:..., @keychain:... or @env:.... "
+						+ "In a properties file the password itself is also read.")
+				.setter(value -> setKeyStorePasswordFrom(value))
+				.getter(() -> keyStorePasswordText)
+				.build());
+		ret.add(SettingDescriptor.builder(PROPERTY_KEY_STORE_TYPE, SettingType.TEXT)
+				.label("Key store type")
+				.description("The type of the key store file, such as PKCS12 or JKS.")
+				.defaultValue(KeyStore.getDefaultType())
+				.advanced(true)
+				.setter(this::setKeyStoreType)
+				.getter(this::getKeyStoreType)
+				.build());
+		return ret;
+	}
+
+	/** Gives the key store password: the secret a reference stands for, or the text itself when it is not a reference */
+	private void setKeyStorePasswordFrom(String value) {
+		String text = value == null ? "" : value.trim();
+		if (text.isEmpty()) {
+			keyStorePasswordText = "";
+			setKeyStorePassword(null);
+			return;
+		}
+		char[] secret;
+		try {
+			secret = Credentials.secret(text, new CredentialRequest("server", propertyName(PROPERTY_PASS_PHRASE), null, null));
+		} catch (CredentialException e) {
+			throw new IllegalArgumentException("The " + propertyName(PROPERTY_PASS_PHRASE) + " setting can't be read: " + e.getMessage(), e);
+		}
+		try {
+			setKeyStorePassword(new String(secret));
+		} finally {
+			Arrays.fill(secret, '\0');
+		}
+		keyStorePasswordText = text;
 	}
 
 	// ------------------------------------------------------------------ sharing a store
@@ -1091,6 +1162,7 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 	public List<SettingDescriptor> getSettingDescriptors() {
 		List<SettingDescriptor> ret = super.getSettingDescriptors();
 		ret.add(dataStoreDescriptor());
+		ret.addAll(keyStoreDescriptors());
 		ret.add(SettingDescriptor.builder(PROPERTY_MAX_IDLE_TIME, SettingType.TIME_SPAN)
 				.label("Idle time")
 				.description("How long a connection may have no reads or writes before the server gives up on it. 0 means never.")
