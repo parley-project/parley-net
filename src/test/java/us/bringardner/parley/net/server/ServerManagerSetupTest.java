@@ -82,6 +82,51 @@ public class ServerManagerSetupTest {
 		return problem;
 	}
 
+	/** a server whose setting starts with a name in the primary domain of the administration, as an IRC server's name does */
+	public static class NamedServer extends ServerManagerTest.QuietServer {
+		@Override
+		public java.util.List<us.bringardner.parley.core.setting.SettingDescriptor> getSettingDescriptors() {
+			java.util.List<us.bringardner.parley.core.setting.SettingDescriptor> ret = super.getSettingDescriptors();
+			ret.add(us.bringardner.parley.core.setting.SettingDescriptor
+					.builder("hostName", us.bringardner.parley.core.setting.SettingType.TEXT)
+					.label("Host name").description("The name of this server.")
+					.defaultValue("irc." + ServerManager.PRIMARY_DOMAIN).required(true)
+					.setter(v -> {
+					}).getter(() -> "").build());
+			return ret;
+		}
+	}
+
+	private static String defaultOfHostName(ServerManager manager) {
+		for (ServerManagerMBean.SettingInfo i : manager.describe("NamedServer")) {
+			if (i.getName().equals("hostName")) {
+				return i.getDefaultValue();
+			}
+		}
+		throw new AssertionError("hostName is not described");
+	}
+
+	@Test
+	void aDefaultMayHoldThePrimaryDomainAndIsEmptyWhenThereIsNone() throws Exception {
+		useFileRegistry();
+		ServerManager.ServerType type = new ServerManager.ServerType("NamedServer", "Named", "has a host name", NamedServer::new);
+		ServerManager manager = new ServerManager(us.bringardner.parley.net.TestFiles.local(usersFile.getParentFile().toPath()).getChild("rec"),
+				List.of(type));
+		try {
+			assertEquals("", defaultOfHostName(manager), "no registry: no domain, so the person gives the name");
+			assertNull(add("admin@example.com", "secret-pw", new ByteArrayOutputStream()));
+			UserRegistry registry = ServerManagerMain.registry();
+			try {
+				manager.setUserRegistry(registry);
+				assertEquals("irc.example.com", defaultOfHostName(manager));
+			} finally {
+				registry.close();
+			}
+		} finally {
+			manager.close();
+		}
+	}
+
 	@Test
 	void theFirstAdministratorMakesItsDomainThePrimaryOne() throws Exception {
 		ByteArrayOutputStream said = new ByteArrayOutputStream();

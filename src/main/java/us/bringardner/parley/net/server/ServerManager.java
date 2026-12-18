@@ -415,10 +415,22 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 			// a server that is run here always has a data store, and starts with its short name
 			boolean store = server instanceof AbstractNetServer && d.getKey().equals(AbstractNetServer.PROPERTY_DATA_STORE);
 			ret.add(new SettingInfo(base.getKey(), d.getKey(), base.getLabel(), base.getDescription(), base.getType(),
-					store ? ((AbstractNetServer) server).getShortName() : base.getDefaultValue(), store || base.isRequired(), base.isAdvanced(), base.getAllowed(), base.getMin(), base.getMax(),
+					store ? ((AbstractNetServer) server).getShortName() : withDomain(base.getDefaultValue()), store || base.isRequired(), base.isAdvanced(), base.getAllowed(), base.getMin(), base.getMax(),
 					base.getUnit(), fields));
 		}
 		return ret;
+	}
+
+	/** What a server's setting default may hold where the primary domain of this administration goes, as in {@code irc.${primaryDomain}} */
+	public static final String PRIMARY_DOMAIN = "${primaryDomain}";
+
+	/** @return the default with the primary domain in it; empty when it needs the domain and there is none, so the person gives one */
+	private String withDomain(String value) {
+		if (value == null || !value.contains(PRIMARY_DOMAIN)) {
+			return value;
+		}
+		String domain = primaryDomain();
+		return domain.isEmpty() ? "" : value.replace(PRIMARY_DOMAIN, domain);
 	}
 
 	private static FieldInfo field(String key, SettingDescriptor d) {
