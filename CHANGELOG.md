@@ -2,6 +2,10 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Added (2026-12-18: PrivateKeys, from parley-core, on FileSource)
+
+- **`us.bringardner.parley.net.security.PrivateKeys`** reads RSA and EC private keys (PEM and key stores) and writes PKCS#8 PEM, as it did in parley-core; its file methods now take a `FileSource`: `load(FileSource, passphrase)`, `writePrivateFile(FileSource, text)` and `exposure(FileSource)`. On the local file system `writePrivateFile` still creates the file owner-only in one step (the one place that needs a `java.io.File`); on another file system it creates the file, sets its permissions to the owner's, writes the key, and removes the file if that fails. A file that is already there is a `FileAlreadyExistsException`. `exposure` reads the group and other read permissions through the file system and answers `null` where it has none.
+
 ### Added (2026-12-17: the manager is set up by its settings)
 
 - **The manager needs two settings and runs nothing without them**: `parley.manager.dataStore` (a path or a file source address; the set-ups are kept in the `manager` folder of it, and a set-up's data in `manager/data/<id>`) and `parley.iam.registry` with its own settings (who may sign in). Both come from `-D` options or `parley-manager.properties`, and a registry's password may be written there like any other setting. Nothing is made implicitly: no folder, no default users file.

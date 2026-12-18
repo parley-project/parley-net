@@ -641,6 +641,10 @@ to `new BlockingServer(port, name)`, the one a Parley server sets (such as `parl
 qualified class name. `getProperty` looks that full name up as a system property, then in class-named
 `.properties` files on the class path.
 
+## Private key files
+
+`us.bringardner.parley.net.security.PrivateKeys` loads RSA and EC (P-256, P-384, P-521) private keys from PKCS#8 and traditional PEM files, encrypted or not, and from PKCS12 and JKS key stores, on any file system: `PrivateKeys.load(fileSource, passphrase)`. `PrivateKeys.writePrivateFile(fileSource, text)` creates a new file only its owner can read (on the local disk in one step: POSIX `rw-------`, or on Windows an ACL cut down to the owner; on another file system the file is created, its permissions set, and then written), and `PrivateKeys.exposure(fileSource)` says whether an existing key file can be read by its group or everyone (`null` when it is private), so a server can warn before using it.
+
 ## Building
 
 ```
