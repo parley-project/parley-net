@@ -222,6 +222,49 @@ public class ServerManagerTest {
 		assertFalse(folder.getChild("data").exists(), "the manager made nothing in its own folder");
 	}
 
+	private String startWithDataStore(String value) {
+		Map<String, String> m = settings("0");
+		m.put(new QuietServer().propertyName(AbstractNetServer.PROPERTY_DATA_STORE), value);
+		manager.create("one", "QuietServer", "First", m);
+		try {
+			manager.start("one");
+			return null;
+		} catch (IllegalStateException e) {
+			return e.getMessage();
+		}
+	}
+
+	@Test
+	void aRelativeDataStoreIsTakenFromTheDataFolderOfTheSetup() throws Exception {
+		assertEquals(null, startWithDataStore("ftp/pub"));
+		FileSource data = folder.getChild("data").getChild("one").getChild("ftp").getChild("pub");
+		assertTrue(data.isDirectory());
+		// the setting stays as it was written
+		assertEquals("ftp/pub", manager.settings("one").get(new QuietServer().propertyName(AbstractNetServer.PROPERTY_DATA_STORE)));
+	}
+
+	@Test
+	void aPathInsideTheDataFolderIsUsedAsItIs() throws Exception {
+		assertEquals(null, startWithDataStore(manager.dataFolder("one") + "/files"));
+		assertTrue(folder.getChild("data").getChild("one").getChild("files").isDirectory());
+	}
+
+	@Test
+	void aDataStoreThatLeavesTheDataFolderIsRefused() throws Exception {
+		FileSource elsewhere = TestFiles.local(tempDir).getChild("elsewhere");
+		for (String bad : new String[] { "../two", "a/../../two", "..", elsewhere.getAbsolutePath(), "/etc", "filesource:sftp://host/x", "C:/x" }) {
+			try {
+				manager.delete("one");
+			} catch (IllegalArgumentException none) {
+				// the first time there is none
+			}
+			String why = startWithDataStore(bad);
+			assertTrue(why != null && why.contains("data folder"), bad + " -> " + why);
+		}
+		assertFalse(elsewhere.exists());
+		assertFalse(folder.getChild("data").getChild("two").exists());
+	}
+
 	@Test
 	void aSetupStartsWithItsSettingsAndStops() throws Exception {
 		manager.create("one", "QuietServer", "First", settings("0"));

@@ -230,21 +230,66 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 	}
 
 	/**
-	 * A set-up whose data store is the folder this process gives it ({@link #dataFolder(String)}) gets that folder when it
-	 * starts. Any other data store is the administrator's to make: it is used as it is.
+	 * A server's data store is always inside the folder this process gives its set-up ({@link #dataFolder(String)}),
+	 * so no set-up can reach another's data or anything else of the administrator's. A relative path is taken from
+	 * that folder ({@code ftp} is {@code <data folder>/ftp}); the folder itself, or a path inside it, is used as it
+	 * is; an absolute path anywhere else, a file source address, or a path that leaves the folder with {@code ..}
+	 * is refused. The folder is made when it is not there.
+	 *
+	 * @return the settings to give the server: the same, with the data store written as the place it will be
+	 * @throws IOException if the folder can't be made
 	 */
-	private void makeDataFolder(String id, ParleyServer server, Map<String, String> settings) throws IOException {
+	private Map<String, String> insideDataFolder(String id, ParleyServer server, Map<String, String> settings) throws IOException {
 		if (!(server instanceof AbstractNetServer)) {
-			return;
+			return settings;
 		}
-		String value = settings.get(server.propertyName(AbstractNetServer.PROPERTY_DATA_STORE));
-		if (value == null || !value.equals(dataFolder(id))) {
-			return;
+		String key = server.propertyName(AbstractNetServer.PROPERTY_DATA_STORE);
+		String value = settings.get(key);
+		if (value == null || value.trim().isEmpty()) {
+			return settings;
 		}
-		FileSource data = folder.getChild(DATA_FOLDER).getChild(id);
+		FileSource root = folder.getChild(DATA_FOLDER).getChild(id);
+		FileSource data = confine(root, value.trim());
 		if (!data.isDirectory() && !data.mkdirs()) {
 			throw new IOException("Can't make the data folder " + data.getAbsolutePath());
 		}
+		Map<String, String> ret = new LinkedHashMap<>(settings);
+		ret.put(key, data.getAbsolutePath());
+		return ret;
+	}
+
+	/**
+	 * @param root the set-up's data folder
+	 * @param value the data store as written
+	 * @return the place inside root it names
+	 * @throws IllegalStateException if it is not inside root
+	 */
+	static FileSource confine(FileSource root, String value) throws IOException {
+		String rootPath = root.getAbsolutePath().replace('\\', '/');
+		String v = value.replace('\\', '/');
+		if (v.equals(rootPath) || v.startsWith(rootPath + "/")) {
+			v = v.substring(rootPath.length());
+		} else if (v.startsWith("/") || v.matches("^[A-Za-z][A-Za-z0-9+.-]*:.*")) {
+			throw new IllegalStateException("The data store " + us.bringardner.parley.files.FileSourceFactory.safe(value)
+					+ " is not inside the data folder of this set-up. Use a path inside it, like ftp or files/pub.");
+		}
+		FileSource ret = root;
+		int depth = 0;
+		for (String part : v.split("/")) {
+			if (part.isEmpty() || part.equals(".")) {
+				continue;
+			}
+			if (part.equals("..")) {
+				if (--depth < 0) {
+					throw new IllegalStateException("The data store " + value + " leaves the data folder of this set-up.");
+				}
+				ret = ret.getParentFile();
+				continue;
+			}
+			depth++;
+			ret = ret.getChild(part);
+		}
+		return ret;
 	}
 
 	// ------------------------------------------------------------------ the record
@@ -550,8 +595,7 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 				}
 				server = t.newServer();
 				Map<String, String> settings = e.settings;
-				makeDataFolder(id, server, settings);
-				server.applySettings(settings);
+				server.applySettings(insideDataFolder(id, server, settings));
 				server.startAndWait(START_TIMEOUT);
 				e.runningSettings = settings;
 				e.started = System.currentTimeMillis();
