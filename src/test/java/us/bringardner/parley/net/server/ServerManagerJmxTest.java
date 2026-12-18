@@ -132,6 +132,19 @@ public class ServerManagerJmxTest {
 	}
 
 	@Test
+	void theSettingsEveryServerHasAreDescribedWithoutNamingAType() throws Exception {
+		try (JMXConnector c = connect("admin", "secret-pw")) {
+			List<ServerManagerMBean.SettingInfo> common = proxy(c).describeCommon();
+			List<String> names = common.stream().map(ServerManagerMBean.SettingInfo::getName).collect(java.util.stream.Collectors.toList());
+			assertTrue(names.containsAll(List.of("port", "listeners", "maxConnections", "secure", "dataStore")), "ParleyServer's own: " + names);
+			// every one of them is also a setting of a server type that is made here
+			List<String> quiet = proxy(c).describe("QuietServer").stream().map(ServerManagerMBean.SettingInfo::getName).collect(java.util.stream.Collectors.toList());
+			assertTrue(quiet.containsAll(names), "a type has all of them: " + names + " in " + quiet);
+			assertFalse(common.stream().filter(s -> s.getName().equals("port")).findFirst().get().isSharable());
+		}
+	}
+
+	@Test
 	void anAdministratorManagesServersAndGetsTheDataBack() throws Exception {
 		try (JMXConnector c = connect("admin", "secret-pw")) {
 			ServerManagerMBean m = proxy(c);

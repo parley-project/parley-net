@@ -404,7 +404,15 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 
 	@Override
 	public List<SettingInfo> describe(String serverType) {
-		ParleyServer server = type(serverType).newServer();
+		return describe(type(serverType).newServer());
+	}
+
+	@Override
+	public List<SettingInfo> describeCommon() {
+		return describe(new ParleyServer());
+	}
+
+	private List<SettingInfo> describe(ParleyServer server) {
 		List<SettingInfo> ret = new ArrayList<>();
 		for (SettingDescriptor d : server.getSettingDescriptors()) {
 			List<FieldInfo> fields = new ArrayList<>();

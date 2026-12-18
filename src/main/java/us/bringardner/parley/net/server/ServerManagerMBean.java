@@ -65,6 +65,13 @@ public interface ServerManagerMBean {
 	List<SettingInfo> describe(String serverType);
 
 	/**
+	 * @return the settings every type of server has, in the order a plain {@link ParleyServer} lists them: the ones
+	 *         declared from ParleyServer down, which each type adds to. An application that gives every server the same
+	 *         values asks for them here.
+	 */
+	List<SettingInfo> describeCommon();
+
+	/**
 	 * Check settings for a type of server without keeping or starting anything.
 	 *
 	 * @param serverType the id of a type of server
