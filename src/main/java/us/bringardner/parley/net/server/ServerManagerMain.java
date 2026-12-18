@@ -73,6 +73,8 @@ public final class ServerManagerMain {
 
 	/** the first argument that makes the program add an administrator and end, instead of running servers */
 	public static final String ADD_ADMINISTRATOR = "add-administrator";
+	/** The command that asks a process that is running to end: {@code stop name@domain} */
+	public static final String STOP = "stop";
 
 	/** the folder of the data store that is the process's own */
 	static final String STORE_FOLDER = "manager";
@@ -413,11 +415,16 @@ public final class ServerManagerMain {
 
 	/** the password, asked for at the keyboard (twice, not shown) or, with no keyboard, one line of standard input */
 	private static char[] readPassword(String name) throws IOException {
+		return readPassword(name, true);
+	}
+
+	/** @param confirm whether to ask a second time, for a password that is being made */
+	private static char[] readPassword(String name, boolean confirm) throws IOException {
 		java.io.Console console = System.console();
 		if (console != null) {
 			char[] first = console.readPassword("Password for %s: ", name);
-			if (first == null) {
-				return null;
+			if (first == null || !confirm) {
+				return first;
 			}
 			char[] again = console.readPassword("Password again: ");
 			if (again == null || !java.util.Arrays.equals(first, again)) {
@@ -461,6 +468,100 @@ public final class ServerManagerMain {
 		return 0;
 	}
 
+	/** What the process does when it is asked to end: exit a moment later, so the call that asked gets its answer first */
+	static Runnable endTheProcess() {
+		return () -> {
+			Thread t = new Thread(() -> {
+				try {
+					Thread.sleep(300);
+				} catch (InterruptedException e) {
+					Thread.currentThread().interrupt();
+				}
+				System.exit(0);
+			}, "ServerManager-end");
+			t.setDaemon(true);
+			t.start();
+		};
+	}
+
+	/** @return true for what a person types at the console to end the process */
+	static boolean isStopWord(String line) {
+		if (line == null) {
+			return false;
+		}
+		String w = line.trim().toLowerCase(java.util.Locale.ROOT);
+		return w.equals("stop") || w.equals("quit") || w.equals("exit");
+	}
+
+	/**
+	 * Watch what is typed at the console and end the process when it is {@code stop}, {@code quit} or {@code exit}. With no
+	 * console (a service, whose input is closed) it ends quietly and the process is not affected.
+	 *
+	 * @param in what is typed
+	 * @param end what to do when the process is asked to end
+	 * @return the thread that reads, already started
+	 */
+	static Thread watchConsole(java.io.InputStream in, Runnable end) {
+		Thread t = new Thread(() -> {
+			try (java.io.BufferedReader reader = new java.io.BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
+				for (String line = reader.readLine(); line != null; line = reader.readLine()) {
+					if (isStopWord(line)) {
+						System.out.println("ServerManager: ending");
+						end.run();
+						return;
+					}
+				}
+			} catch (IOException e) {
+				// no console: nothing to watch
+			}
+		}, "ServerManager-console");
+		t.setDaemon(true);
+		t.start();
+		return t;
+	}
+
+	/** {@code stop name@domain [-Dname=value ...]}: asks the manager that is running to end; returns the exit status */
+	static int runStop(String[] args) throws IOException {
+		if (args.length < 2) {
+			System.err.println("Usage: " + STOP + " name@domain [-Dsetting=value ...]");
+			return 2;
+		}
+		for (int i = 2; i < args.length; i++) {
+			if (args[i].startsWith("-D") && args[i].indexOf('=') > 2) {
+				System.setProperty(args[i].substring(2, args[i].indexOf('=')), args[i].substring(args[i].indexOf('=') + 1));
+			}
+		}
+		readSettingsFile(ServerMain.confDir());
+		int port = Integer.getInteger(PROPERTY_JMX_PORT, DEFAULT_JMX_PORT);
+		char[] password = readPassword(args[1], false);
+		if (password == null) {
+			System.err.println("No password was given");
+			return 1;
+		}
+		try {
+			Map<String, Object> env = new HashMap<>();
+			env.put(javax.management.remote.JMXConnector.CREDENTIALS, new String[] { args[1], new String(password) });
+			try (javax.management.remote.JMXConnector c = javax.management.remote.JMXConnectorFactory.connect(url(port), env)) {
+				ServerManagerMBean m = javax.management.JMX.newMXBeanProxy(c.getMBeanServerConnection(),
+						new ObjectName(ServerManagerMBean.OBJECT_NAME), ServerManagerMBean.class);
+				m.shutdown();
+			}
+			System.out.println("ServerManager: asked to end");
+			return 0;
+		} catch (SecurityException e) {
+			System.err.println("Not let in: " + e.getMessage());
+			return 1;
+		} catch (IllegalStateException e) {
+			System.err.println("Not ended: " + e.getMessage());
+			return 1;
+		} catch (IOException | javax.management.JMException e) {
+			System.err.println("There is no manager to ask on 127.0.0.1:" + port + ": " + e.getMessage());
+			return 1;
+		} finally {
+			java.util.Arrays.fill(password, ' ');
+		}
+	}
+
 	private static void waitForEnd(Connection connection, ServerManager manager) throws InterruptedException {
 		CountDownLatch done = new CountDownLatch(1);
 		Runtime.getRuntime().addShutdownHook(new Thread(() -> {
@@ -490,6 +591,10 @@ public final class ServerManagerMain {
 			System.exit(runAddAdministrator(args));
 			return;
 		}
+		if (args.length > 0 && STOP.equals(args[0])) {
+			System.exit(runStop(args));
+			return;
+		}
 		// every address the connector gives out is the loopback address, the only one it listens on
 		System.setProperty("java.rmi.server.hostname", InetAddress.getLoopbackAddress().getHostAddress());
 		us.bringardner.parley.net.FatalErrorHandler.install(true);
@@ -510,6 +615,7 @@ public final class ServerManagerMain {
 				manager.setUserRegistry(registry);
 				manager.setDataStore(System.getProperty(PROPERTY_DATA_STORE));
 				manager.setStartedBy(System.getProperty(PROPERTY_STARTED_BY));
+				manager.setShutdownAction(endTheProcess());
 			}
 		} catch (Exception e) {
 			problem = "the data store or the user registry can't be used: " + e.getMessage();
@@ -518,7 +624,8 @@ public final class ServerManagerMain {
 		if (manager == null) {
 			System.err.println("ServerManager is not set up: " + problem + ". It runs nothing and lets no one in until that is fixed and it is started again.");
 			Connection connection = open(null, port, refusing(problem));
-			System.out.println("ServerManager: not set up, JMX on 127.0.0.1:" + connection.getPort());
+			System.out.println("ServerManager: not set up, JMX on 127.0.0.1:" + connection.getPort() + ". Type stop and press Enter to end it.");
+			watchConsole(System.in, endTheProcess());
 			waitForEnd(connection, null);
 			return;
 		}
@@ -530,6 +637,8 @@ public final class ServerManagerMain {
 			System.out.println("ServerManager: the user registry has no administrator yet. Make one with: parley-manager "
 					+ ADD_ADMINISTRATOR + " name@domain");
 		}
+		System.out.println("ServerManager: type stop and press Enter to end it, or run: parley-manager " + STOP + " name@domain");
+		watchConsole(System.in, endTheProcess());
 		waitForEnd(connection, manager);
 	}
 

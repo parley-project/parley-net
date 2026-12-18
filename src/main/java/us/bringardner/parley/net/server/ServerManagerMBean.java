@@ -139,6 +139,16 @@ public interface ServerManagerMBean {
 	/** Stop a set-up's server if it is running, then start it with the settings kept now. */
 	void restart(String id);
 
+	// ---- ending the process ----
+
+	/**
+	 * End the process: every server it runs is stopped, then the process exits. The call returns at once; the process ends
+	 * a moment after.
+	 *
+	 * @throws IllegalStateException if this manager does not run in a process of its own, so there is nothing to end
+	 */
+	void shutdown();
+
 	// ---- which user registry the process uses ----
 
 	/** @return the class name of the registry the process uses now */

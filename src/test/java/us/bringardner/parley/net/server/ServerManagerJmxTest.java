@@ -79,6 +79,59 @@ public class ServerManagerJmxTest {
 	}
 
 	@Test
+	void anAdministratorCanAskTheProcessToEndAndOthersCanNot() throws Exception {
+		java.util.concurrent.atomic.AtomicInteger asked = new java.util.concurrent.atomic.AtomicInteger();
+		// with nothing to end it, the answer says so and nothing ends
+		try (JMXConnector c = connect("admin", "secret-pw")) {
+			IllegalStateException e = assertThrows(IllegalStateException.class, () -> proxy(c).shutdown());
+			assertTrue(e.getMessage().contains("process of its own"), e.getMessage());
+		}
+		manager.setShutdownAction(asked::incrementAndGet);
+		assertThrows(SecurityException.class, () -> connect("bob", "bobs-pw").close());
+		assertEquals(0, asked.get());
+		try (JMXConnector c = connect("admin", "secret-pw")) {
+			proxy(c).shutdown();
+		}
+		assertEquals(1, asked.get());
+	}
+
+	/** runs the stop command as a person would, with the password on the input; returns its exit status */
+	private int runStop(String user, String password) throws Exception {
+		java.io.InputStream in = System.in;
+		String before = System.getProperty(ServerManagerMain.PROPERTY_JMX_PORT);
+		System.setProperty(ServerManagerMain.PROPERTY_JMX_PORT, String.valueOf(port));
+		System.setIn(new java.io.ByteArrayInputStream((password + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+		try {
+			return ServerManagerMain.runStop(new String[] { ServerManagerMain.STOP, user });
+		} finally {
+			System.setIn(in);
+			if (before == null) {
+				System.clearProperty(ServerManagerMain.PROPERTY_JMX_PORT);
+			} else {
+				System.setProperty(ServerManagerMain.PROPERTY_JMX_PORT, before);
+			}
+		}
+	}
+
+	@Test
+	void theStopCommandAsksARunningManagerToEnd() throws Exception {
+		java.util.concurrent.atomic.AtomicInteger asked = new java.util.concurrent.atomic.AtomicInteger();
+		manager.setShutdownAction(asked::incrementAndGet);
+		assertEquals(1, runStop("admin", "wrong"), "a wrong password is refused");
+		assertEquals(1, runStop("bob", "bobs-pw"), "a user who is not an administrator is refused");
+		assertEquals(0, asked.get());
+		assertEquals(0, runStop("admin", "secret-pw"));
+		assertEquals(1, asked.get());
+		assertEquals(2, ServerManagerMain.runStop(new String[] { ServerManagerMain.STOP }), "it needs a user");
+	}
+
+	@Test
+	void theStopCommandSaysSoWhenNoManagerIsRunning() throws Exception {
+		connection.close();
+		assertEquals(1, runStop("admin", "secret-pw"));
+	}
+
+	@Test
 	void anAdministratorManagesServersAndGetsTheDataBack() throws Exception {
 		try (JMXConnector c = connect("admin", "secret-pw")) {
 			ServerManagerMBean m = proxy(c);

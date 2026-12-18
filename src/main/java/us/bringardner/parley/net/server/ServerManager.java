@@ -640,6 +640,24 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 		}
 	}
 
+	/** what ends the process, given by the program that runs the manager; none when it does not run in a process of its own */
+	private volatile Runnable shutdownAction;
+
+	/** @param action what ends the process; null for none, which is how a manager in a test or in another program starts */
+	public void setShutdownAction(Runnable action) {
+		this.shutdownAction = action;
+	}
+
+	@Override
+	public void shutdown() {
+		Runnable action = shutdownAction;
+		if (action == null) {
+			throw new IllegalStateException("This manager does not run in a process of its own, so it can't end it.");
+		}
+		LOG.log(System.Logger.Level.INFO, "The process is ending: asked for by {0}", signedInAs());
+		action.run();
+	}
+
 	@Override
 	public void stop(String id) {
 		Entry e = entry(id);
