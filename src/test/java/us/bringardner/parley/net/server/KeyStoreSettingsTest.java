@@ -1,6 +1,7 @@
 package us.bringardner.parley.net.server;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -49,12 +50,27 @@ public class KeyStoreSettingsTest {
 		NioServer nio = new NioServer(0);
 		ParleyServer hub = new ParleyServer(0);
 		for (AbstractNetServer s : List.of(blocking, nio, hub)) {
-			for (String key : List.of("keyStoreName", "keyStorePassword", "keyStoreType")) {
+			for (String key : List.of("secure", "keyStoreName", "keyStorePassword", "keyStoreType")) {
 				long count = s.getSettingDescriptors().stream().filter(d -> d.getKey().equals(key)).count();
 				assertEquals(1, count, s.getClass().getSimpleName() + " describes " + key + " once");
 			}
 			assertEquals(SettingType.SECRET, find(s, "keyStorePassword").get().getType(), "the password is a secret");
 			assertTrue(find(s, "keyStoreType").get().isAdvanced(), "the type is an advanced setting");
+			assertEquals(SettingType.TRUE_FALSE, find(s, "secure").get().getType());
+			assertEquals("false", find(s, "secure").get().getDefaultValue(), "a port is plain unless TLS is asked for");
+		}
+	}
+
+	@Test
+	public void theSettingsTurnTlsOnForTheServersOwnPort() {
+		for (AbstractNetServer s : List.of(new BlockingServer(0), new NioServer(0), new ParleyServer(0))) {
+			s.setPropertyPrefix(PREFIX);
+			assertFalse(s.isSecure());
+			s.applySettings(Map.of(name(s, "secure"), "true"));
+			assertTrue(s.isSecure(), s.getClass().getSimpleName());
+			assertEquals("true", find(s, "secure").get().currentValue());
+			s.applySettings(Map.of(name(s, "secure"), "false"));
+			assertFalse(s.isSecure());
 		}
 	}
 

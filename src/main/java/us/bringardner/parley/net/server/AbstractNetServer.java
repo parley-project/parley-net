@@ -389,7 +389,7 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 	private volatile String keyStorePasswordText = "";
 
 	/**
-	 * The settings of the key store a server's TLS ports use: its file, its password and its type. {@link #getSettingDescriptors()}
+	 * The TLS settings of a server: whether its own port uses TLS, and the key store its TLS ports use (its file, its password and its type). {@link #getSettingDescriptors()}
 	 * has them for every server, so a server that is described to an administration tool can be given TLS without that tool
 	 * knowing anything about it. The password may be a reference to where it is kept ({@code @file:...}, {@code @keychain:...},
 	 * {@code @env:...}) or, as in a properties file, the password itself; it is never shown again, only what was given.
@@ -398,6 +398,14 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 	 */
 	protected List<SettingDescriptor> keyStoreDescriptors() {
 		List<SettingDescriptor> ret = new ArrayList<>();
+		ret.add(SettingDescriptor.builder(PROPERTY_SECURE, SettingType.TRUE_FALSE)
+				.label("Use TLS")
+				.description("Use TLS on the server's own port, from the first byte. It is all or nothing: a port is either TLS or plain. "
+						+ "Other ports are added with their own TLS setting. TLS needs a key store.")
+				.defaultValue("false")
+				.setter(value -> setSecure(Boolean.parseBoolean(value.trim())))
+				.getter(() -> String.valueOf(isSecure()))
+				.build());
 		ret.add(SettingDescriptor.builder(PROPERTY_KEY_STORE_NAME, SettingType.FILE_PATH)
 				.label("Key store")
 				.description("The key store file, on the machine the server runs on, that holds the certificate and private key the server's "
