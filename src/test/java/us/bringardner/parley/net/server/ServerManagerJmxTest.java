@@ -86,18 +86,19 @@ public class ServerManagerJmxTest {
 			assertFalse(m.getFolder().isEmpty(), "the folder is read as an attribute");
 			assertEquals(m.getFolder() + java.io.File.separator + "data" + java.io.File.separator + "one", m.dataFolder("one"));
 			String portKey = new ServerManagerTest.QuietServer().propertyName("port");
+			String storeKey = new ServerManagerTest.QuietServer().propertyName("dataStore");
 			assertEquals("records", m.describe("QuietServer").stream().filter(s -> s.getName().equals("listeners")).findFirst().get().getType());
 			assertEquals(7, m.describe("QuietServer").stream().filter(s -> s.getName().equals("listeners")).findFirst().get().getFields().size());
 
 			assertEquals(1, m.check("QuietServer", Map.of(portKey, "x")).size());
-			assertEquals(0, m.create("one", "QuietServer", "First", Map.of(portKey, "0")).size());
+			assertEquals(0, m.create("one", "QuietServer", "First", Map.of(portKey, "0", storeKey, "quiet")).size());
 			m.start("one");
 			SetupInfo info = m.setup("one");
 			assertEquals("RUNNING", info.getState());
 			assertEquals(1, info.getListeners().size(), "a listener is rebuilt on this side from what JMX carried");
 			assertEquals("main", info.getListeners().get(0).getName());
 			assertTrue(info.getListeners().get(0).isOpen());
-			assertEquals(Map.of(portKey, "0"), m.settings("one"));
+			assertEquals(Map.of(portKey, "0", storeKey, "quiet"), m.settings("one"));
 
 			assertThrows(IllegalStateException.class, () -> m.delete("one"));
 			m.stop("one");

@@ -349,15 +349,31 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 	}
 
 	/**
+	 * The short name of this kind of server, such as {@code ftp} or {@code irc}: what an administration tool pre-fills the
+	 * data store with, so each kind of server has a place of its own unless the person names another. A server that doesn't say
+	 * has its class name, in lower case.
+	 *
+	 * @return a name made of letters and digits
+	 * @since 2.0.0
+	 */
+	public String getShortName() {
+		return getClass().getSimpleName().toLowerCase(java.util.Locale.ROOT);
+	}
+
+	/**
 	 * The setting for the DataStore. {@link #getSettingDescriptors()} has it for every server, so a server doesn't add it.
+	 * Its default is empty: that is what a server does with no value. (A server that an administration tool runs is given its
+	 * {@link #getShortName() short name} to start with: the manager says so when it describes the setting.)
 	 *
 	 * @since 2.0.0
 	 */
 	protected SettingDescriptor dataStoreDescriptor() {
 		return SettingDescriptor.builder(PROPERTY_DATA_STORE, SettingType.TEXT)
 				.label("Data store")
-				.description("Where the server keeps its data: a directory on any file system, as a path on the default file system "
-						+ "or a filesource: URL that names the file system and its connection settings. Empty: the server has none, and one that needs a data store doesn't start.")
+				.description("Where the server keeps its data. A server that an administration tool runs always has one, named relative to "
+						+ "the administration's own data store: ftp is the folder ftp in it, and /mail/data is mail/data. Servers that name "
+						+ "the same place share it. A server that runs on its own may also use a path or a filesource: URL, and with none "
+						+ "has no data store.")
 				.defaultValue("")
 				.setter(value -> setDataStoreLocation(value))
 				.getter(() -> {

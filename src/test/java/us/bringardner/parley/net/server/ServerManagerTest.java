@@ -90,6 +90,7 @@ public class ServerManagerTest {
 	private static Map<String, String> settings(String port) {
 		Map<String, String> m = new LinkedHashMap<>();
 		m.put(port(), port);
+		m.put(new QuietServer().propertyName(AbstractNetServer.PROPERTY_DATA_STORE), "quiet");
 		return m;
 	}
 
@@ -188,17 +189,24 @@ public class ServerManagerTest {
 		assertThrows(IllegalArgumentException.class, () -> manager.dataFolder(null));
 	}
 
+	private String dataStoreKey() {
+		return new QuietServer().propertyName(AbstractNetServer.PROPERTY_DATA_STORE);
+	}
+
+	/** the data store of the administration: the folder that holds the manager's own */
+	private FileSource store() throws IOException {
+		return folder.getParentFile();
+	}
+
 	@Test
-	void aSetupWhoseDataStoreIsItsFolderGetsItWhenItStartsAndKeepsItAfter() throws Exception {
-		Map<String, String> m = settings("0");
-		m.put(new QuietServer().propertyName(AbstractNetServer.PROPERTY_DATA_STORE), manager.dataFolder("one"));
-		manager.create("one", "QuietServer", "First", m);
-		FileSource data = folder.getChild("data").getChild("one");
+	void aDataStoreIsMadeAtTheStoreOfTheAdministrationWhenTheSetupStartsAndStaysAfter() throws Exception {
+		manager.create("one", "QuietServer", "First", settings("0"));
+		FileSource data = store().getChild("quiet");
 		assertFalse(data.exists(), "nothing is made until it starts");
 		manager.start("one");
 		assertEquals("RUNNING", manager.setup("one").getState());
 		assertTrue(data.isDirectory());
-		assertEquals(data.getAbsolutePath(), manager.settings("one").get(new QuietServer().propertyName(AbstractNetServer.PROPERTY_DATA_STORE)));
+		assertEquals("quiet", manager.settings("one").get(dataStoreKey()), "the setting stays as it was written");
 		manager.stop("one");
 		manager.delete("one");
 		assertTrue(data.isDirectory(), "the data is never taken away");
@@ -208,24 +216,13 @@ public class ServerManagerTest {
 		assertEquals(List.of(), manager.setups());
 	}
 
-	@Test
-	void aDataStoreSomewhereElseIsNotMadeByTheManager() throws Exception {
-		FileSource elsewhere = TestFiles.local(tempDir).getChild("elsewhere");
-		Map<String, String> m = settings("0");
-		m.put(new QuietServer().propertyName(AbstractNetServer.PROPERTY_DATA_STORE), elsewhere.getAbsolutePath());
-		manager.create("one", "QuietServer", "First", m);
-		try {
-			manager.start("one");
-		} catch (IllegalStateException e) {
-			// a server may refuse a folder that isn't there; the manager did not make it
-		}
-		assertFalse(folder.getChild("data").exists(), "the manager made nothing in its own folder");
-	}
-
 	private String startWithDataStore(String value) {
 		Map<String, String> m = settings("0");
-		m.put(new QuietServer().propertyName(AbstractNetServer.PROPERTY_DATA_STORE), value);
-		manager.create("one", "QuietServer", "First", m);
+		m.put(dataStoreKey(), value);
+		List<ProblemInfo> problems = manager.create("one", "QuietServer", "First", m);
+		if (!problems.isEmpty()) {
+			return problems.get(0).getMessage();
+		}
 		try {
 			manager.start("one");
 			return null;
@@ -235,34 +232,57 @@ public class ServerManagerTest {
 	}
 
 	@Test
-	void aRelativeDataStoreIsTakenFromTheDataFolderOfTheSetup() throws Exception {
+	void aNameWithFoldersIsTakenFromTheStoreOfTheAdministration() throws Exception {
 		assertEquals(null, startWithDataStore("ftp/pub"));
-		FileSource data = folder.getChild("data").getChild("one").getChild("ftp").getChild("pub");
-		assertTrue(data.isDirectory());
-		// the setting stays as it was written
-		assertEquals("ftp/pub", manager.settings("one").get(new QuietServer().propertyName(AbstractNetServer.PROPERTY_DATA_STORE)));
+		assertTrue(store().getChild("ftp").getChild("pub").isDirectory());
+		assertEquals("ftp/pub", manager.settings("one").get(dataStoreKey()));
 	}
 
 	@Test
-	void aPathInsideTheDataFolderIsUsedAsItIs() throws Exception {
-		assertEquals(null, startWithDataStore(manager.dataFolder("one") + "/files"));
-		assertTrue(folder.getChild("data").getChild("one").getChild("files").isDirectory());
+	void aLeadingSlashIsNotAnAbsolutePath() throws Exception {
+		assertEquals(null, startWithDataStore("/d1/d2"));
+		assertTrue(store().getChild("d1").getChild("d2").isDirectory());
+		assertFalse(TestFiles.local(tempDir).getChild("d1").exists() && !store().getChild("d1").exists());
 	}
 
 	@Test
-	void aDataStoreThatLeavesTheDataFolderIsRefused() throws Exception {
-		FileSource elsewhere = TestFiles.local(tempDir).getChild("elsewhere");
-		for (String bad : new String[] { "../two", "a/../../two", "..", elsewhere.getAbsolutePath(), "/etc", "filesource:sftp://host/x", "C:/x" }) {
+	void setupsThatNameTheSamePlaceShareIt() throws Exception {
+		manager.create("one", "QuietServer", "First", settings("0"));
+		manager.create("two", "QuietServer", "Second", settings("0"));
+		manager.start("one");
+		manager.start("two");
+		assertEquals("RUNNING", manager.setup("one").getState());
+		assertEquals("RUNNING", manager.setup("two").getState());
+		assertEquals(manager.settings("one").get(dataStoreKey()), manager.settings("two").get(dataStoreKey()));
+	}
+
+	@Test
+	void aDataStoreMustHaveAName() throws Exception {
+		Map<String, String> m = settings("0");
+		m.remove(dataStoreKey());
+		List<ProblemInfo> problems = manager.create("one", "QuietServer", "First", m);
+		assertEquals(1, problems.size());
+		assertEquals(dataStoreKey(), problems.get(0).getKey());
+		assertTrue(problems.get(0).getMessage().contains("needs a name"), problems.get(0).getMessage());
+		m.put(dataStoreKey(), "   ");
+		assertEquals(1, manager.create("one", "QuietServer", "First", m).size());
+		assertEquals(List.of(), manager.setups());
+	}
+
+	@Test
+	void aDataStoreThatLeavesTheStoreOrIsTheManagersOwnFolderIsRefused() throws Exception {
+		for (String bad : new String[] { "..", "../two", "a/../../two", "filesource:sftp://host/x", "C:/x", "/", ".", folder.getName(),
+				"/" + folder.getName() + "/x", "x/../" + folder.getName() }) {
 			try {
 				manager.delete("one");
 			} catch (IllegalArgumentException none) {
 				// the first time there is none
 			}
 			String why = startWithDataStore(bad);
-			assertTrue(why != null && why.contains("data folder"), bad + " -> " + why);
+			assertTrue(why != null && why.contains("data store"), bad + " -> " + why);
 		}
-		assertFalse(elsewhere.exists());
-		assertFalse(folder.getChild("data").getChild("two").exists());
+		assertFalse(store().getChild("two").exists());
+		assertFalse(folder.getChild("x").exists());
 	}
 
 	@Test
