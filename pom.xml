@@ -82,7 +82,13 @@
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-surefire-plugin</artifactId>
-			
+				<configuration>
+					<systemPropertyVariables>
+						<!-- JDK 22 and later give System.console() a keyboard even when input is redirected, so a test
+						     that reads a password from a stream would wait for someone to type it -->
+						<jdk.console>java.base</jdk.console>
+					</systemPropertyVariables>
+				</configuration>
 			</plugin>
 
 			<!-- Code coverage: mvn test writes target/site/jacoco/index.html (and jacoco.csv) -->

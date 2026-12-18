@@ -420,7 +420,14 @@ public final class ServerManagerMain {
 
 	/** @param confirm whether to ask a second time, for a password that is being made */
 	private static char[] readPassword(String name, boolean confirm) throws IOException {
-		java.io.Console console = System.console();
+		return readPassword(name, confirm, System.console(), System.in);
+	}
+
+	/**
+	 * @param console the keyboard, or null when there is none: then one line of {@code in} is the password
+	 * @param in      where the line is read from when there is no console
+	 */
+	static char[] readPassword(String name, boolean confirm, java.io.Console console, java.io.InputStream in) throws IOException {
 		if (console != null) {
 			char[] first = console.readPassword("Password for %s: ", name);
 			if (first == null || !confirm) {
@@ -438,8 +445,8 @@ public final class ServerManagerMain {
 			java.util.Arrays.fill(again, ' ');
 			return first;
 		}
-		java.io.BufferedReader in = new java.io.BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
-		String line = in.readLine();
+		java.io.BufferedReader reader = new java.io.BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
+		String line = reader.readLine();
 		return line == null ? null : line.toCharArray();
 	}
 
@@ -522,6 +529,11 @@ public final class ServerManagerMain {
 
 	/** {@code stop name@domain [-Dname=value ...]}: asks the manager that is running to end; returns the exit status */
 	static int runStop(String[] args) throws IOException {
+		return runStop(args, System.console(), System.in);
+	}
+
+	/** @param console the keyboard, or null when there is none (a test, a script): the password is then a line of {@code in} */
+	static int runStop(String[] args, java.io.Console console, java.io.InputStream in) throws IOException {
 		if (args.length < 2) {
 			System.err.println("Usage: " + STOP + " name@domain [-Dsetting=value ...]");
 			return 2;
@@ -533,7 +545,7 @@ public final class ServerManagerMain {
 		}
 		readSettingsFile(ServerMain.confDir());
 		int port = Integer.getInteger(PROPERTY_JMX_PORT, DEFAULT_JMX_PORT);
-		char[] password = readPassword(args[1], false);
+		char[] password = readPassword(args[1], false, console, in);
 		if (password == null) {
 			System.err.println("No password was given");
 			return 1;

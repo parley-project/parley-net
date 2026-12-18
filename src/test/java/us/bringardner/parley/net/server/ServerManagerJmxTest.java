@@ -95,16 +95,14 @@ public class ServerManagerJmxTest {
 		assertEquals(1, asked.get());
 	}
 
-	/** runs the stop command as a person would, with the password on the input; returns its exit status */
+	/** runs the stop command as a person would, with no keyboard and the password on the input; returns its exit status */
 	private int runStop(String user, String password) throws Exception {
-		java.io.InputStream in = System.in;
 		String before = System.getProperty(ServerManagerMain.PROPERTY_JMX_PORT);
 		System.setProperty(ServerManagerMain.PROPERTY_JMX_PORT, String.valueOf(port));
-		System.setIn(new java.io.ByteArrayInputStream((password + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8)));
 		try {
-			return ServerManagerMain.runStop(new String[] { ServerManagerMain.STOP, user });
+			return ServerManagerMain.runStop(new String[] { ServerManagerMain.STOP, user }, null,
+					new java.io.ByteArrayInputStream((password + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8)));
 		} finally {
-			System.setIn(in);
 			if (before == null) {
 				System.clearProperty(ServerManagerMain.PROPERTY_JMX_PORT);
 			} else {
@@ -122,7 +120,7 @@ public class ServerManagerJmxTest {
 		assertEquals(0, asked.get());
 		assertEquals(0, runStop("admin", "secret-pw"));
 		assertEquals(1, asked.get());
-		assertEquals(2, ServerManagerMain.runStop(new String[] { ServerManagerMain.STOP }), "it needs a user");
+		assertEquals(2, ServerManagerMain.runStop(new String[] { ServerManagerMain.STOP }, null, new java.io.ByteArrayInputStream(new byte[0])), "it needs a user");
 	}
 
 	@Test
