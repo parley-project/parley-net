@@ -176,6 +176,13 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 	 */
 	public static final String PROPERTY_LOGIN_BAN_LOG_ONLY = "loginBanLogOnly";
 
+	/**
+	 * Property: true (the default) when every session must log in, so the login time limit
+	 * ({@code loginTimeLimit}) applies to it; false for a protocol that can be used without logging in.
+	 * @since 2.0.1
+	 */
+	public static final String PROPERTY_LOGIN_REQUIRED = "loginRequired";
+
 	// Why the last start() failed (null if it started or is still starting)
 	protected volatile Throwable startupError;
 
@@ -206,6 +213,9 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 	private volatile Long loginBanWindow;
 	private volatile Long loginBanTime;
 	private volatile Boolean loginBanLogOnly;
+
+	// null until set, or until read from the loginRequired property the first time it's needed
+	private volatile Boolean loginRequired;
 
 	/** The failed logins of the client addresses, across their connections */
 	private final LoginBans loginBans = new LoginBans();
@@ -907,11 +917,28 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 	}
 
 	/**
-	 * @return true if every session must log in, so the loginTimeLimit applies to it (the
-	 * default); false for a protocol that can be used without logging in (e.g. SMTP relay)
+	 * @return true if every session must log in, so the loginTimeLimit applies to it: the value set
+	 * ({@link #setLoginRequired(boolean)}), else the {@value #PROPERTY_LOGIN_REQUIRED} property, else true;
+	 * false for a protocol that can be used without logging in. A server may override it. A server that
+	 * can't say when a connection starts being used (mail from another server has no login) leaves it true
+	 * and ends the limit of that one connection when it does ({@link BlockingServer#endLoginTimeLimit}).
 	 */
 	protected boolean isLoginRequired() {
-		return true;
+		Boolean ret = loginRequired;
+		if( ret == null ) {
+			ret = getBooleanProperty(propertyName(PROPERTY_LOGIN_REQUIRED), true);
+			loginRequired = ret;
+		}
+		return ret;
+	}
+
+	/**
+	 * Turn the login requirement, and with it the login time limit, on or off for the sessions this
+	 * server accepts from now on; sessions already open keep what they started with.
+	 * @since 2.0.1
+	 */
+	public void setLoginRequired(boolean required) {
+		this.loginRequired = required;
 	}
 
 	/**
@@ -1230,6 +1257,14 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 				.advanced(true)
 				.setter(value -> setMaxLineLength(Integer.parseInt(value.trim())))
 				.getter(() -> String.valueOf(getMaxLineLength()))
+				.build());
+		ret.add(SettingDescriptor.builder(PROPERTY_LOGIN_REQUIRED, SettingType.TRUE_FALSE)
+				.section(SettingSections.LOGINS)
+				.label("Login required")
+				.description("A connection must log in within the login time limit or it is closed. Turn it off for a server that is used without logging in.")
+				.defaultValue("true")
+				.setter(value -> setLoginRequired(Boolean.parseBoolean(value.trim())))
+				.getter(() -> String.valueOf(isLoginRequired()))
 				.build());
 		ret.add(SettingDescriptor.builder(PROPERTY_LOGIN_BAN_FAILURES, SettingType.WHOLE_NUMBER)
 				.section(SettingSections.LOGINS)

@@ -739,6 +739,25 @@ public class BlockingServer extends AbstractNetServer {
 	}
 
 	/**
+	 * End the login time limit of one session: its timer is cancelled and the session is no longer closed for
+	 * not having logged in. A protocol calls it when the session shows it needs no login (the first mail from
+	 * another server, for one). It does nothing when the session has no timer: the limit is off, the session has
+	 * logged in or has closed, or the limit has already ended.
+	 *
+	 * @param processor the session
+	 * @since 2.0.1
+	 */
+	public void endLoginTimeLimit(IProcessor processor) {
+		if( processor == null ) {
+			return;
+		}
+		ScheduledFuture<?> loginTimer = loginTimers.remove(processor);
+		if( loginTimer != null ) {
+			loginTimer.cancel(false);
+		}
+	}
+
+	/**
 	 * How long (ms) a session's goodbye ({@link IProcessor#replyClosing(CloseReason)}) may take
 	 * before its connection is closed anyway.
 	 * @since 2.0.0

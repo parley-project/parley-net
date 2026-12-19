@@ -15,6 +15,7 @@ import us.bringardner.parley.net.ServerTestSupport.TestServer;
 import us.bringardner.parley.net.client.CommandClient;
 import us.bringardner.parley.net.client.ICommandResponse;
 import us.bringardner.parley.net.nio.NioServer;
+import us.bringardner.parley.net.server.AbstractNetServer;
 import us.bringardner.parley.net.server.BlockingServer;
 import us.bringardner.parley.logging.testing.ErrorsExpected;
 
@@ -356,6 +357,89 @@ public class TestServerLimits {
 		} finally {
 			ServerTestSupport.stop(svr);
 		}
+	}
+
+	/** setLoginRequired(false): the sessions it accepts have no login time limit, though the limit is set */
+	@Test
+	public void testLoginRequiredOffHasNoLoginTimeLimit() throws Exception {
+		TestServer svr = ServerTestSupport.create("LoginNotRequiredServer", ServerTestSupport.standardCommands(), null);
+		svr.setLoginRequired(false);
+		svr.setLoginTimeLimit(200);
+		ServerTestSupport.start(svr);
+		try (CommandClient client = ServerTestSupport.connect(svr)) {
+			assertEcho(client);
+			Thread.sleep(600);
+			assertEcho(client);
+		} finally {
+			ServerTestSupport.stop(svr);
+		}
+	}
+
+	/** endLoginTimeLimit: one session stops having a limit, another that has not logged in is still closed */
+	@Test
+	public void testEndLoginTimeLimitEndsOnlyThatSession() throws Exception {
+		java.util.Map<String, us.bringardner.parley.net.server.ICommand> commands = ServerTestSupport.standardCommands();
+		TestServer[] holder = new TestServer[1];
+		commands.put("UseNow", ServerTestSupport.command("UseNow", false, (p, c) -> {
+			holder[0].endLoginTimeLimit(p);
+			p.reply(us.bringardner.parley.net.IGenericResponseCode.REPLY_200_GENERIC_OK, "ok");
+		}));
+		TestServer svr = ServerTestSupport.create("EndLoginLimitServer", commands, null);
+		holder[0] = svr;
+		svr.setLoginTimeLimit(500);
+		ServerTestSupport.start(svr);
+		try (CommandClient idle = ServerTestSupport.connect(svr); CommandClient used = ServerTestSupport.connect(svr)) {
+			assertEcho(idle);
+			assertTrue(used.executeCommand("UseNow").isPositive());
+			Thread.sleep(1000);
+			assertNull(readOrNull(idle), "no login and no end of the limit: closed");
+			assertEcho(used);
+			// ending it again, or for a session that has no timer, does nothing
+			assertTrue(used.executeCommand("UseNow").isPositive());
+			svr.endLoginTimeLimit(null);
+		} finally {
+			ServerTestSupport.stop(svr);
+		}
+	}
+
+	/** loginRequired is a setting of every server: described, true until set, set by its value or by the property */
+	@Test
+	public void testLoginRequiredIsASetting() {
+		String name = "server-loginrequired-test";
+		BlockingServer svr = new BlockingServer(0, name);
+		us.bringardner.parley.core.setting.SettingDescriptor found = null;
+		for(us.bringardner.parley.core.setting.SettingDescriptor d : svr.getSettingDescriptors()) {
+			if( d.getKey().equals(AbstractNetServer.PROPERTY_LOGIN_REQUIRED) ) {
+				found = d;
+			}
+		}
+		assertNotNull(found, "the setting is described");
+		assertEquals("true", found.getDefaultValue());
+		assertEquals("true", found.currentValue());
+		found.apply("false");
+		assertEquals("false", found.currentValue());
+		System.setProperty(name+".loginRequired", "false");
+		try {
+			BlockingServer fromProperty = new BlockingServer(0, name+"-2");
+			assertEquals("true", valueOf(fromProperty), "another server's property is not this one's");
+			System.setProperty(name+"-2.loginRequired", "false");
+			BlockingServer read = new BlockingServer(0, name+"-2");
+			assertEquals("false", valueOf(read), "from the property");
+			read.setLoginRequired(true);
+			assertEquals("true", valueOf(read), "a set value wins over the property");
+		} finally {
+			System.clearProperty(name+".loginRequired");
+			System.clearProperty(name+"-2.loginRequired");
+		}
+	}
+
+	private static String valueOf(BlockingServer svr) {
+		for(us.bringardner.parley.core.setting.SettingDescriptor d : svr.getSettingDescriptors()) {
+			if( d.getKey().equals(AbstractNetServer.PROPERTY_LOGIN_REQUIRED) ) {
+				return d.currentValue();
+			}
+		}
+		return null;
 	}
 
 	@Test

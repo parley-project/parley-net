@@ -25,6 +25,7 @@ parley.net.client.trustFile
 <server>.loginBanWindow
 <server>.loginBanTime
 <server>.loginBanLogOnly
+<server>.loginRequired
 <server>.requireTls
 <server>.reuseAddress
 <server>.reactorCount

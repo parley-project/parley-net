@@ -2,6 +2,11 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Added (2026-12-19: a server says whether its sessions must log in, and a session can end its login limit)
+
+- **`loginRequired` is a setting of every server (`AbstractNetServer`), default true**, with `setLoginRequired(boolean)`; `isLoginRequired()` returns it and may still be overridden. When it is off the `loginTimeLimit` closes no session. It is read when a session starts, so changing it affects the sessions that start after.
+- **`BlockingServer.endLoginTimeLimit(IProcessor)` ends the login time limit of one session**: its timer is cancelled and the session is no longer closed for not having logged in. A protocol that is used with and without a login (mail: a user logs in, a server delivering mail doesn't) leaves `loginRequired` on and calls it for the session that starts to deliver mail. It does nothing when the session has no timer. `NioServer` and `ParleyServer` have no such call.
+
 ### Added (2026-12-18: PrivateKeys, from parley-core, on FileSource)
 
 - **`us.bringardner.parley.net.security.PrivateKeys`** reads RSA and EC private keys (PEM and key stores) and writes PKCS#8 PEM, as it did in parley-core; its file methods now take a `FileSource`: `load(FileSource, passphrase)`, `writePrivateFile(FileSource, text)` and `exposure(FileSource)`. On the local file system `writePrivateFile` still creates the file owner-only in one step (the one place that needs a `java.io.File`); on another file system it creates the file, sets its permissions to the owner's, writes the key, and removes the file if that fails. A file that is already there is a `FileAlreadyExistsException`. `exposure` reads the group and other read permissions through the file system and answers `null` where it has none.
