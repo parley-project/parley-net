@@ -64,6 +64,9 @@ public interface Server extends ServerLimits,ServerSecurity,ServerStore{
 	/** @return true when connections start in TLS */
 	boolean isSecure();
 
+	/** @return true when the server refuses logins on a connection that is not protected by TLS */
+	boolean isRequireTls();
+
 	/** Start the server. It does not wait for it to be listening: see {@link #startAndWait(long)}. */
 	void start();
 
