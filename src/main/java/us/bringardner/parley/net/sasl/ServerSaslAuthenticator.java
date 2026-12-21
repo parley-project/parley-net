@@ -13,7 +13,7 @@ import us.bringardner.parley.iam.UserRegistry;
 import us.bringardner.parley.iam.UserRegistryUnavailableException;
 import us.bringardner.parley.iam.credential.PasswordCredential;
 import us.bringardner.parley.iam.credential.ProofCredential;
-import us.bringardner.parley.net.server.AbstractNetServer;
+import us.bringardner.parley.net.server.Server;
 import us.bringardner.parley.net.server.LoginSession;
 
 /**
@@ -41,7 +41,7 @@ import us.bringardner.parley.net.server.LoginSession;
  *   }
  * </pre>
  * SCRAM doesn't check a password here: when the exchange succeeds, {@link #verified(String)}
- * logs the user in through the server's {@link AbstractNetServer#authenticate} too, so the registry is
+ * logs the user in through the server's {@link Server#authenticate} too, so the registry is
  * told the outcome and the principal is looked up in one place.
  *
  * <PRE>
@@ -63,7 +63,7 @@ import us.bringardner.parley.net.server.LoginSession;
  */
 public class ServerSaslAuthenticator implements ISaslAuthenticator {
 
-	private final AbstractNetServer server;
+	private final Server server;
 	private final LoginSession session;
 	private final Requester requester;
 	private volatile AuthenticationResult result;
@@ -81,7 +81,7 @@ public class ServerSaslAuthenticator implements ISaslAuthenticator {
 	 * @param session the session to log in
 	 * @since 2.0.0
 	 */
-	public ServerSaslAuthenticator(AbstractNetServer server, LoginSession session) {
+	public ServerSaslAuthenticator(Server server, LoginSession session) {
 		this.server = server;
 		this.session = session;
 		this.requester = null;
@@ -94,7 +94,7 @@ public class ServerSaslAuthenticator implements ISaslAuthenticator {
 	 * @param requester who is asking
 	 * @since 2.0.0
 	 */
-	public ServerSaslAuthenticator(AbstractNetServer server, Requester requester) {
+	public ServerSaslAuthenticator(Server server, Requester requester) {
 		this.server = server;
 		this.session = null;
 		this.requester = requester;
