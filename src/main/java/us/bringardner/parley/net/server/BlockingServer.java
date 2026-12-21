@@ -810,9 +810,7 @@ public class BlockingServer extends AbstractNetServer {
 		IConnection con = proc.getConnection();
 		if( con instanceof Connection ) {
 			Connection c = (Connection) con;
-			if( c.getContext() == null ) {
-				c.setContext(this);
-			}
+			c.setServer(this);
 			c.setSession(state);
 		}
 		if( proc instanceof BaseThread ) {
