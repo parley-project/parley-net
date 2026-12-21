@@ -217,11 +217,7 @@ public abstract  class AbstractCommandProcessor extends AbstractProcessor implem
 				logDebug("Error closing the connection: "+e);
 			}
 		}
-		try {
-			getServer().removeClient(this);
-		} catch(RuntimeException e) {
-			logError("Error removing the session from the server", e);
-		}
+		
 		if( isDebug()) {
 			logInfo(""+cmdUsed.size()+" Server commands used "+cmdUsed.keySet());
 		}
