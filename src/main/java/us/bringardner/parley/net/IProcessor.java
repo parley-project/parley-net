@@ -104,11 +104,7 @@ public interface IProcessor extends Runnable, LoginSession {
 	public Object getSessionValue(String name) ;
 	public Object removeSessionValue(String name);
 	
-	public Object removeServerRuntimeValue(String name) ;
-	public Map<String,Object> getServerRuntimeValues() ;
-	public void setServerRuntimeValue(String name, Object value) ;
-	public Object getServerRuntimeValue(String name);
-
+	
 	/**
 	 * The server is about to close this session on its own: it has been idle too long, nobody
 	 * logged in in time, or the server is stopping. A protocol overrides this to say goodbye in
