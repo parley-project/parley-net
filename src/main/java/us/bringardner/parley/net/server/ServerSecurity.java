@@ -30,6 +30,7 @@ import us.bringardner.parley.iam.Credential;
 import us.bringardner.parley.iam.ParleyPermission;
 import us.bringardner.parley.iam.ProtectedResource;
 import us.bringardner.parley.iam.Requester;
+import us.bringardner.parley.iam.UserRegistry;
 
 /**
  * How a server decides who may log in and what they may do. The same for every implementation.
@@ -54,4 +55,16 @@ public interface ServerSecurity {
 	 * @return the server's answer
 	 */
 	AuthorizationResult checkPermission(Requester requester, ParleyPermission needed, ProtectedResource resource);
+
+	/**
+	 * @return the user registry the server logs users in against, null when it has none
+	 * @throws IllegalStateException when a registry is configured and can't be made
+	 */
+	UserRegistry getUserRegistry();
+
+	/**
+	 * @return the user registry; never null
+	 * @throws IllegalStateException when there is none, naming the setting that would give one
+	 */
+	UserRegistry requireUserRegistry();
 }
