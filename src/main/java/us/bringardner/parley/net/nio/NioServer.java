@@ -25,7 +25,6 @@
 package us.bringardner.parley.net.nio;
 
 import java.io.IOException;
-import java.io.InterruptedIOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
@@ -37,41 +36,37 @@ import java.nio.channels.SelectionKey;
 import java.nio.channels.Selector;
 import java.nio.channels.ServerSocketChannel;
 import java.nio.channels.SocketChannel;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
 import javax.net.ssl.SSLEngine;
 
-import java.util.List;
-import us.bringardner.parley.core.setting.SettingDescriptor;
-import us.bringardner.parley.core.setting.SettingSections;
-import us.bringardner.parley.core.setting.SettingProblem;
-import us.bringardner.parley.core.setting.SettingType;
-import us.bringardner.parley.core.util.Durations;
 import us.bringardner.parley.core.LogContext;
+import us.bringardner.parley.core.setting.SettingDescriptor;
+import us.bringardner.parley.core.setting.SettingProblem;
+import us.bringardner.parley.core.setting.SettingSections;
+import us.bringardner.parley.core.setting.SettingType;
 import us.bringardner.parley.core.util.AbstractCoreServer;
-import us.bringardner.parley.core.util.SocketOptions;
-import us.bringardner.parley.iam.UserRegistry;
+import us.bringardner.parley.core.util.Durations;
 import us.bringardner.parley.io.IoUtils;
 import us.bringardner.parley.net.server.AbstractNetServer;
-import us.bringardner.parley.net.server.BlockingServer;
 import us.bringardner.parley.net.server.ListenerInfo;
 import us.bringardner.parley.net.server.SessionLog;
 
 /**
  * A non-blocking server, the NIO counterpart of the framework's Server. Both are an
- * {@link AbstractNetServer}; the thread-per-connection parts of {@link us.bringardner.parley.net.server.BlockingServer}
+ * {@link AbstractNetServer}; the thread-per-connection parts of {@link us.bringardner.parley.net.server.Server}
  * (processors, connection factories, accept timeout) have no meaning here.
  * <p>
  * The server thread accepts connections on a non-blocking ServerSocketChannel and hands
@@ -195,11 +190,12 @@ public class NioServer extends AbstractNetServer {
 	// Why the last start() failed (null if it started or is still starting)
 
 	public NioServer() {
+		this(-1);
 	}
 
 	public NioServer(int port) {
-		this();
-		setDefaultPort(port);
+		super(port,false);
+		
 	}
 
 	/**

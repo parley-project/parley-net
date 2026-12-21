@@ -25,11 +25,13 @@
 package us.bringardner.parley.net.server;
 
 import java.io.IOException;
+import java.net.InetAddress;
 import java.util.List;
 import java.util.Map;
 
 import us.bringardner.parley.core.setting.SettingDescriptor;
 import us.bringardner.parley.core.setting.SettingProblem;
+import us.bringardner.parley.iam.AuthenticationResult;
 
 /**
  * The contract of a server: what code that starts, configures or looks at a server may rely on,
@@ -42,7 +44,7 @@ import us.bringardner.parley.core.setting.SettingProblem;
  *
  * @since 2.0.0
  */
-public interface Server {
+public interface Server extends ServerLimits,ServerSecurity,ServerStore{
 
 	/** @return the name the server's settings are found under */
 	String getName();
@@ -117,4 +119,8 @@ public interface Server {
 
 	/** @return the value that was attached, or null */
 	Object removeAttribute(String name);
+
+	String getPropertyPrefix();
+
+	void recordLogin(InetAddress clientAddress, AuthenticationResult result);
 }

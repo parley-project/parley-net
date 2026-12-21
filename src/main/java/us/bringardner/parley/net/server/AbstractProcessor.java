@@ -42,7 +42,7 @@ import us.bringardner.parley.net.IProcessor;
 public abstract class AbstractProcessor extends BaseThread implements IProcessor {
 
 	private IConnection connection;
-	private BlockingServer server;
+	private Server server;
 	private Map<String, Object> sessionValues = new HashMap<String, Object>();
 	private final SessionState session = new SessionState();
 	private volatile String pendingGreeting;
@@ -59,7 +59,7 @@ public abstract class AbstractProcessor extends BaseThread implements IProcessor
 	}
 
 	
-	public BlockingServer getServer() {
+	public Server getServer() {
 		return server;
 	}
 
@@ -87,7 +87,7 @@ public abstract class AbstractProcessor extends BaseThread implements IProcessor
 		Socket socket = con == null ? null : con.getSocket();
 		InetAddress client = socket == null ? null : socket.getInetAddress();
 		int localPort = socket == null ? 0 : socket.getLocalPort();
-		BlockingServer svr = getServer();
+		Server svr = getServer();
 		String serverName = svr == null || svr.getPropertyPrefix() == null ? "" : svr.getPropertyPrefix();
 		return Requester.connected(client, localPort, isConnectionSecure(), Requester.Transport.TCP, serverName);
 	}
@@ -100,7 +100,7 @@ public abstract class AbstractProcessor extends BaseThread implements IProcessor
 
 	@Override
 	public final AuthenticationResult authenticate(Credential credential) {
-		BlockingServer svr = getServer();
+		Server svr = getServer();
 		if( svr == null ) {
 			throw new IllegalStateException("No server: a session logs in through its server");
 		}
@@ -122,7 +122,7 @@ public abstract class AbstractProcessor extends BaseThread implements IProcessor
 	public final AuthenticationResult refuseLogin(String reason) {
 		AuthenticationResult result = AuthenticationResult.refused(reason);
 		logInfo(SessionLog.loginRefused(reason));
-		BlockingServer svr = getServer();
+		Server svr = getServer();
 		if( svr != null ) {
 			svr.recordLogin(getRequester().getClientAddress(), result);
 		}
@@ -185,7 +185,7 @@ public abstract class AbstractProcessor extends BaseThread implements IProcessor
 		session.loggedOut();
 	}
 
-	public void setServer(BlockingServer server) {
+	public void setServer(Server server) {
 		setSecure(server.isSecure());
 		this.server = server;
 	}
@@ -223,21 +223,6 @@ public abstract class AbstractProcessor extends BaseThread implements IProcessor
 	}
 	
 
-	public void setServerRuntimeValue(String name, Object value) {
-		getServer().setRuntimeValue(name, value);
-	}
-	
-	public Object getServerRuntimeValue(String name) {
-		return getServer().getRuntimeValue(name);
-	}
-
-	public Object removeServerRuntimeValue(String name) {
-		return getServer().removeRuntimeValue(name);
-	}
-	
-	public Map<String, Object> getServerRuntimeValues() {
-		return getServer().getRuntimeValues();
-	}
 	
 	/**
 	 * Set by the server so the greeting is written from this processor's thread

@@ -26,22 +26,22 @@ package us.bringardner.parley.net.server;
 
 import java.io.IOException;
 import java.io.InterruptedIOException;
-import java.util.UUID;
+import java.net.InetAddress;
 import java.security.KeyStore;
 import java.util.ArrayList;
 import java.util.Arrays;
-
-import java.net.InetAddress;
-
 import java.util.List;
+import java.util.UUID;
+
+import us.bringardner.parley.core.SecureBaseObject;
 import us.bringardner.parley.core.setting.SettingDescriptor;
 import us.bringardner.parley.core.setting.SettingSections;
+import us.bringardner.parley.core.setting.SettingType;
+import us.bringardner.parley.core.util.AbstractCoreServer;
+import us.bringardner.parley.core.util.Durations;
 import us.bringardner.parley.files.credentials.CredentialException;
 import us.bringardner.parley.files.credentials.CredentialRequest;
 import us.bringardner.parley.files.credentials.Credentials;
-import us.bringardner.parley.core.setting.SettingType;
-import us.bringardner.parley.core.util.Durations;
-import us.bringardner.parley.core.util.AbstractCoreServer;
 import us.bringardner.parley.iam.AuthenticationResult;
 import us.bringardner.parley.iam.AuthorizationResult;
 import us.bringardner.parley.iam.Credential;
@@ -58,7 +58,7 @@ import us.bringardner.parley.net.sasl.ScramMechanism;
 
 /**
  * What every Parley network server has, whatever way it serves its connections: the
- * thread-per-connection {@link BlockingServer} and the non-blocking
+ * thread-per-connection {@link Server} and the non-blocking
  * {@link us.bringardner.parley.net.nio.NioServer}.
  * <p>
  * On top of {@link AbstractCoreServer} it has a start that records why it failed
@@ -69,8 +69,12 @@ import us.bringardner.parley.net.sasl.ScramMechanism;
  * @since 2.0.0
  * @author Tony Bringardner
  */
-public abstract class AbstractNetServer extends AbstractCoreServer implements Server, ServerLimits, ServerSecurity, ServerStore {
+public abstract class AbstractNetServer extends AbstractCoreServer implements Server {
 
+	public AbstractNetServer(int port , boolean secure) {
+		super(port,secure);
+	}
+	
 	/** {@inheritDoc} Ends the server's thread without interrupting it. */
 	@Override
 	public boolean stop(long timeoutMillis) throws InterruptedException {
@@ -99,7 +103,7 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 	public static final long DEFAULT_MAX_IDLE_TIME = 1000L*60*60*24;
 
 	/**
-	 * Default for {@link #getMaxConnections()}: 1000. A BlockingServer uses a thread for each
+	 * Default for {@link #getMaxConnections()}: 1000. A Server uses a thread for each
 	 * connection and a NioServer buffers for each one, so a server with no limit can be run out of
 	 * threads or memory by a flood of connections. A deployer who needs more sets
 	 * {@code maxConnections} (0 means no limit).
@@ -921,7 +925,7 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 	 * ({@link #setLoginRequired(boolean)}), else the {@value #PROPERTY_LOGIN_REQUIRED} property, else true;
 	 * false for a protocol that can be used without logging in. A server may override it. A server that
 	 * can't say when a connection starts being used (mail from another server has no login) leaves it true
-	 * and ends the limit of that one connection when it does ({@link BlockingServer#endLoginTimeLimit}).
+	 * and ends the limit of that one connection when it does ({@link Server#endLoginTimeLimit}).
 	 */
 	protected boolean isLoginRequired() {
 		Boolean ret = loginRequired;
@@ -1230,7 +1234,7 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 
 	/**
 	 * The settings of AbstractCoreServer and, added here, the one every server of parley-net has
-	 * (the idle time): its class, {@link BlockingServer} or {@link us.bringardner.parley.net.nio.NioServer},
+	 * (the idle time): its class, {@link Server} or {@link us.bringardner.parley.net.nio.NioServer},
 	 * adds its own after it. (A lambda such as {@code value -> setMaxIdleTime(Durations.parse(value))}
 	 * is a setter: it is called with the value as text and gives it to the server.)
 	 */
