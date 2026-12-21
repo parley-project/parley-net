@@ -8,15 +8,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.api.parallel.Resources;
 
 import us.bringardner.parley.core.BaseObject;
-import us.bringardner.parley.core.BaseThread;
 import us.bringardner.parley.core.LogContext;
 import us.bringardner.parley.net.ServerTestSupport.TestServer;
 import us.bringardner.parley.net.client.CommandClient;
@@ -31,25 +28,11 @@ import us.bringardner.parley.net.server.ICommand;
 public class TestSessionLog {
 
 	private static final String WORK = "Work";
-	private static final String TASK = "Task";
 	private static final String WHO = "Who";
 
 	/** Something else that logs while it works for a session, as a mail store does. */
 	static class Helper extends BaseObject {
 	}
-
-	/** A thread a session starts through its server. */
-	static class Task extends BaseThread {
-		final CountDownLatch done = new CountDownLatch(1);
-
-		@Override
-		public void run() {
-			new Helper().logInfo("task working");
-			done.countDown();
-		}
-	}
-
-	private static volatile Task lastTask;
 
 	private static TestServer server(String name) {
 		Map<String, ICommand> commands = ServerTestSupport.standardCommands();
@@ -59,12 +42,6 @@ public class TestSessionLog {
 		}));
 		commands.put(WHO, ServerTestSupport.command(WHO, false, (p, c) ->
 			p.reply(IGenericResponseCode.REPLY_200_GENERIC_OK, String.valueOf(LogContext.get()))));
-		commands.put(TASK, ServerTestSupport.command(TASK, false, (p, c) -> {
-			Task t = new Task();
-			lastTask = t;
-			p.getServer().startTask((IProcessor) p, t);
-			p.reply(IGenericResponseCode.REPLY_200_GENERIC_OK, "started");
-		}));
 		TestServer svr = ServerTestSupport.create(name, commands, null);
 		svr.setUserRegistry(ServerTestSupport.registry("alice, secret, Secret"));
 		svr.setLoginFailureDelay(0);
@@ -89,16 +66,10 @@ public class TestSessionLog {
 				client.executeCommand(ServerTestSupport.LOGIN, "alice", "wrong");
 				assertTrue(client.executeCommand(ServerTestSupport.LOGIN, "alice", "secret").isPositive());
 				assertTrue(client.executeCommand(WORK).isPositive());
-				assertTrue(client.executeCommand(TASK).isPositive());
-				assertTrue(lastTask.done.await(5, TimeUnit.SECONDS), "the task ran");
 			}
 			String prefix = "["+id+"] ";
 			waitForLine(log, prefix+"Disconnected");
 			List<String> lines = log.containing(prefix);
-			//  the task's line may come before or after the lines around it: look at it by itself
-			assertEquals(1, log.containing("INFO "+prefix+"task working").size(), lines.toString());
-			lines.removeIf(l -> l.contains("task working"));
-
 			assertEquals(5, lines.size(), lines.toString());
 			assertTrue(lines.get(0).startsWith("INFO "+prefix+"Connected from 127.0.0.1:"), lines.get(0));
 			assertTrue(lines.get(1).startsWith("INFO "+prefix+"Login failed for alice"), lines.get(1));

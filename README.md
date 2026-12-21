@@ -483,8 +483,7 @@ for every session, whatever the protocol:
 [Pop3Server-4127] Disconnected (client closed the connection) after 264ms
 ```
 
-- `BlockingServer` (a thread per session) sets the ID on the session's thread, and on the threads the
-  session starts with `startTask`.
+- `BlockingServer` (a thread per session) sets the ID on the session's thread.
 - The NIO server sets it for each call into a connection's handler and clears it afterwards: one
   thread serves many connections there. What the connection itself logs between calls carries the
   ID too.

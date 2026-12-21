@@ -2,6 +2,10 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Removed (2026-12-21: session tasks)
+
+- **`BlockingServer.startTask(IProcessor, BaseThread)`, `getTasks(IProcessor)` and `getTaskCount()` are gone**, with the per-session task sets behind them. Nothing in the framework started a session task: a protocol that starts a thread for a session stops it when the session ends (as the FTP transfer does in `sessionEnded()`), as it already does on `NioServer` and `ParleyServer`. The idle check no longer looks for a running task. `setTaskStopWait()` and `getTaskStopWait()` stay: they are how long a stopping server waits for its scheduled work (`schedule()`, `scheduleAtFixedRate()`).
+
 ### Added (2026-12-19: a server says whether its sessions must log in, and a session can end its login limit)
 
 - **`loginRequired` is a setting of every server (`AbstractNetServer`), default true**, with `setLoginRequired(boolean)`; `isLoginRequired()` returns it and may still be overridden. When it is off the `loginTimeLimit` closes no session. It is read when a session starts, so changing it affects the sessions that start after.

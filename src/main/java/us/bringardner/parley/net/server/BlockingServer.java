@@ -35,7 +35,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocket;
@@ -79,16 +78,9 @@ public class BlockingServer extends AbstractNetServer {
 	// Entries are removed explicitly in removeClient() / doAdmin(), so weak keys are not needed.
 	private final Map<Socket, IProcessor> activeClients = new ConcurrentHashMap<Socket, IProcessor>();
 
-	/**
-	 * Threads started for a session with {@link #startTask(IProcessor, BaseThread)}, by session
-	 *. A session's entry exists from the time it is accepted until removeClient().
-	 */
-	private final Map<IProcessor, java.util.Set<BaseThread>> sessionTasks = new ConcurrentHashMap<IProcessor, java.util.Set<BaseThread>>();
-	private final AtomicInteger taskNumber = new AtomicInteger();
-
 	/** Every session from the time it is accepted until removeClient(), for its ID and its disconnect line. */
 	private final java.util.Set<IProcessor> sessions = ConcurrentHashMap.newKeySet();
-	/** How long the stopping server waits for session tasks to end, see {@link #setTaskStopWait(long)}. */
+	/** How long the stopping server waits for its scheduled work to end, see {@link #setTaskStopWait(long)}. */
 	public static final long DEFAULT_TASK_STOP_WAIT = 5000;
 	private volatile long taskStopWait = DEFAULT_TASK_STOP_WAIT;
 	/** One daemon platform thread per running server for scheduled work. */
@@ -279,7 +271,6 @@ public class BlockingServer extends AbstractNetServer {
 			// A closed ServerSocket can't be reused: the next start() gets a new one
 			closeServerSocket();
 			stopScheduler();
-			stopAllTasks();
 		}
 
 		closeOwnUserRegistry();
@@ -393,7 +384,6 @@ public class BlockingServer extends AbstractNetServer {
 				((BaseThread) proc).setVirtual(isUsingVirtualThreads());
 			}
 			activeClients.put(socket,proc);
-			sessionTasks.put(proc, java.util.Collections.newSetFromMap(new ConcurrentHashMap<BaseThread, Boolean>()));
 			//  before start(): the session may end (removeClient) before this thread goes on
 			clientAddresses.put(proc, new Reservation(client));
 			recorded = proc;
@@ -463,157 +453,15 @@ public class BlockingServer extends AbstractNetServer {
 		activeClients.clear();
 	}
 
-	// ------------------------------------------------------------------ session tasks
-
 	/**
-	 * Start a thread that belongs to a session, so the server manages it: it runs on the same
-	 * kind of thread as sessions ({@link #isUsingVirtualThreads()}), gets a name if it has none,
-	 * and is stopped (stop() then interrupt) when its session ends or the server stops; while it
-	 * runs, the idle check doesn't close its session. A task that has to release something to
-	 * end (e.g. close a socket) should do that in its stop() method.
-	 * 
-	 * @param owner the session (a processor this server accepted and has not removed)
-	 * @param task the thread to start
-	 * @throws IllegalStateException if the session has ended or the server is stopping
-	 */
-	public void startTask(IProcessor owner, BaseThread task) {
-		java.util.Objects.requireNonNull(owner, "owner");
-		java.util.Objects.requireNonNull(task, "task");
-		if( stopping ) {
-			throw new IllegalStateException("Server "+getName()+" is stopping");
-		}
-		// Started inside computeIfPresent so it can't race removeClient() for the same session
-		java.util.Set<BaseThread> tasks = sessionTasks.computeIfPresent(owner, (k, set) -> {
-			set.removeIf(t -> !t.isAlive());
-			task.setVirtual(isUsingVirtualThreads());
-			if( task.getName() == null ) {
-				String session = owner instanceof BaseThread ? ((BaseThread) owner).getName() : null;
-				task.setName((session == null || session.isEmpty() ? getName() : session)+"-task-"+taskNumber.incrementAndGet());
-			}
-			if( task.getLogContext() == null ) {
-				// what the task logs belongs to its session
-				task.setLogContext(getSessionId(owner));
-			}
-			task.start();
-			set.add(task);
-			return set;
-		});
-		if( tasks == null ) {
-			throw new IllegalStateException("The session has ended (or was not accepted by server "+getName()+")");
-		}
-		if( stopping ) {
-			// The server began stopping while the task was starting
-			stopTask(task);
-		}
-	}
-
-	/**
-	 * @param owner a session
-	 * @return the session's tasks that are still running (a copy)
-	 */
-	public java.util.List<BaseThread> getTasks(IProcessor owner) {
-		java.util.List<BaseThread> ret = new java.util.ArrayList<BaseThread>();
-		java.util.Set<BaseThread> tasks = owner == null ? null : sessionTasks.get(owner);
-		if( tasks != null ) {
-			for (BaseThread t : tasks) {
-				if( t.isAlive() ) {
-					ret.add(t);
-				}
-			}
-		}
-		return ret;
-	}
-
-	/**
-	 * @return the number of session tasks running on this server
-	 */
-	public int getTaskCount() {
-		int ret = 0;
-		for (java.util.Set<BaseThread> tasks : sessionTasks.values()) {
-			for (BaseThread t : tasks) {
-				if( t.isAlive() ) {
-					ret++;
-				}
-			}
-		}
-		return ret;
-	}
-
-	/** True if a task of this session is still running (an FTP transfer, say): the session isn't idle. */
-	boolean hasRunningTask(IProcessor owner) {
-		java.util.Set<BaseThread> tasks = sessionTasks.get(owner);
-		if( tasks != null ) {
-			for (BaseThread t : tasks) {
-				if( t.isAlive() ) {
-					return true;
-				}
-			}
-		}
-		return false;
-	}
-
-	private void stopTask(BaseThread task) {
-		try {
-			// stop() first (the task's own way to end), then interrupt; don't wait here
-			task.stop(0, true);
-		} catch (InterruptedException e) {
-			Thread.currentThread().interrupt();
-		} catch (RuntimeException e) {
-			logDebug("Error stopping task "+task.getName(), e);
-		}
-	}
-
-	private void stopTasks(java.util.Set<BaseThread> tasks) {
-		if( tasks != null ) {
-			for (BaseThread t : tasks) {
-				if( t.isAlive() ) {
-					stopTask(t);
-				}
-			}
-		}
-	}
-
-	/** Stop every session's tasks and wait up to {@link #getTaskStopWait()} for them to end. */
-	private void stopAllTasks() {
-		java.util.List<BaseThread> all = new java.util.ArrayList<BaseThread>();
-		for (java.util.Set<BaseThread> tasks : sessionTasks.values()) {
-			all.addAll(tasks);
-		}
-		sessionTasks.clear();
-		for (BaseThread t : all) {
-			if( t.isAlive() ) {
-				stopTask(t);
-			}
-		}
-		long end = System.currentTimeMillis() + taskStopWait;
-		for (BaseThread t : all) {
-			long left = end - System.currentTimeMillis();
-			if( left <= 0 ) {
-				break;
-			}
-			try {
-				t.join(left);
-			} catch (InterruptedException e) {
-				Thread.currentThread().interrupt();
-				break;
-			}
-		}
-		for (BaseThread t : all) {
-			if( t.isAlive() ) {
-				logError("Task "+t.getName()+" did not stop within "+taskStopWait+" ms of server "+getName()+" stopping");
-			}
-		}
-	}
-
-	/**
-	 * @return how long the stopping server waits for session tasks to end (ms)
+	 * @return how long the stopping server waits for its scheduled work to end (ms)
 	 */
 	public long getTaskStopWait() {
 		return taskStopWait;
 	}
 
 	/**
-	 * @param milliSeconds how long the stopping server waits for session tasks to end (0 = don't wait)
+	 * @param milliSeconds how long the stopping server waits for its scheduled work to end (0 = don't wait)
 	 */
 	public void setTaskStopWait(long milliSeconds) {
 		this.taskStopWait = Math.max(0, milliSeconds);
@@ -842,8 +690,7 @@ public class BlockingServer extends AbstractNetServer {
 					endSession(entry.getValue(), null);
 				} else if( entry.getValue() instanceof AbstractCommandProcessor
 						? ((AbstractCommandProcessor) entry.getValue()).isIdleTooLong()
-						: maxIdle > 0 && (lastAdmin-con.getLastReadTime()) > maxIdle  && (lastAdmin-con.getLastWriteTime()) > maxIdle
-						&& !hasRunningTask(entry.getValue())) {
+						: maxIdle > 0 && (lastAdmin-con.getLastReadTime()) > maxIdle  && (lastAdmin-con.getLastWriteTime()) > maxIdle) {
 					// A session of the session loop closes itself within a second when it is idle while
 					// waiting for a request; one still idle here is stuck in a command (a write to a client
 					// that stopped reading, say), so it is closed by the server, as before.
@@ -1006,8 +853,6 @@ public class BlockingServer extends AbstractNetServer {
 			loginTimer.cancel(false);
 		}
 		releaseClientOf(processor);
-		// The session is over: so are the threads it started
-		stopTasks(sessionTasks.remove(processor));
 		// Fast path, the connection's current socket is usually the key.
 		IConnection con = processor.getConnection();
 		if( con != null ) {
