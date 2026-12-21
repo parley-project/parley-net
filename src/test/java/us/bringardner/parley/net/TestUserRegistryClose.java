@@ -28,6 +28,7 @@ import us.bringardner.parley.iam.UserRegistry;
 import us.bringardner.parley.net.nio.NioServer;
 import us.bringardner.parley.net.server.AbstractNetServer;
 import us.bringardner.parley.net.server.BlockingServer;
+import us.bringardner.parley.net.server.Server;
 import us.bringardner.parley.logging.testing.ErrorsExpected;
 
 /**
@@ -101,8 +102,8 @@ public class TestUserRegistryClose {
 
 	@AfterEach
 	public void clearProperties() {
-		System.clearProperty(NAME + "." + BlockingServer.AUTHENTICATION_PROVIDER_PROPERTY);
-		System.clearProperty(NIO_NAME + "." + BlockingServer.AUTHENTICATION_PROVIDER_PROPERTY);
+		System.clearProperty(NAME + "." + Server.AUTHENTICATION_PROVIDER_PROPERTY);
+		System.clearProperty(NIO_NAME + "." + Server.AUTHENTICATION_PROVIDER_PROPERTY);
 	}
 
 	@Test
@@ -116,12 +117,12 @@ public class TestUserRegistryClose {
 	/** The server makes the registry with its no-argument constructor and initializes it with its prefix. */
 	@Test
 	public void aRegistryIsInitializedWithTheServersPrefix() throws Exception {
-		System.setProperty(NAME + "." + BlockingServer.AUTHENTICATION_PROVIDER_PROPERTY, ServerRegistry.class.getName());
+		System.setProperty(NAME + "." + Server.AUTHENTICATION_PROVIDER_PROPERTY, ServerRegistry.class.getName());
 		BlockingServer svr = new BlockingServer(0, NAME);
 		ServerRegistry made = (ServerRegistry) svr.getUserRegistry();
 		assertEquals(NAME, made.prefix);
 
-		System.setProperty(NIO_NAME + "." + BlockingServer.AUTHENTICATION_PROVIDER_PROPERTY, ServerRegistry.class.getName());
+		System.setProperty(NIO_NAME + "." + Server.AUTHENTICATION_PROVIDER_PROPERTY, ServerRegistry.class.getName());
 		NioServer nio = new NioServer(0, NIO_NAME);
 		assertEquals(NIO_NAME, ((ServerRegistry) nio.getUserRegistry()).prefix);
 	}
@@ -129,7 +130,7 @@ public class TestUserRegistryClose {
 	@ErrorsExpected
 	@Test
 	public void aClassThatIsNotARegistryIsRefused() {
-		System.setProperty(NAME + "." + BlockingServer.AUTHENTICATION_PROVIDER_PROPERTY, String.class.getName());
+		System.setProperty(NAME + "." + Server.AUTHENTICATION_PROVIDER_PROPERTY, String.class.getName());
 		final BlockingServer svr = new BlockingServer(0, NAME);
 		TestLogging.setLevel(svr, System.Logger.Level.OFF);
 		assertThrows(IllegalStateException.class, new Executable() {
@@ -142,7 +143,7 @@ public class TestUserRegistryClose {
 
 	@Test
 	public void aServerClosesTheListItMadeWhenItStops() throws Exception {
-		System.setProperty(NAME + "." + BlockingServer.AUTHENTICATION_PROVIDER_PROPERTY, CountingRegistry.class.getName());
+		System.setProperty(NAME + "." + Server.AUTHENTICATION_PROVIDER_PROPERTY, CountingRegistry.class.getName());
 		ServerTestSupport.TestServer svr = ServerTestSupport.create(NAME, ServerTestSupport.standardCommands(), null);
 		ServerTestSupport.start(svr);
 		CountingRegistry first = (CountingRegistry) svr.getUserRegistry();
@@ -174,7 +175,7 @@ public class TestUserRegistryClose {
 
 	@Test
 	public void replacingTheListItMadeClosesIt() throws Exception {
-		System.setProperty(NAME + "." + BlockingServer.AUTHENTICATION_PROVIDER_PROPERTY, CountingRegistry.class.getName());
+		System.setProperty(NAME + "." + Server.AUTHENTICATION_PROVIDER_PROPERTY, CountingRegistry.class.getName());
 		BlockingServer svr = new BlockingServer(0, NAME);
 		CountingRegistry made = (CountingRegistry) svr.getUserRegistry();
 		svr.setUserRegistry(made); // given back: still the server's
@@ -189,7 +190,7 @@ public class TestUserRegistryClose {
 
 	@Test
 	public void aNioServerClosesTheListItMadeWhenItStops() throws Exception {
-		System.setProperty(NIO_NAME + "." + BlockingServer.AUTHENTICATION_PROVIDER_PROPERTY, CountingRegistry.class.getName());
+		System.setProperty(NIO_NAME + "." + Server.AUTHENTICATION_PROVIDER_PROPERTY, CountingRegistry.class.getName());
 		NioServer server = new NioServer(0, NIO_NAME);
 		server.setHandlerFactory(() -> (connection, frame) -> {
 		});
@@ -212,7 +213,7 @@ public class TestUserRegistryClose {
 	/** A start that fails (the port is taken) closes the registry it made, as a stop does. */
 	@Test
 	public void aNioServerThatCannotStartClosesTheListItMade() throws Exception {
-		System.setProperty(NIO_NAME + "." + BlockingServer.AUTHENTICATION_PROVIDER_PROPERTY, CountingRegistry.class.getName());
+		System.setProperty(NIO_NAME + "." + Server.AUTHENTICATION_PROVIDER_PROPERTY, CountingRegistry.class.getName());
 		try (ServerSocket taken = new ServerSocket(0)) {
 			NioServer server = new NioServer(taken.getLocalPort(), NIO_NAME);
 			server.setReuseAddress(false);

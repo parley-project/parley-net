@@ -45,7 +45,6 @@ import us.bringardner.parley.io.ILineReader;
 import us.bringardner.parley.io.ILineWriter;
 import us.bringardner.parley.io.LFLineReader;
 import us.bringardner.parley.io.LFLineWriter;
-import us.bringardner.parley.net.server.BlockingServer;
 import us.bringardner.parley.net.server.InputThrottle;
 import us.bringardner.parley.io.IoUtils;
 import us.bringardner.parley.io.compress.Compression;

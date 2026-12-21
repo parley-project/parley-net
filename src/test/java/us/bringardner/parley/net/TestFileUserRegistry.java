@@ -25,6 +25,7 @@ import us.bringardner.parley.iam.UserRegistry;
 import us.bringardner.parley.iam.permission.BasicParleyPermission;
 import us.bringardner.parley.net.server.FileUserRegistry;
 import us.bringardner.parley.net.server.BlockingServer;
+import us.bringardner.parley.net.server.Server;
 import us.bringardner.parley.net.server.PropertiesUserRegistry;
 
 /**
@@ -50,7 +51,7 @@ public class TestFileUserRegistry {
 	@AfterEach
 	public void clearProperties() {
 		// System properties are JVM wide, don't leak them into other tests
-		System.clearProperty("TestSetver."+BlockingServer.AUTHENTICATION_PROVIDER_PROPERTY);
+		System.clearProperty("TestSetver."+Server.AUTHENTICATION_PROVIDER_PROPERTY);
 		System.clearProperty("TestSetver.user0");
 		System.clearProperty("TestSetver.user1");
 		System.clearProperty("TestSetver.file");
@@ -60,7 +61,7 @@ public class TestFileUserRegistry {
 	public void testPropertiesUserRegistry() throws Exception {
 		String serverName = "TestSetver";
 
-		System.setProperty(serverName+"."+BlockingServer.AUTHENTICATION_PROVIDER_PROPERTY, PropertiesUserRegistry.class.getCanonicalName());
+		System.setProperty(serverName+"."+Server.AUTHENTICATION_PROVIDER_PROPERTY, PropertiesUserRegistry.class.getCanonicalName());
 		System.setProperty(serverName+".user0","echoUser, password  , Echo|Login, key1=val1|key2=val2");
 		System.setProperty(serverName+".user1","user1  , password   , one|two|three|four|five, key3=val3|key4=val4");
 		validateRegistry(serverName, PropertiesUserRegistry.class);
@@ -70,7 +71,7 @@ public class TestFileUserRegistry {
 	public void testFileUserRegistry() throws Exception {
 		String serverName = "TestSetver";
 
-		System.setProperty(serverName+"."+BlockingServer.AUTHENTICATION_PROVIDER_PROPERTY, FileUserRegistry.class.getCanonicalName());
+		System.setProperty(serverName+"."+Server.AUTHENTICATION_PROVIDER_PROPERTY, FileUserRegistry.class.getCanonicalName());
 		System.setProperty(serverName+".file","FileBasedAcl.txt");
 
 		validateRegistry(serverName, FileUserRegistry.class);

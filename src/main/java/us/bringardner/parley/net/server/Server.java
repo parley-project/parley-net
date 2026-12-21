@@ -46,6 +46,9 @@ import us.bringardner.parley.iam.AuthenticationResult;
  */
 public interface Server extends ServerLimits,ServerSecurity,ServerStore{
 
+	/** Property (prefix.authenticationProvider) naming the {@link us.bringardner.parley.iam.UserRegistry} class */
+	String AUTHENTICATION_PROVIDER_PROPERTY = "authenticationProvider";
+
 	/** @return the name the server's settings are found under */
 	String getName();
 

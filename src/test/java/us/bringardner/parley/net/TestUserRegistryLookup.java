@@ -18,6 +18,7 @@ import us.bringardner.parley.iam.UserRegistry;
 import us.bringardner.parley.iam.permission.BasicParleyPermission;
 import us.bringardner.parley.net.server.FileUserRegistry;
 import us.bringardner.parley.net.server.BlockingServer;
+import us.bringardner.parley.net.server.Server;
 
 /**
  * With no user registry configured, the setting is looked at once, not on every command.
@@ -52,7 +53,7 @@ public class TestUserRegistryLookup {
 
 		@Override
 		public String getProperty(String name, String defaultValue) {
-			if (propertyName(BlockingServer.AUTHENTICATION_PROVIDER_PROPERTY).equals(name)) {
+			if (propertyName(Server.AUTHENTICATION_PROVIDER_PROPERTY).equals(name)) {
 				lookups.incrementAndGet();
 			}
 			return super.getProperty(name, defaultValue);
@@ -61,8 +62,8 @@ public class TestUserRegistryLookup {
 
 	@Test
 	public void noProviderIsLookedUpOnce() {
-		System.clearProperty(BlockingServer.AUTHENTICATION_PROVIDER_PROPERTY);
-		System.clearProperty("AclLookup." + BlockingServer.AUTHENTICATION_PROVIDER_PROPERTY);
+		System.clearProperty(Server.AUTHENTICATION_PROVIDER_PROPERTY);
+		System.clearProperty("AclLookup." + Server.AUTHENTICATION_PROVIDER_PROPERTY);
 		CountingServer svr = new CountingServer();
 		ParleyPermission read = new BasicParleyPermission("read", null);
 		for (int i = 0; i < 1000; i++) {

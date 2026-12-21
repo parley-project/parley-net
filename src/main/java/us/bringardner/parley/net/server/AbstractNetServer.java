@@ -89,9 +89,6 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 	 */
 	public static final String JMX_DOMAIN = "us.bringardner.parley";
 
-	/** Property (prefix.authenticationProvider) naming the {@link UserRegistry} class */
-	public static final String AUTHENTICATION_PROVIDER_PROPERTY = "authenticationProvider";
-
 	/**
 	 * Property: how long a connection may send nothing before the server closes it (a duration,
 	 * {@code 30m}), 0 = never; read by Server and NioServer
