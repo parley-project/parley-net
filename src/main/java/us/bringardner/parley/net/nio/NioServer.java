@@ -689,6 +689,25 @@ public class NioServer extends AbstractNetServer {
 		}
 	}
 
+	/**
+	 * A session is over: its connection is closed (a connection already closed finds nothing here, and
+	 * closing one a second time does nothing), and {@link #connectionClosed(Object)} gives back what
+	 * the server held for it.
+	 */
+	@Override
+	public void sessionClosed(us.bringardner.parley.net.server.SessionState session) {
+		String id = session == null ? null : session.getId();
+		if( id == null ) {
+			return;
+		}
+		for (NioConnection conn : connections.values()) {
+			if( id.equals(conn.getSessionId()) ) {
+				conn.close();
+				return;
+			}
+		}
+	}
+
 	// ------------------------------------------------------------------ properties
 
 	/**

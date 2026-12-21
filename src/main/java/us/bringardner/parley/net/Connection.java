@@ -46,6 +46,8 @@ import us.bringardner.parley.io.ILineWriter;
 import us.bringardner.parley.io.LFLineReader;
 import us.bringardner.parley.io.LFLineWriter;
 import us.bringardner.parley.net.server.InputThrottle;
+import us.bringardner.parley.net.server.Server;
+import us.bringardner.parley.net.server.SessionState;
 import us.bringardner.parley.io.IoUtils;
 import us.bringardner.parley.io.compress.Compression;
 
@@ -56,8 +58,12 @@ public class Connection extends BaseObject implements IConnection {
 	private final java.util.concurrent.locks.ReentrantLock writeLinesLock = new java.util.concurrent.locks.ReentrantLock();
 	private volatile ILineReader reader;
 	private volatile ILineWriter writer;
-	/** The TLS configuration (key, trust, protocol) used by negotiateSecureSocket */
-	private volatile SecureBaseObject context;
+	/** The server this connection belongs to: its TLS configuration (key, trust, protocol) is used by negotiateSecureSocket */
+	private volatile Server context;
+	/** The session this connection carries, told to the server when the connection closes (null: none) */
+	private volatile SessionState session;
+	/** true once the server has been told the session is closed */
+	private final java.util.concurrent.atomic.AtomicBoolean sessionReported = new java.util.concurrent.atomic.AtomicBoolean();
 	private int timeout;
 	private boolean secure;
 	private int outBufSize = 1024*10;
@@ -182,28 +188,43 @@ public class Connection extends BaseObject implements IConnection {
 	}
 
 	/**
-	 * @return the TLS configuration set with {@link #setContext(SecureBaseObject)}, or null if
-	 *         none has been set
+	 * @return the server set with {@link #setContext(Server)}, or null if none has been set
 	 */
-	public SecureBaseObject getContext() {
+	public Server getContext() {
 		return context;
 	}
 
 	/**
-	 * The TLS configuration (key, trust, protocol) {@link #negotiateSecureSocket(String)} uses.
-	 * A server gives its own.
+	 * The server this connection belongs to. Its TLS configuration (key, trust, protocol) is what
+	 * {@link #negotiateSecureSocket(String)} uses, and it is told when the connection's session is over
+	 * (see {@link #setSession(SessionState)}).
 	 */
-	public void setContext(SecureBaseObject context) {
+	public void setContext(Server context) {
 		this.context = context;
 	}
 
 	/**
+	 * @return the session this connection carries, or null if none has been set
+	 */
+	public SessionState getSession() {
+		return session;
+	}
+
+	/**
+	 * The session this connection carries. When the connection is closed, the server set with
+	 * {@link #setContext(Server)} is told (once) that the session is over: {@link Server#sessionClosed(SessionState)}.
+	 */
+	public void setSession(SessionState session) {
+		this.session = session;
+	}
+
+	/**
 	 * @return the SSLContext negotiateSecureSocket uses: the one of the context set with
-	 *         {@link #setContext(SecureBaseObject)}
+	 *         {@link #setContext(Server)}
 	 * @throws IOException if there is no context
 	 */
 	public SSLContext getSSLContext(String sslOrTsl) throws IOException {
-		SecureBaseObject ctx = context;
+		Server ctx = context;
 		if( ctx == null ) {
 			throw new IOException("No TLS context set for this connection");
 		}
@@ -337,6 +358,20 @@ public class Connection extends BaseObject implements IConnection {
 		if( socket != null ) {
 			IoUtils.closeQuietly(socket);
 			socket = null;
+		}
+		reportSessionClosed();
+	}
+
+	/** Tell the server the session is over, once, whichever thread closes the connection first. */
+	private void reportSessionClosed() {
+		Server server = context;
+		SessionState s = session;
+		if( server != null && s != null && sessionReported.compareAndSet(false, true) ) {
+			try {
+				server.sessionClosed(s);
+			} catch (RuntimeException e) {
+				logError("Error telling the server the session is closed", e);
+			}
 		}
 	}
 

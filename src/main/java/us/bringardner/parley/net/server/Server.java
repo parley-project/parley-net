@@ -29,6 +29,8 @@ import java.net.InetAddress;
 import java.util.List;
 import java.util.Map;
 
+import javax.net.ssl.SSLContext;
+
 import us.bringardner.parley.core.setting.SettingDescriptor;
 import us.bringardner.parley.core.setting.SettingProblem;
 import us.bringardner.parley.iam.AuthenticationResult;
@@ -66,6 +68,22 @@ public interface Server extends ServerLimits,ServerSecurity,ServerStore{
 
 	/** @return true when the server refuses logins on a connection that is not protected by TLS */
 	boolean isRequireTls();
+
+	/**
+	 * @return the TLS configuration of the server (key, trust, protocol): what its connections use to negotiate TLS
+	 * @throws IOException if there is none and one can't be made
+	 */
+	SSLContext getSSLContext() throws IOException;
+
+	/**
+	 * A session is over, however it ended (the client left, the server closed it, an idle or login time limit,
+	 * the server stopping): the server gives back what it reserved for it, such as the place it holds against
+	 * {@link #getMaxConnections()} and {@link #getMaxConnectionsPerClient()}, and logs that the session ended.
+	 * It does nothing for a session it has already given back or doesn't know, so it can be called more than once.
+	 *
+	 * @param session the session that ended
+	 */
+	void sessionClosed(SessionState session);
 
 	/** Start the server. It does not wait for it to be listening: see {@link #startAndWait(long)}. */
 	void start();

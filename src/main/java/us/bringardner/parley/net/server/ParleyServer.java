@@ -559,6 +559,24 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 		return sessions.size();
 	}
 
+	/**
+	 * A session is over: its connection is closed (one already closed finds nothing here), and the
+	 * connection's close gives back what the server held for it.
+	 */
+	@Override
+	public void sessionClosed(SessionState session) {
+		String id = session == null ? null : session.getId();
+		if( id == null ) {
+			return;
+		}
+		for (ParleySession s : sessions.values()) {
+			if( id.equals(s.getId()) ) {
+				s.getConnection().close();
+				return;
+			}
+		}
+	}
+
 	/** @return the sessions of the open connections (a copy) */
 	public List<ParleySession> getSessions() {
 		return new ArrayList<ParleySession>(sessions.values());

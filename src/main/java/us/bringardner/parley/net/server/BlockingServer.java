@@ -75,11 +75,13 @@ public class BlockingServer extends AbstractNetServer {
 	// Shared by all processor threads
 	private volatile Map<String,Object> runtimeValues = new ConcurrentHashMap<String, Object>();
 	// Used by the accept thread, every processor thread and doAdmin(), so it must be thread safe.
-	// Entries are removed explicitly in removeClient() / doAdmin(), so weak keys are not needed.
+	// Entries are removed explicitly in sessionClosed() / doAdmin(), so weak keys are not needed.
 	private final Map<Socket, IProcessor> activeClients = new ConcurrentHashMap<Socket, IProcessor>();
 
-	/** Every session from the time it is accepted until removeClient(), for its ID and its disconnect line. */
+	/** Every session from the time it is accepted until sessionClosed(), for its ID and its disconnect line. */
 	private final java.util.Set<IProcessor> sessions = ConcurrentHashMap.newKeySet();
+	/** The processor of each of {@link #sessions}, to find it when its connection reports the session closed */
+	private final Map<SessionState, IProcessor> sessionProcessors = new ConcurrentHashMap<SessionState, IProcessor>();
 	/** How long the stopping server waits for its scheduled work to end, see {@link #setTaskStopWait(long)}. */
 	public static final long DEFAULT_TASK_STOP_WAIT = 5000;
 	private volatile long taskStopWait = DEFAULT_TASK_STOP_WAIT;
@@ -384,7 +386,7 @@ public class BlockingServer extends AbstractNetServer {
 				((BaseThread) proc).setVirtual(isUsingVirtualThreads());
 			}
 			activeClients.put(socket,proc);
-			//  before start(): the session may end (removeClient) before this thread goes on
+			//  before start(): the session may end (sessionClosed) before this thread goes on
 			clientAddresses.put(proc, new Reservation(client));
 			recorded = proc;
 			proc.start();
@@ -684,10 +686,9 @@ public class BlockingServer extends AbstractNetServer {
 				IConnection con = entry.getValue().getConnection();
 				Socket sock = con == null ? null : con.getSocket();
 				if( sock == null || sock.isClosed() ) {
-					// Already closed, the processor is exiting or failed to remove itself.
+					// Already closed, the processor is exiting or its connection did not report the close.
 					it.remove();
-					releaseClientOf(entry.getValue());
-					endSession(entry.getValue(), null);
+					sessionClosed(entry.getValue().getSession());
 				} else if( entry.getValue() instanceof AbstractCommandProcessor
 						? ((AbstractCommandProcessor) entry.getValue()).isIdleTooLong()
 						: maxIdle > 0 && (lastAdmin-con.getLastReadTime()) > maxIdle  && (lastAdmin-con.getLastWriteTime()) > maxIdle) {
@@ -804,6 +805,16 @@ public class BlockingServer extends AbstractNetServer {
 		SessionState state = proc.getSession();
 		state.setId(SessionLog.nextId(getName()));
 		sessions.add(proc);
+		sessionProcessors.put(state, proc);
+		// the connection tells this server when it closes, whoever closes it: sessionClosed()
+		IConnection con = proc.getConnection();
+		if( con instanceof Connection ) {
+			Connection c = (Connection) con;
+			if( c.getContext() == null ) {
+				c.setContext(this);
+			}
+			c.setSession(state);
+		}
 		if( proc instanceof BaseThread ) {
 			// the session's own thread logs with the ID (LogContext), and so do the session's own messages
 			((BaseThread) proc).setLogContext(state.getId());
@@ -843,10 +854,18 @@ public class BlockingServer extends AbstractNetServer {
 		return proc != null && sessions.contains(proc) ? proc.getSession().getId() : null;
 	}
 
-	public void removeClient(IProcessor processor) {
+	/**
+	 * The connection of a session closed: the session is over. The server gives back what it held for it:
+	 * the session's "Disconnected" line is logged, its login timer is cancelled, its place against the
+	 * connection limits is released and it is forgotten. Once per session: a second call finds nothing.
+	 */
+	@Override
+	public void sessionClosed(SessionState session) {
+		IProcessor processor = session == null ? null : sessionProcessors.get(session);
 		if( processor == null ) {
 			return;
 		}
+		sessionProcessors.remove(session);
 		endSession(processor, null);
 		ScheduledFuture<?> loginTimer = loginTimers.remove(processor);
 		if( loginTimer != null ) {

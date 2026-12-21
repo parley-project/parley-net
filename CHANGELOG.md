@@ -2,6 +2,11 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Changed (2026-12-21: a session's end reaches the server through `Server`)
+
+- **`Server.sessionClosed(SessionState)` is the one way to tell a server a session is over**, whatever kind of server it is: it gives back what it held for the session (its place against the connection limits, its login timer) and logs the disconnect. It does nothing for a session it has already given back, so it may be called more than once. `Server` also has `getSSLContext()` and `isRequireTls()`.
+- **`BlockingServer.removeClient(IProcessor)` is replaced by `sessionClosed(SessionState)`.** A `Connection` now has a `Server` as its context (`setContext(Server)`, was `SecureBaseObject`) and its session (`setSession(SessionState)`); when it closes it tells the server once. `BlockingServer` sets both on the connections it accepts, so a session no longer waits for the periodic sweep to be given back. `NioServer` and `ParleyServer` close the session's connection.
+
 ### Removed (2026-12-21: session tasks)
 
 - **`BlockingServer.startTask(IProcessor, BaseThread)`, `getTasks(IProcessor)` and `getTaskCount()` are gone**, with the per-session task sets behind them. Nothing in the framework started a session task: a protocol that starts a thread for a session stops it when the session ends (as the FTP transfer does in `sessionEnded()`), as it already does on `NioServer` and `ParleyServer`. The idle check no longer looks for a running task. `setTaskStopWait()` and `getTaskStopWait()` stay: they are how long a stopping server waits for its scheduled work (`schedule()`, `scheduleAtFixedRate()`).
