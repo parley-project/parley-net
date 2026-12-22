@@ -230,11 +230,7 @@ public class NioConnection extends BaseObject implements INioConnection {
 		return id;
 	}
 
-	/**
-	 * @return what this connection knows about its session, to waive its login time limit
-	 *         ({@link SessionState#waiveLoginTimeLimit()}) for one
-	 * @since 2.0.1
-	 */
+	@Override
 	public SessionState getSession() {
 		return session;
 	}

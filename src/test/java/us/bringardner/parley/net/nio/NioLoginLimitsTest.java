@@ -66,7 +66,7 @@ public class NioLoginLimitsTest {
 						new PasswordCredential(words[1], words[2].toCharArray(), connection.getRequester()));
 				connection.writeLine(result.getStatus() == AuthenticationResult.Status.AUTHENTICATED ? "200 ok" : "500 failed");
 			} else if( words[0].equals("WAIVE") ) {
-				((NioConnection) connection).getSession().waiveLoginTimeLimit();
+				connection.getSession().waiveLoginTimeLimit();
 				connection.writeLine("200 waived");
 			} else if( words[0].equals("REFUSE") ) {
 				// refused by the protocol itself, before the registry

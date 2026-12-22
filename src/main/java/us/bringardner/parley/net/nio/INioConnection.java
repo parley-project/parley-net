@@ -37,6 +37,7 @@ import us.bringardner.parley.iam.AuthorizationResult;
 import us.bringardner.parley.iam.ParleyPermission;
 import us.bringardner.parley.iam.ProtectedResource;
 import us.bringardner.parley.net.server.LoginSession;
+import us.bringardner.parley.net.server.SessionState;
 
 /**
  * A non-blocking connection, the NIO counterpart of the framework's IConnection.
@@ -299,4 +300,11 @@ public interface INioConnection extends Closeable, LoginSession {
 	public long getConnectTime();
 	public long getLastReadTime();
 	public long getLastWriteTime();
+
+	/**
+	 * @return what this connection knows about its session, to waive its login time limit
+	 *         ({@link SessionState#waiveLoginTimeLimit()}) for one
+	 * @since 2.0.1
+	 */
+	SessionState getSession();
 }

@@ -4,7 +4,7 @@
 
 ### Changed (2026-12-22: the login time limit of one session is waived on the session)
 
-- **`SessionState.waiveLoginTimeLimit()`** (new, with `isLoginTimeLimitWaived()`): a session that shows it needs no login is not closed for not having logged in. `BlockingServer`, `ParleyServer` and `NioServer` all look when the limit runs out. `NioConnection.getSession()` (new) gives a non-blocking connection's session.
+- **`SessionState.waiveLoginTimeLimit()`** (new, with `isLoginTimeLimitWaived()`): a session that shows it needs no login is not closed for not having logged in. `BlockingServer`, `ParleyServer` and `NioServer` all look when the limit runs out. `INioConnection.getSession()` (new) gives a non-blocking connection's session.
 - **`BlockingServer.endLoginTimeLimit(IProcessor)` is removed.** Call `processor.getSession().waiveLoginTimeLimit()`.
 
 ### Changed (2026-12-22: one processor interface and one factory for `ParleyServer`)
