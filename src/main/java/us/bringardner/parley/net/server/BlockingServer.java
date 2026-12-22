@@ -154,7 +154,7 @@ public class BlockingServer extends AbstractNetServer {
 
 
 	public BlockingServer() {
-		super(-1, false);
+		super(-1);
 	}
 	public BlockingServer(int port) {
 		this();

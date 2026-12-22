@@ -71,6 +71,14 @@ import us.bringardner.parley.net.sasl.ScramMechanism;
  */
 public abstract class AbstractNetServer extends AbstractCoreServer implements Server {
 
+	/**
+	 * @param port the port to listen on unless the server's {@code <prefix>.port} setting says another;
+	 *             whether the server is secure comes from its {@code <prefix>.secure} setting (default false)
+	 */
+	public AbstractNetServer(int port) {
+		super(port);
+	}
+
 	public AbstractNetServer(int port , boolean secure) {
 		super(port,secure);
 	}

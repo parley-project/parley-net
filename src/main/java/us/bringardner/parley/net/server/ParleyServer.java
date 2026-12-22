@@ -74,7 +74,7 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 	private volatile ScheduledExecutorService retryTimer;
 
 	public ParleyServer() {		
-		super(-1, false);
+		super(-1);
 	}
 
 	public ParleyServer(int port) {

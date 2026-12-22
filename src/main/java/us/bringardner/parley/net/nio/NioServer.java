@@ -194,7 +194,7 @@ public class NioServer extends AbstractNetServer {
 	}
 
 	public NioServer(int port) {
-		super(port,false);
+		super(port);
 		
 	}
 
