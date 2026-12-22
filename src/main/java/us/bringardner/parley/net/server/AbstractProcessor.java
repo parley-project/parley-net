@@ -185,6 +185,7 @@ public abstract class AbstractProcessor extends BaseThread implements IProcessor
 
 	public void setServer(Server server) {
 		setSecure(server.isSecure());
+		setRequireTls(server.isRequireTls());
 		this.server = server;
 	}
 

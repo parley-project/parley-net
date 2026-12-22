@@ -7,9 +7,9 @@ import us.bringardner.parley.core.hub.HubListener;
 
 /**
  * A port a {@link ParleyServer} listens on: what the server was told to open (name, port, address, TLS, limit,
- * whether the server can run without it) and, while it is open, the hub's listener for it.
+ * whether the server can run without it, whether logins on it need TLS) and, while it is open, the hub's listener for it.
  * The settings are read like {@link us.bringardner.parley.net.nio.NioListener}'s: a value set in code, else the
- * property {@code listener.<name>.optional}, {@code .maxConnections} or {@code .retryInterval}.
+ * property {@code listener.<name>.optional}, {@code .maxConnections}, {@code .retryInterval} or {@code .requireTls}.
  */
 public class ParleyListener {
 
@@ -25,6 +25,8 @@ public class ParleyListener {
 	private volatile Boolean required;
 	private volatile Integer maxConnections;
 	private volatile Long retryInterval;
+	// null: the server's setting
+	private volatile Boolean requireTls;
 
 	private final AtomicReference<HubListener> hubListener = new AtomicReference<HubListener>();
 
@@ -103,6 +105,30 @@ public class ParleyListener {
 
 	public void setRetryInterval(long milliSeconds) {
 		this.retryInterval = Math.max(0, milliSeconds);
+	}
+
+	/**
+	 * @return true if logins must be refused on a connection to this port that is not using TLS: the value set in
+	 * code, else the property {@code listener.<name>.requireTls}, else the server's {@code requireTls}. The server's
+	 * own listener always has the server's.
+	 */
+	public boolean isRequireTls() {
+		Boolean ret = requireTls;
+		if( ret == null && !MAIN.equals(name) ) {
+			String value = server.getProperty(server.propertyName("listener."+name+".requireTls"));
+			if( value != null && !value.trim().isEmpty() ) {
+				ret = Boolean.parseBoolean(value.trim());
+			}
+		}
+		return ret == null ? server.isRequireTls() : ret.booleanValue();
+	}
+
+	/** Say whether this port needs TLS for logins, whatever the server's setting is; not for the server's own listener. */
+	public void setRequireTls(boolean requireTls) {
+		if( MAIN.equals(name) ) {
+			throw new IllegalStateException("The server's own listener has the server's requireTls");
+		}
+		this.requireTls = requireTls;
 	}
 
 	/** @return the hub's listener while this one is open, else null */

@@ -281,7 +281,7 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 				.sendBufferSize(getSendBufferSize())
 				.tcpNoDelay(isTcpNoDelay())
 				.keepAlive(isKeepAlive())
-				.factory(this::makeProcessor);
+				.factory(connection -> makeProcessor(connection, l));
 		if( l.getBindAddress() != null ) {
 			s.bindAddress(l.getBindAddress().getHostAddress());
 		}
@@ -490,12 +490,12 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 	// ------------------------------------------------------------------ connections
 
 	/** Makes the processor of a new connection: called by the hub, for every listener */
-	private HubProcessor makeProcessor(HubConnection connection) {
+	private HubProcessor makeProcessor(HubConnection connection, ParleyListener port) {
 		InetAddress client = address(connection.getRemoteHost());
 		String id = SessionLog.id(getName(), connection.getId());
 		IProcessor processor;
 		try {
-			processor = newProcessor(connection, id);
+			processor = newProcessor(connection, id, port);
 		} catch (RuntimeException e) {
 			releaseConnection(client);
 			throw e;
@@ -518,7 +518,7 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 	}
 
 	/** The processor of a new connection, with its server and connection, not yet started */
-	private IProcessor newProcessor(HubConnection connection, String id) {
+	private IProcessor newProcessor(HubConnection connection, String id, ParleyListener port) {
 		IProcessor processor = processorFactory.getProcessor();
 		if( processor == null ) {
 			throw new IllegalStateException("The processor factory returned null");
@@ -526,6 +526,8 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 		HubLineConnection line = new HubLineConnection(connection, !(processor instanceof HubProcessor));
 		line.setMaxLineLength(getMaxLineLength());
 		processor.setServer(this);
+		// the port the client came in on says whether a login needs TLS, not the server alone
+		processor.setRequireTls(port.isRequireTls());
 		processor.setConnection(line);
 		processor.getSession().setId(id);
 		HubListener listener = connection.getListener();
@@ -865,7 +867,7 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 
 	/**
 	 * @return the {@value #PROPERTY_LISTENERS} setting: ports named as name=x,port=n,address=a,secure=b,maxConnections=n,required=b,
-	 * retryInterval=t, separated by ;. Only name and port are required. The older form, groups of name,port,address,secure, is still read.
+	 * retryInterval=t,requireTls=b, separated by ;. Only name and port are required. The older form, groups of name,port,address,secure, is still read.
 	 */
 	public String getListenersSetting() {
 		String ret = listenersSetting;
@@ -913,7 +915,7 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 
 	/** the fields of a port in the named form of the setting */
 	private static final List<String> LISTENER_FIELDS = Collections.unmodifiableList(java.util.Arrays.asList(
-			"name", "port", "address", "secure", "maxConnections", "required", "retryInterval"));
+			"name", "port", "address", "secure", "maxConnections", "required", "retryInterval", "requireTls"));
 
 	/** the setting: ports named as name=x,port=n,... separated by ;, or the older groups of name,port,address,secure */
 	private List<ParleyListener> parseListeners(String text, Set<String> names) {
@@ -991,6 +993,13 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 					throw new IllegalArgumentException(where+": retryInterval '"+retry+"' is not a time span");
 				}
 			}
+			String tls = f.get("requireTls");
+			if( tls != null && !tls.isEmpty() ) {
+				if( !tls.equalsIgnoreCase("true") && !tls.equalsIgnoreCase("false") ) {
+					throw new IllegalArgumentException(where+": requireTls is true or false, not '"+tls+"'");
+				}
+				l.setRequireTls(Boolean.parseBoolean(tls));
+			}
 			ret.add(l);
 		}
 		return ret;
@@ -1067,6 +1076,30 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 		return ret;
 	}
 
+	/** A port that requires TLS needs a usable key store, as the server's own {@code requireTls} does. */
+	@Override
+	protected void checkSettings(List<String> problems) {
+		super.checkSettings(problems);
+		if( isSecure() || isRequireTls() || isKeyStoreConfigured() ) {
+			return;		// the key store has been checked
+		}
+		List<ParleyListener> ports;
+		try {
+			ports = buildListeners();
+		} catch (IllegalArgumentException e) {
+			return;		// opening the ports says what is wrong with them
+		}
+		for (ParleyListener l : ports) {
+			if( !l.isSecure() && l.isRequireTls() ) {
+				String tls = getTlsProblem();
+				if( tls != null ) {
+					problems.add("TLS can't be used (listener "+l.getName()+" requires it): "+tls);
+				}
+				return;
+			}
+		}
+	}
+
 	@Override
 	public List<SettingProblem> validateSettings(Map<String, String> values) {
 		List<SettingProblem> ret = super.validateSettings(values);
@@ -1110,7 +1143,11 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 								.defaultValue("true").build(),
 						SettingDescriptor.builder("retryInterval", SettingType.TIME_SPAN).label("Try again after")
 								.description("For a port the server can run without: how long to wait before opening it again after it failed, such as 30s or 5m. 0 never.")
-								.min(0).build())
+								.min(0).build(),
+						SettingDescriptor.builder("requireTls", SettingType.TRUE_FALSE).label("Require TLS")
+								.description("true: a login on this port needs TLS first. false: it doesn't. Empty is the server's "
+										+"Require TLS setting. It makes no difference to a port that is TLS from the first byte.")
+								.build())
 				.sharable(false)
 				.setter(value -> setListenersSetting(value))
 				.getter(() -> getListenersSetting())

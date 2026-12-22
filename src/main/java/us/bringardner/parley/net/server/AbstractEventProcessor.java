@@ -40,6 +40,7 @@ public abstract class AbstractEventProcessor extends BaseObject implements IProc
 	private volatile Server server;
 	private volatile IConnection connection;
 	private volatile HubConnection hub;
+	private volatile boolean requireTls;
 	private volatile InetAddress client;
 	// what the server does when a login succeeds (the login time limit ends)
 	private volatile Runnable afterLogin;
@@ -49,6 +50,17 @@ public abstract class AbstractEventProcessor extends BaseObject implements IProc
 	@Override
 	public void setServer(Server server) {
 		this.server = server;
+		this.requireTls = server != null && server.isRequireTls();
+	}
+
+	@Override
+	public boolean isRequireTls() {
+		return requireTls;
+	}
+
+	@Override
+	public void setRequireTls(boolean requireTls) {
+		this.requireTls = requireTls;
 	}
 
 	@Override

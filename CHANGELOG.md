@@ -2,6 +2,11 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Added (2026-12-22: Require TLS can be set on each port of a `ParleyServer`)
+
+- **A port of the `listeners` setting takes `requireTls=true|false`** (`ParleyListener.setRequireTls`, or the property `listener.<name>.requireTls`). Empty is the server's `requireTls`, which the server's own port always has. A port that requires TLS needs a usable key store.
+- **`IProcessor.isRequireTls()` and `setRequireTls(boolean)`**: what the port the client came in on requires. A protocol asks the session, not the server. A class that implements `IProcessor` itself has to add both.
+
 ### Fixed (2026-12-22: a banned client gets the busy reply from `ParleyServer` too)
 
 - **`ParleyServer` closed a banned address without a word.** It now sends `busyReply()` and closes, as `BlockingServer` and `NioServer` do.

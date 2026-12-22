@@ -71,6 +71,15 @@ public interface IProcessor extends LoginSession {
 	 */
 	public Server getServer();
 
+	/**
+	 * @return true if a login must be refused on this connection while it is not using TLS. It is the setting of the
+	 * port the client came in on, which may not be the server's own.
+	 */
+	public boolean isRequireTls();
+
+	/** Set by the server, from the port the client came in on, after {@link #setServer(Server)}. */
+	public void setRequireTls(boolean requireTls);
+
 	/** @return what this session knows about itself: its ID, close reason, requester and failed logins */
 	public us.bringardner.parley.net.server.SessionState getSession();
 

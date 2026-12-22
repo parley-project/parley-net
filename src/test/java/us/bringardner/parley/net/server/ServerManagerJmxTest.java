@@ -162,7 +162,7 @@ public class ServerManagerJmxTest {
 			String portKey = new ServerManagerTest.QuietServer().propertyName("port");
 			String storeKey = new ServerManagerTest.QuietServer().propertyName("dataStore");
 			assertEquals("records", m.describe("QuietServer").stream().filter(s -> s.getName().equals("listeners")).findFirst().get().getType());
-			assertEquals(7, m.describe("QuietServer").stream().filter(s -> s.getName().equals("listeners")).findFirst().get().getFields().size());
+			assertEquals(8, m.describe("QuietServer").stream().filter(s -> s.getName().equals("listeners")).findFirst().get().getFields().size());
 
 			assertEquals(1, m.check("QuietServer", Map.of(portKey, "x")).size());
 			assertEquals(0, m.create("one", "QuietServer", "First", Map.of(portKey, "0", storeKey, "quiet")).size());

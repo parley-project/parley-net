@@ -120,7 +120,7 @@ public class ServerManagerTest {
 		assertEquals("whole_number", main.getType());
 		assertTrue(ports != null, "the ports are a setting");
 		assertEquals("records", ports.getType());
-		assertEquals(7, ports.getFields().size(), "a record of ports has the seven fields");
+		assertEquals(8, ports.getFields().size(), "a record of ports has the eight fields");
 		assertEquals("name", ports.getFields().get(0).getKey());
 		assertThrows(IllegalArgumentException.class, () -> manager.describe("NoSuchServer"));
 	}

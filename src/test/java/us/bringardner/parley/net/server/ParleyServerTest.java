@@ -352,7 +352,7 @@ public class ParleyServerTest {
 		for (us.bringardner.parley.core.setting.SettingDescriptor f : listeners.getFields()) {
 			keys.add(f.getKey());
 		}
-		assertEquals(java.util.List.of("name", "port", "address", "secure", "maxConnections", "required", "retryInterval"), keys);
+		assertEquals(java.util.List.of("name", "port", "address", "secure", "maxConnections", "required", "retryInterval", "requireTls"), keys);
 		// it gives and takes the value the server reads
 		listeners.apply("name=more,port=0;name=two,port=0,maxConnections=3");
 		assertEquals("name=more,port=0;name=two,port=0,maxConnections=3", listeners.currentValue());
