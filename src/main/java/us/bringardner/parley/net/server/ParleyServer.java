@@ -437,8 +437,7 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 		switch( admission ) {
 		case ADMITTED:
 			return HubAdmission.ADMITTED;
-		case BANNED:
-			return HubAdmission.BANNED;
+		case BANNED: // told the server is busy, as BlockingServer and NioServer tell it (HubAdmission.BANNED says nothing)
 		case BUSY:
 			return HubAdmission.BUSY;
 		default:

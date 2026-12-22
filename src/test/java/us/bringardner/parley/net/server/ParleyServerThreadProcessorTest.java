@@ -286,6 +286,25 @@ public class ParleyServerThreadProcessorTest {
 	}
 
 	@Test
+	public void aBannedClientGetsTheBusyReplyAndNoSession() throws Exception {
+		ParleyServer s = newServer();
+		s.setLoginBanFailures(2);
+		s.setServerBusyMessage("421 not now");
+		start(s);
+		try( Client c = new Client(server.getLocalPort(), false) ) {
+			assertEquals("220 ready", c.read());
+			assertEquals("400 User not identified", c.ask("Login alice no"));
+			assertEquals("400 User not identified", c.ask("Login alice no"));
+		}
+		awaitNoConnections(server);
+		try( Client c = new Client(server.getLocalPort(), false) ) {
+			assertEquals("421 not now", c.read());
+			assertNull(c.read());
+		}
+		awaitNoConnections(server);
+	}
+
+	@Test
 	public void tooManyLoginFailuresEndTheSession() throws Exception {
 		ParleyServer s = newServer();
 		s.setMaxLoginAttempts(2);

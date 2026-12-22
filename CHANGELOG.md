@@ -2,6 +2,10 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Fixed (2026-12-22: a banned client gets the busy reply from `ParleyServer` too)
+
+- **`ParleyServer` closed a banned address without a word.** It now sends `busyReply()` and closes, as `BlockingServer` and `NioServer` do.
+
 ### Fixed (2026-12-22: STARTTLS with a fast client)
 
 - **A handshake could hang when the client's first TLS bytes arrived before the server had switched to TLS.** On a `ParleyServer` connection they were taken as clear text (now `ChannelConnection.startTls` hands an unread TLS handshake to TLS), and `NioConnection` could read them as clear text while another thread was starting TLS.
