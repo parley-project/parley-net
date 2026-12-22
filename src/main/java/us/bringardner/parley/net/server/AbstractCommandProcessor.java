@@ -555,8 +555,7 @@ public abstract  class AbstractCommandProcessor extends AbstractProcessor implem
 	}
 
 	private static boolean isClosed(IConnection con) {
-		java.net.Socket sock = con.getSocket();
-		return sock == null || sock.isClosed();
+		return con.isClosed();
 	}
 
 	public void reply(int responseCode, String text) throws IOException {
@@ -654,8 +653,7 @@ public abstract  class AbstractCommandProcessor extends AbstractProcessor implem
 	private String clientAddressText() {
 		try {
 			IConnection con = getConnection();
-			java.net.Socket s = con == null ? null : con.getSocket();
-			java.net.InetAddress a = s == null ? null : s.getInetAddress();
+			java.net.InetAddress a = con == null ? null : con.getRemoteAddress();
 			return a == null ? "the client" : a.getHostAddress();
 		} catch (RuntimeException e) {
 			return "the client";

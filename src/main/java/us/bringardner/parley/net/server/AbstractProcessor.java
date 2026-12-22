@@ -25,7 +25,6 @@
 package us.bringardner.parley.net.server;
 
 import java.net.InetAddress;
-import java.net.Socket;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -84,9 +83,8 @@ public abstract class AbstractProcessor extends BaseThread implements IProcessor
 
 	private Requester newRequester() {
 		IConnection con = getConnection();
-		Socket socket = con == null ? null : con.getSocket();
-		InetAddress client = socket == null ? null : socket.getInetAddress();
-		int localPort = socket == null ? 0 : socket.getLocalPort();
+		InetAddress client = con == null ? null : con.getRemoteAddress();
+		int localPort = con == null ? 0 : con.getLocalPort();
 		Server svr = getServer();
 		String serverName = svr == null || svr.getPropertyPrefix() == null ? "" : svr.getPropertyPrefix();
 		return Requester.connected(client, localPort, isConnectionSecure(), Requester.Transport.TCP, serverName);

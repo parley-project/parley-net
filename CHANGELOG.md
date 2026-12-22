@@ -2,6 +2,12 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Added (2026-12-21: `ParleyServer` runs the processors `BlockingServer` runs)
+
+- **`ParleyServer.setProcessorFactory(IProcessorFactory)`** (`getThreadProcessorFactory()`): each connection is served by an `IProcessor` on a thread of its own, such as an `AbstractCommandProcessor` with its commands, unchanged. The server says goodbye (`replyClosing`) for the login time limit and when it stops, and for idle processors that don't check that themselves. The event style (`ParleyProcessorFactory`) stays as it was; the last factory set is used.
+- **`HubLineConnection`**: an `IConnection` on a hub's connection, with `startTls`, the input throttle, compression, the read timeout and the line limit of `Connection`. It has no socket (`getSocket()` is null). A write waits while the peer is behind.
+- **`IConnection.getRemoteAddress()`, `getLocalPort()`, `isClosed()`, `getInputStream()`, `getOutputStream()`** (defaults, from the socket). A processor or command that used `getSocket()` for one of these calls the method instead, and then works on either server.
+
 ### Changed (2026-12-21: a session's end reaches the server through `Server`)
 
 - **`Server.sessionClosed(SessionState)` is the one way to tell a server a session is over**, whatever kind of server it is: it gives back what it held for the session (its place against the connection limits, its login timer) and logs the disconnect. It does nothing for a session it has already given back, so it may be called more than once. `Server` also has `getSSLContext()` and `isRequireTls()`.

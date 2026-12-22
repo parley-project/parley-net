@@ -31,10 +31,10 @@ public class ParleySession implements LoginSession {
 	// the time the login limit ends, 0 = no limit (or it ended with a login)
 	private volatile long loginDeadline;
 
-	ParleySession(ParleyServer server, HubConnection connection, String id, InetAddress client, int clientPort) {
+	ParleySession(ParleyServer server, HubConnection connection, SessionState state, InetAddress client, int clientPort) {
 		this.server = server;
 		this.connection = connection;
-		this.state = new SessionState(id);
+		this.state = state;
 		this.client = client;
 		this.clientPort = clientPort;
 	}

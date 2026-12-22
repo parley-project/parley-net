@@ -28,6 +28,9 @@
 package us.bringardner.parley.net;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetAddress;
 import java.net.Socket;
 
 
@@ -56,6 +59,50 @@ public interface IConnection extends ILineReader, ILineWriter {
 	 * @return The Socket 
 	 */
 	public Socket getSocket();
+
+	/**
+	 * The peer's address. This and the next four are what a processor needs of a connection, so it doesn't have to go to
+	 * the socket: a connection that has none (one on a hub, {@link HubLineConnection}) answers them itself.
+	 *
+	 * @return the address, or null when there is no connection
+	 */
+	public default InetAddress getRemoteAddress() {
+		Socket s = getSocket();
+		return s == null ? null : s.getInetAddress();
+	}
+
+	/** @return the port on this side, 0 when there is no connection */
+	public default int getLocalPort() {
+		Socket s = getSocket();
+		return s == null ? 0 : s.getLocalPort();
+	}
+
+	/** @return true once the connection is closed, or before there is one */
+	public default boolean isClosed() {
+		Socket s = getSocket();
+		return s == null || s.isClosed();
+	}
+
+	/**
+	 * The bytes as they arrive, for a protocol that does its own framing. A read waits at most {@link #getTimeout()}.
+	 * Lines read with {@link #readLine()} and bytes read here are not to be mixed: the line reader reads ahead.
+	 */
+	public default InputStream getInputStream() throws IOException {
+		return openSocket().getInputStream();
+	}
+
+	/** @return where bytes are written as they are; flush what was written with {@link #writeLine} first */
+	public default OutputStream getOutputStream() throws IOException {
+		return openSocket().getOutputStream();
+	}
+
+	private Socket openSocket() throws IOException {
+		Socket s = getSocket();
+		if( s == null ) {
+			throw new IOException("Connection is closed");
+		}
+		return s;
+	}
 
 	
 	
