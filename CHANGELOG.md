@@ -2,9 +2,21 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Changed (2026-12-22: one processor interface and one factory for `ParleyServer`)
+
+- **`ParleyServer` takes only an `IProcessorFactory`** (`setProcessorFactory`, `getProcessorFactory`, and the `(int, IProcessorFactory)` constructor). A processor that is also a `HubProcessor` is given the connection's events; any other is started and reads its connection on its own thread. `getSessions()` returns the `IProcessor`s.
+- **`AbstractEventProcessor`** (new): the base of an event processor. It has no thread, and keeps the session, the login and the close reason.
+- **`IProcessor` is no longer `Runnable`** and no longer declares `isRunning`, `setName`, `getName`, `isDaemon` or `setDaemon`; it keeps `start()` and `stop()`. Processors that extend `AbstractProcessor` still have all of them.
+- **`ParleyProcessorFactory` and `ParleySession` are removed.**
+- **`new HubLineConnection(hub, false)`** leaves the hub's input stream alone until something reads from the connection.
+
+### Fixed (2026-12-22: a stopping `ParleyServer` could drop its goodbye)
+
+- A connection could be closed before the goodbye line had been sent. The server now waits for it to go out, within `BlockingServer.GOODBYE_WAIT_MS`.
+
 ### Added (2026-12-21: `ParleyServer` runs the processors `BlockingServer` runs)
 
-- **`ParleyServer.setProcessorFactory(IProcessorFactory)`** (`getThreadProcessorFactory()`): each connection is served by an `IProcessor` on a thread of its own, such as an `AbstractCommandProcessor` with its commands, unchanged. The server says goodbye (`replyClosing`) for the login time limit and when it stops, and for idle processors that don't check that themselves. The event style (`ParleyProcessorFactory`) stays as it was; the last factory set is used.
+- **`ParleyServer.setProcessorFactory(IProcessorFactory)`** (`getProcessorFactory()`): each connection is served by an `IProcessor` on a thread of its own, such as an `AbstractCommandProcessor` with its commands, unchanged. The server says goodbye (`replyClosing`) for the login time limit and when it stops, and for idle processors that don't check that themselves.
 - **`HubLineConnection`**: an `IConnection` on a hub's connection, with `startTls`, the input throttle, compression, the read timeout and the line limit of `Connection`. It has no socket (`getSocket()` is null). A write waits while the peer is behind.
 - **`IConnection.getRemoteAddress()`, `getLocalPort()`, `isClosed()`, `getInputStream()`, `getOutputStream()`** (defaults, from the socket). A processor or command that used `getSocket()` for one of these calls the method instead, and then works on either server.
 

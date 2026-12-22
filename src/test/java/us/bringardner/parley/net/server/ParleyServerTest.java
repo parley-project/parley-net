@@ -22,11 +22,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import us.bringardner.parley.core.hub.HubConnection;
-import us.bringardner.parley.core.hub.HubDecoder;
 import us.bringardner.parley.core.hub.HubFrame;
-import us.bringardner.parley.core.hub.HubProcessor;
 import us.bringardner.parley.iam.AuthenticationResult;
 import us.bringardner.parley.iam.credential.PasswordCredential;
+import us.bringardner.parley.net.IConnection;
 import us.bringardner.parley.net.ServerTestSupport;
 
 /**
@@ -79,41 +78,46 @@ public class ParleyServerTest {
 		return n.startsWith("pserver-") || n.contains("reactor") || n.contains("Acceptor") || n.contains("hub") || n.contains("listener-retry");
 	}
 
-	/** LOGIN user password, ECHO text, SLEEP, STREAM (the next line is read from the input stream) */
-	private static HubProcessor lines(HubConnection connection, ParleySession session) {
-		connection.setDecoder(ParleyServerTest::line);
-		return new HubProcessor() {
-			@Override
-			public void onConnect(HubConnection c) {
-				send(c, "220 ready");
-			}
+	/** LOGIN user password, ECHO text, REFUSE, WHO: a processor that is given the connection's events */
+	private static final class Lines extends AbstractEventProcessor {
+		private static final long serialVersionUID = 1L;
 
-			@Override
-			public void onMessage(HubConnection c, Object message) {
-				String[] words = message.toString().split(" ");
-				if( words[0].equals("LOGIN") && words.length == 3 ) {
-					AuthenticationResult result = session.authenticate(new PasswordCredential(words[1], words[2].toCharArray(), session.getRequester()));
-					send(c, result.getStatus() == AuthenticationResult.Status.AUTHENTICATED ? "200 ok" : "500 failed");
-				} else if( words[0].equals("REFUSE") ) {
-					session.refuseLogin("refused before the registry");
-					send(c, "500 refused");
-				} else if( words[0].equals("WHO") ) {
-					send(c, "200 "+(session.getPrincipal() == null ? "nobody" : session.getPrincipal().getName()));
-				} else {
-					send(c, "200 "+String.join(" ", words));
-				}
-			}
+		@Override
+		public void setConnection(IConnection connection) {
+			super.setConnection(connection);
+			getHubConnection().setDecoder(ParleyServerTest::line);
+		}
 
-			@Override
-			public void onTooManyLoginFailures(HubConnection c) {
-				send(c, "421 goodbye");
-			}
+		@Override
+		public void onConnect(HubConnection c) {
+			send(c, "220 ready");
+		}
 
-			@Override
-			public void onIdle(HubConnection c) {
-				send(c, "421 idle");
+		@Override
+		public void onMessage(HubConnection c, Object message) {
+			String[] words = message.toString().split(" ");
+			if( words[0].equals("LOGIN") && words.length == 3 ) {
+				AuthenticationResult result = authenticate(new PasswordCredential(words[1], words[2].toCharArray(), getRequester()));
+				send(c, result.getStatus() == AuthenticationResult.Status.AUTHENTICATED ? "200 ok" : "500 failed");
+			} else if( words[0].equals("REFUSE") ) {
+				refuseLogin("refused before the registry");
+				send(c, "500 refused");
+			} else if( words[0].equals("WHO") ) {
+				send(c, "200 "+(getPrincipal() == null ? "nobody" : getPrincipal().getName()));
+			} else {
+				send(c, "200 "+String.join(" ", words));
 			}
-		};
+		}
+
+		@Override
+		public void onTooManyLoginFailures(HubConnection c) {
+			send(c, "421 goodbye");
+		}
+
+		@Override
+		public void onIdle(HubConnection c) {
+			send(c, "421 idle");
+		}
 	}
 
 	private static HubFrame line(byte[] data, int length) {
@@ -135,7 +139,7 @@ public class ParleyServerTest {
 
 	private ParleyServer newServer() {
 		server = new ParleyServer(0, "pserver-"+System.nanoTime());
-		server.setProcessorFactory(ParleyServerTest::lines);
+		server.setProcessorFactory(Lines::new);
 		server.setUserRegistry(ServerTestSupport.registry("alice, secret, echo"));
 		server.setMaxLoginAttempts(3);
 		server.setLoginFailureDelay(DELAY);
@@ -521,33 +525,40 @@ public class ParleyServerTest {
 		assertNotNull(server.getStartupError());
 	}
 
+	/** Takes the connection's input stream in the middle of its events */
+	private static final class Streams extends AbstractEventProcessor {
+		private static final long serialVersionUID = 1L;
+
+		@Override
+		public void setConnection(IConnection connection) {
+			super.setConnection(connection);
+			getHubConnection().setDecoder(ParleyServerTest::line);
+		}
+
+		@Override
+		public void onMessage(HubConnection conn, Object message) {
+			try {
+				java.io.InputStream in = conn.getInputStream();
+				byte[] b = new byte[5];
+				int n = 0;
+				while( n < b.length ) {
+					int r = in.read(b, n, b.length-n);
+					if( r < 0 ) {
+						break;
+					}
+					n += r;
+				}
+				send(conn, "GOT "+new String(b, 0, n, StandardCharsets.UTF_8));
+			} catch (IOException e) {
+				throw new IllegalStateException(e);
+			}
+		}
+	}
+
 	@Test
 	public void aProcessorCanTakeTheInputStream() throws Exception {
 		newServer();
-		HubDecoder d = ParleyServerTest::line;
-		server.setProcessorFactory((c, s) -> {
-			c.setDecoder(d);
-			return new HubProcessor() {
-				@Override
-				public void onMessage(HubConnection conn, Object message) {
-					try {
-						java.io.InputStream in = conn.getInputStream();
-						byte[] b = new byte[5];
-						int n = 0;
-						while( n < b.length ) {
-							int r = in.read(b, n, b.length-n);
-							if( r < 0 ) {
-								break;
-							}
-							n += r;
-						}
-						send(conn, "GOT "+new String(b, 0, n, StandardCharsets.UTF_8));
-					} catch (IOException e) {
-						throw new IllegalStateException(e);
-					}
-				}
-			};
-		});
+		server.setProcessorFactory(Streams::new);
 		server.startAndWait(5000);
 		try (Socket socket = connect(server)) {
 			OutputStream out = socket.getOutputStream();

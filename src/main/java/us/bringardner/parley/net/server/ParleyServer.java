@@ -41,11 +41,11 @@ import us.bringardner.parley.net.IProcessorFactory;
 
 /**
  * A server built on a {@link Hub}: it listens through the hub, and every connection it accepts is a
- * {@link HubConnection} with a {@link HubProcessor} made by the {@link ParleyProcessorFactory}.
+ * {@link HubConnection} with an {@link IProcessor} made by the {@link IProcessorFactory}.
  * Nothing here, and nothing in a processor, knows how the connections are made. A processor may use the connection's
- * events (the way an {@link us.bringardner.parley.net.nio.INioHandler} does) or ask for its streams, or both in turn.
+ * events (the way an {@link us.bringardner.parley.net.nio.INioHandler} does) or read its streams on a thread of its own.
  * <p>
- * What every server needs is written once, here and in {@link ParleySession}: the listeners (the server's own and
+ * What every server needs is written once, here and in {@link AbstractEventProcessor}: the listeners (the server's own and
  * more, from code or the {@value #PROPERTY_LISTENERS} setting, each with its limit and whether the server can run
  * without it), who may connect (the server's {@link #admit} and the per-listener limit), TLS, the login limits, the idle time,
  * the log lines of a session, and the list of connections.
@@ -65,8 +65,7 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 
 	private volatile Integer receiveBufferSize;
 	private volatile Integer sendBufferSize;
-	private volatile ParleyProcessorFactory processorFactory;
-	private volatile IProcessorFactory threadProcessorFactory;
+	private volatile IProcessorFactory processorFactory;
 	private volatile Hub hub;
 	private volatile boolean ownHub;
 
@@ -75,8 +74,7 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 	private final List<ParleyListener> addedListeners = new CopyOnWriteArrayList<ParleyListener>();
 	private volatile List<ParleyListener> listeners = Collections.emptyList();
 
-	private final Map<Long, ParleySession> sessions = new ConcurrentHashMap<Long, ParleySession>();
-	private final Map<Long, ThreadBridge> bridges = new ConcurrentHashMap<Long, ThreadBridge>();
+	private final Map<Long, SessionProcessor> sessions = new ConcurrentHashMap<Long, SessionProcessor>();
 	private final Object stopLock = new Object();
 	private volatile ScheduledExecutorService retryTimer;
 
@@ -97,7 +95,7 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 		}
 	}
 
-	public ParleyServer(int port, ParleyProcessorFactory factory) {
+	public ParleyServer(int port, IProcessorFactory factory) {
 		this(port);
 		setProcessorFactory(factory);
 	}
@@ -105,31 +103,19 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 	// ------------------------------------------------------------------ settings in code
 
 	/** @return what makes the processor of each connection */
-	public ParleyProcessorFactory getProcessorFactory() {
+	public IProcessorFactory getProcessorFactory() {
 		return processorFactory;
 	}
 
-	/** @param factory makes the processor of each connection, set before the server starts */
-	public void setProcessorFactory(ParleyProcessorFactory factory) {
-		this.processorFactory = factory;
-		this.threadProcessorFactory = null;
-	}
-
 	/**
-	 * Serve each connection with a processor that runs on a thread of its own, the kind {@link BlockingServer} runs: an
-	 * {@link AbstractCommandProcessor} and its commands, say. It reads and writes a {@link HubLineConnection}. The last
-	 * factory set, of either kind, is the one used.
+	 * Each protocol makes the processor that suits it: one that reads its connection on a thread of its own (an
+	 * {@link AbstractCommandProcessor}, say), which reads and writes a {@link HubLineConnection}; or one that is also a
+	 * {@link HubProcessor} (an {@link AbstractEventProcessor}), which is given the connection's events.
 	 *
 	 * @param factory makes the processor of each connection, set before the server starts
 	 */
 	public void setProcessorFactory(IProcessorFactory factory) {
-		this.threadProcessorFactory = factory;
-		this.processorFactory = null;
-	}
-
-	/** @return what {@link #setProcessorFactory(IProcessorFactory)} set, else null */
-	public IProcessorFactory getThreadProcessorFactory() {
-		return threadProcessorFactory;
+		this.processorFactory = factory;
 	}
 
 	/** @return the hub of the running server, or the one given by {@link #setHub}, else null */
@@ -189,7 +175,7 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 
 	@Override
 	public void run() {
-		if( processorFactory == null && threadProcessorFactory == null ) {
+		if( processorFactory == null ) {
 			logError("No processor factory defined.");
 			startupError = new IllegalStateException("No processor factory defined.");
 			return;
@@ -386,8 +372,8 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 			closeListener(all.get(i));
 		}
 		sayGoodbye();
-		for (ParleySession s : new ArrayList<ParleySession>(sessions.values())) {
-			s.getConnection().close();
+		for (SessionProcessor s : new ArrayList<SessionProcessor>(sessions.values())) {
+			s.connection.close();
 		}
 		Hub h = hub;
 		if( h != null && ownHub ) {
@@ -396,19 +382,26 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 			h.close();
 		}
 		sessions.clear();
-		bridges.clear();
 	}
 
-	/** The thread processors say goodbye, all at once, and get {@link BlockingServer#GOODBYE_WAIT_MS} for it */
+	/**
+	 * The processors with a thread say goodbye, all at once, and get {@link BlockingServer#GOODBYE_WAIT_MS} for it. One
+	 * that is given events is closed.
+	 */
 	private void sayGoodbye() {
 		List<Thread> goodbyes = new ArrayList<Thread>();
-		for (ThreadBridge b : new ArrayList<ThreadBridge>(bridges.values())) {
-			b.session.setCloseReason(SessionLog.REASON_SERVER_STOPPING);
+		List<HubConnection> said = new ArrayList<HubConnection>();
+		for (SessionProcessor s : new ArrayList<SessionProcessor>(sessions.values())) {
+			if( s.events != null ) {
+				continue;
+			}
+			said.add(s.connection);
+			s.processor.getSession().setCloseReason(SessionLog.REASON_SERVER_STOPPING);
 			Thread t = new Thread(() -> {
-				b.goodbye(CloseReason.SERVER_STOPPING);
-				b.processor.stop();
-				b.connection.closeAfterFlush();
-			}, "goodbye-"+b.connection.getId());
+				s.goodbye(CloseReason.SERVER_STOPPING);
+				s.processor.stop();
+				s.connection.closeAfterFlush();
+			}, "goodbye-"+s.connection.getId());
 			t.setDaemon(true);
 			t.start();
 			goodbyes.add(t);
@@ -420,6 +413,17 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 			} catch (InterruptedException e) {
 				Thread.currentThread().interrupt();
 				return;
+			}
+		}
+		// what was said is sent by the hub's threads: closing now would drop it
+		for (HubConnection c : said) {
+			while( c.getPendingBytes() > 0 && System.currentTimeMillis() < until ) {
+				try {
+					Thread.sleep(2);
+				} catch (InterruptedException e) {
+					Thread.currentThread().interrupt();
+					return;
+				}
 			}
 		}
 	}
@@ -486,57 +490,41 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 
 	// ------------------------------------------------------------------ connections
 
-	/** Makes the session and the processor of a new connection: called by the hub, for every listener */
+	/** Makes the processor of a new connection: called by the hub, for every listener */
 	private HubProcessor makeProcessor(HubConnection connection) {
 		InetAddress client = address(connection.getRemoteHost());
 		String id = SessionLog.id(getName(), connection.getId());
-		ParleySession session;
-		HubProcessor inner;
-		boolean checksIdleItself = false;
-		IProcessorFactory threads = threadProcessorFactory;
-		if( threads != null ) {
-			ThreadBridge bridge;
-			try {
-				bridge = threadBridge(threads, connection, id);
-			} catch (RuntimeException e) {
-				releaseConnection(client);
-				throw e;
-			}
-			session = new ParleySession(this, connection, bridge.processor.getSession(), client, connection.getRemotePort());
-			bridge.session = session;
-			bridges.put(connection.getId(), bridge);
-			checksIdleItself = bridge.processor instanceof AbstractCommandProcessor;
-			inner = bridge;
-		} else {
-			session = new ParleySession(this, connection, new SessionState(id), client, connection.getRemotePort());
-			inner = processorFactory.create(connection, session);
-			if( inner == null ) {
-				releaseConnection(client);
-				throw new IllegalStateException("The processor factory returned null");
-			}
+		IProcessor processor;
+		try {
+			processor = newProcessor(connection, id);
+		} catch (RuntimeException e) {
+			releaseConnection(client);
+			throw e;
 		}
-		sessions.put(connection.getId(), session);
+		SessionProcessor ret = new SessionProcessor(connection, processor, client);
+		sessions.put(connection.getId(), ret);
 		long idle = getMaxIdleTime();
-		if( idle > 0 && !checksIdleItself ) {
+		// a command processor with a thread checks its idle time itself
+		if( idle > 0 && !(processor instanceof AbstractCommandProcessor) ) {
 			connection.setIdleTimeout(idle);
 		}
-		try (LogContext.Scope scope = session.enter()) {
-			logInfo(SessionLog.connected(session.getRemoteAddress()));
+		try (LogContext.Scope scope = ret.enter()) {
+			logInfo(SessionLog.connected(client == null ? null : new java.net.InetSocketAddress(client, connection.getRemotePort())));
 		}
 		int limit = getLoginTimeLimit();
 		if( limit > 0 && isLoginRequired() ) {
-			session.startLoginLimit(limit);
+			ret.startLoginLimit(limit);
 		}
-		return new SessionProcessor(session, inner);
+		return ret;
 	}
 
-	/** The processor of a new connection, with its connection, not yet started */
-	private ThreadBridge threadBridge(IProcessorFactory factory, HubConnection connection, String id) {
-		IProcessor processor = factory.getProcessor();
+	/** The processor of a new connection, with its server and connection, not yet started */
+	private IProcessor newProcessor(HubConnection connection, String id) {
+		IProcessor processor = processorFactory.getProcessor();
 		if( processor == null ) {
 			throw new IllegalStateException("The processor factory returned null");
 		}
-		HubLineConnection line = new HubLineConnection(connection);
+		HubLineConnection line = new HubLineConnection(connection, !(processor instanceof HubProcessor));
 		line.setMaxLineLength(getMaxLineLength());
 		processor.setServer(this);
 		processor.setConnection(line);
@@ -550,44 +538,65 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 			((BaseThread) processor).setLogContext(id);
 			((BaseThread) processor).setVirtual(BaseThread.isVirtualRecommended());
 		}
-		return new ThreadBridge(connection, processor);
+		return processor;
 	}
 
 	/**
-	 * The hub's events of a connection whose processor has a thread of its own: it starts the thread, which does the
-	 * reading and writing itself, and says goodbye when the server ends the session
+	 * The server's part of the hub's events of a connection. The session's ID goes in front of what is logged during every
+	 * one. A processor that is also a {@link HubProcessor} is then given the event; for one with a thread of its own, the
+	 * thread is started and the server says goodbye when it ends the session.
 	 */
-	private final class ThreadBridge implements HubProcessor {
+	private final class SessionProcessor implements HubProcessor {
 		private final HubConnection connection;
 		private final IProcessor processor;
-		private volatile ParleySession session;
+		/** the processor as the receiver of the events, null when it has a thread of its own */
+		private final HubProcessor events;
+		private final InetAddress client;
+		private final long connectTime = System.currentTimeMillis();
+		// the time the login limit ends, 0 = no limit (or it ended with a login)
+		private volatile long loginDeadline;
 
-		ThreadBridge(HubConnection connection, IProcessor processor) {
+		SessionProcessor(HubConnection connection, IProcessor processor, InetAddress client) {
 			this.connection = connection;
 			this.processor = processor;
+			this.events = processor instanceof HubProcessor ? (HubProcessor) processor : null;
+			this.client = client;
+			if( processor instanceof AbstractEventProcessor ) {
+				((AbstractEventProcessor) processor).setAfterLogin(this::endLoginLimit);
+			}
 		}
 
-		@Override
-		public void onConnect(HubConnection c) {
-			processor.start();
+		LogContext.Scope enter() {
+			return LogContext.enter(processor.getSession().getId());
 		}
 
-		@Override
-		public void onIdle(HubConnection c) {
-			goodbye(CloseReason.IDLE);
-			processor.stop();
+		private String closeReason() {
+			return processor.getSession().getCloseReason();
 		}
 
-		@Override
-		public void onLoginTimeLimit(HubConnection c) {
-			goodbye(CloseReason.LOGIN_TIME_LIMIT);
-			processor.stop();
+		private void setCloseReason(String reason) {
+			processor.getSession().setCloseReason(reason);
 		}
 
-		@Override
-		public void onClose(HubConnection c) {
-			bridges.remove(c.getId(), this);
-			processor.stop();
+		void startLoginLimit(int millis) {
+			long at = System.currentTimeMillis()+millis;
+			loginDeadline = at;
+			connection.setDeadline(at);
+		}
+
+		private boolean isLoginLimitDue() {
+			long at = loginDeadline;
+			return at != 0 && processor.getPrincipal() == null && System.currentTimeMillis() >= at-100;
+		}
+
+		private void endLoginLimit() {
+			long at = loginDeadline;
+			if( at != 0 ) {
+				loginDeadline = 0;
+				if( connection.getDeadline() == at ) {
+					connection.setDeadline(0);
+				}
+			}
 		}
 
 		/** After any reply the processor is writing, never inside it */
@@ -609,35 +618,29 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 				logDebug("No goodbye ("+reason+") to "+connection, e);
 			}
 		}
-	}
-
-	/** Puts the session's ID in front of what is logged during every event, and does the server's part of the events */
-	private final class SessionProcessor implements HubProcessor {
-		private final ParleySession session;
-		private final HubProcessor inner;
-
-		SessionProcessor(ParleySession session, HubProcessor inner) {
-			this.session = session;
-			this.inner = inner;
-		}
 
 		@Override
 		public void onConnect(HubConnection c) {
-			try (LogContext.Scope scope = session.enter()) {
-				inner.onConnect(c);
+			try (LogContext.Scope scope = enter()) {
+				processor.start();
+				if( events != null ) {
+					events.onConnect(c);
+				}
 			}
 		}
 
 		@Override
 		public void onMessage(HubConnection c, Object message) {
-			try (LogContext.Scope scope = session.enter()) {
-				inner.onMessage(c, message);
+			if( events != null ) {
+				try (LogContext.Scope scope = enter()) {
+					events.onMessage(c, message);
+				}
 			}
 		}
 
 		@Override
 		public void onIdle(HubConnection c) {
-			try (LogContext.Scope scope = session.enter()) {
+			try (LogContext.Scope scope = enter()) {
 				// the timer may have fired while an event was running (a slow request): it is idle only if nothing was read or
 				// written since
 				long idle = c.getIdleTimeout();
@@ -645,61 +648,86 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 					return;
 				}
 				// the server's rule is that an idle connection ends: the processor may say goodbye first
-				session.setCloseReason(SessionLog.REASON_IDLE);
-				inner.onIdle(c);
+				setCloseReason(SessionLog.REASON_IDLE);
+				if( events != null ) {
+					events.onIdle(c);
+				} else {
+					goodbye(CloseReason.IDLE);
+					processor.stop();
+				}
 				c.closeAfterFlush();
 			}
 		}
 
 		@Override
 		public void onDeadline(HubConnection c) {
-			try (LogContext.Scope scope = session.enter()) {
-				if( session.isLoginLimitDue() ) {
+			try (LogContext.Scope scope = enter()) {
+				if( isLoginLimitDue() ) {
 					logInfo("Login time limit reached, closing "+c);
-					session.setCloseReason(SessionLog.REASON_LOGIN_TIME_LIMIT);
-					inner.onLoginTimeLimit(c);
+					setCloseReason(SessionLog.REASON_LOGIN_TIME_LIMIT);
+					if( events != null ) {
+						events.onLoginTimeLimit(c);
+					} else {
+						goodbye(CloseReason.LOGIN_TIME_LIMIT);
+						processor.stop();
+					}
 					c.closeAfterFlush();
 					return;
 				}
-				inner.onDeadline(c);
+				if( events != null ) {
+					events.onDeadline(c);
+				}
 			}
 		}
 
 		@Override
 		public void onLoginTimeLimit(HubConnection c) {
-			try (LogContext.Scope scope = session.enter()) {
-				inner.onLoginTimeLimit(c);
+			try (LogContext.Scope scope = enter()) {
+				if( events != null ) {
+					events.onLoginTimeLimit(c);
+				} else {
+					goodbye(CloseReason.LOGIN_TIME_LIMIT);
+					processor.stop();
+				}
 			}
 		}
 
 		@Override
 		public void onTooManyLoginFailures(HubConnection c) {
-			try (LogContext.Scope scope = session.enter()) {
-				inner.onTooManyLoginFailures(c);
+			if( events != null ) {
+				try (LogContext.Scope scope = enter()) {
+					events.onTooManyLoginFailures(c);
+				}
 			}
 		}
 
 		@Override
 		public void onError(HubConnection c, Throwable error) {
-			try (LogContext.Scope scope = session.enter()) {
-				session.setCloseReason(error instanceof IOException ? SessionLog.REASON_CONNECTION_LOST : SessionLog.REASON_ERROR);
-				inner.onError(c, error);
+			try (LogContext.Scope scope = enter()) {
+				setCloseReason(error instanceof IOException ? SessionLog.REASON_CONNECTION_LOST : SessionLog.REASON_ERROR);
+				if( events != null ) {
+					events.onError(c, error);
+				}
 			}
 		}
 
 		@Override
 		public void onClose(HubConnection c) {
-			try (LogContext.Scope scope = session.enter()) {
+			try (LogContext.Scope scope = enter()) {
 				try {
-					inner.onClose(c);
+					if( events != null ) {
+						events.onClose(c);
+					} else {
+						processor.stop();
+					}
 				} finally {
-					String why = session.getCloseReason();
+					String why = closeReason();
 					if( why == null && stopping ) {
 						why = SessionLog.REASON_SERVER_STOPPING;
 					}
-					logInfo(SessionLog.disconnected(why, System.currentTimeMillis()-session.getConnectTime()));
-					if( sessions.remove(c.getId(), session) ) {
-						releaseConnection(session.getClientAddress());
+					logInfo(SessionLog.disconnected(why, System.currentTimeMillis()-connectTime));
+					if( sessions.remove(c.getId(), this) ) {
+						releaseConnection(client);
 					}
 				}
 			}
@@ -721,25 +749,30 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 		if( id == null ) {
 			return;
 		}
-		for (ParleySession s : sessions.values()) {
-			if( id.equals(s.getId()) ) {
-				s.getConnection().close();
+		for (SessionProcessor s : sessions.values()) {
+			if( id.equals(s.processor.getSession().getId()) ) {
+				s.connection.close();
 				return;
 			}
 		}
 	}
 
-	/** @return the sessions of the open connections (a copy) */
-	public List<ParleySession> getSessions() {
-		return new ArrayList<ParleySession>(sessions.values());
+	/** @return the processors of the open connections (a copy) */
+	public List<IProcessor> getSessions() {
+		List<IProcessor> ret = new ArrayList<IProcessor>();
+		for (SessionProcessor s : sessions.values()) {
+			ret.add(s.processor);
+		}
+		return ret;
 	}
 
 	@Override
 	public List<ParleyConnection> getConnectionList() {
 		List<ParleyConnection> ret = new ArrayList<ParleyConnection>();
-		for (ParleySession s : sessions.values()) {
-			us.bringardner.parley.iam.ParleyPrincipal p = s.getPrincipal();
-			ret.add(new ParleyConnection(ParleyConnection.address(s.getRemoteAddress()), p == null ? null : p.getName(), s.getConnection().isSecure()));
+		for (SessionProcessor s : sessions.values()) {
+			us.bringardner.parley.iam.ParleyPrincipal p = s.processor.getPrincipal();
+			java.net.InetSocketAddress remote = s.client == null ? null : new java.net.InetSocketAddress(s.client, s.connection.getRemotePort());
+			ret.add(new ParleyConnection(ParleyConnection.address(remote), p == null ? null : p.getName(), s.connection.isSecure()));
 		}
 		return ret;
 	}

@@ -40,38 +40,26 @@ import us.bringardner.parley.net.server.Server;
 
 /**
  * Objects that implement this Interface know how
- * to process client connections accepted by a server.
+ * to process client connections accepted by a server. There are two kinds: one that reads its connection on a thread
+ * of its own ({@link us.bringardner.parley.net.server.AbstractProcessor}), and one that is given the connection's
+ * events ({@link us.bringardner.parley.net.server.AbstractEventProcessor}), which only {@link
+ * us.bringardner.parley.net.server.ParleyServer} runs.
  * 
  * 
  * @author Tony Bringardner
  */
-public interface IProcessor extends Runnable, LoginSession {
+public interface IProcessor extends LoginSession {
 
-	// What IManagedThread declared; BaseThread implements it.
-
-	/** @return true if the thread is currently running */
-	public boolean isRunning();
-
-	/** Start this thread. */
+	/**
+	 * Begin the session: the server has given the processor its connection. A processor that reads its connection on a
+	 * thread of its own starts it; one that is given the connection's events has nothing to start.
+	 */
 	public void start();
 
-	/** Request the thread stop gracefully. */
+	/** End the session. */
 	public void stop();
 
-	/** @param name the name of this thread */
-	public void setName(String name);
-
-	/** @return the name of this thread */
-	public String getName();
-
-	/** @return true if this is a daemon thread (the JVM exits when only daemon threads are left) */
-	public boolean isDaemon();
-
-	/** @param trueOrFalse true to make this a daemon thread */
-	public void setDaemon(boolean trueOrFalse);
-
-	
-	/**
+		/**
 	 * Set the Server that accepted this connection.
 	 * 
 	 * @param server

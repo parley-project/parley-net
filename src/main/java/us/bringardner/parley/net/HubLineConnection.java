@@ -41,8 +41,8 @@ public class HubLineConnection implements IConnection {
 	private static final long TLS_HANDSHAKE_WAIT = 30000;
 
 	private final HubConnection hub;
-	private final InputStream hubStream;
-	private final InputStream fromHub;
+	private InputStream hubStream;
+	private InputStream fromHub;
 	private final OutputStream toHub;
 	private final long connectTime = System.currentTimeMillis();
 
@@ -54,16 +54,34 @@ public class HubLineConnection implements IConnection {
 	private volatile InputThrottle throttle;
 	private final Object throttleLock = new Object();
 
+	/** Takes the connection's input stream at once, for a processor that reads it */
 	public HubLineConnection(HubConnection hub) {
+		this(hub, true);
+	}
+
+	/**
+	 * @param takeStream false for a processor that is given the hub's events: the input stream is left to the hub until
+	 * something reads from this connection
+	 */
+	public HubLineConnection(HubConnection hub, boolean takeStream) {
 		this.hub = Objects.requireNonNull(hub, "hub");
-		this.hubStream = hub.getInputStream();
-		this.fromHub = new FilterInputStream(hubStream) {
-			@Override
-			public void close() {
-				// given up only with the connection: a line reader that is replaced must not give the stream back to the hub
-			}
-		};
 		this.toHub = new PacedOutputStream(hub.getOutputStream());
+		if( takeStream ) {
+			stream();
+		}
+	}
+
+	private synchronized InputStream stream() {
+		if( fromHub == null ) {
+			hubStream = hub.getInputStream();
+			fromHub = new FilterInputStream(hubStream) {
+				@Override
+				public void close() {
+					// given up only with the connection: a line reader that is replaced must not give the stream back to the hub
+				}
+			};
+		}
+		return fromHub;
 	}
 
 	/** @return the hub's connection */
@@ -106,7 +124,7 @@ public class HubLineConnection implements IConnection {
 
 	@Override
 	public InputStream getInputStream() {
-		return compression == null ? fromHub : openReaderStream();
+		return compression == null ? stream() : openReaderStream();
 	}
 
 	@Override
@@ -213,7 +231,13 @@ public class HubLineConnection implements IConnection {
 		} finally {
 			hub.closeAfterFlush();
 			// the hub says the connection is closed (onClose) only once nothing holds its stream
-			hubStream.close();
+			InputStream held;
+			synchronized (this) {
+				held = hubStream;
+			}
+			if( held != null ) {
+				held.close();
+			}
 		}
 	}
 
@@ -224,7 +248,7 @@ public class HubLineConnection implements IConnection {
 	private synchronized InputStream openReaderStream() {
 		try {
 			if( compressedIn == null ) {
-				compressedIn = compression.decompress(fromHub);
+				compressedIn = compression.decompress(stream());
 			}
 			return compressedIn;
 		} catch (IOException e) {

@@ -18,7 +18,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import us.bringardner.parley.core.hub.HubProcessor;
 import us.bringardner.parley.files.FileSource;
 import us.bringardner.parley.net.TestFiles;
 import us.bringardner.parley.net.server.ServerManagerMBean.ProblemInfo;
@@ -32,7 +31,8 @@ public class ServerManagerTest {
 	public static class QuietServer extends ParleyServer {
 		public QuietServer() {
 			super(0);
-			setProcessorFactory((c, s) -> new HubProcessor() {
+			setProcessorFactory(() -> new AbstractEventProcessor() {
+				private static final long serialVersionUID = 1L;
 			});
 		}
 	}
