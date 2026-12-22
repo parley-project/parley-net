@@ -231,6 +231,15 @@ public class NioConnection extends BaseObject implements INioConnection {
 	}
 
 	/**
+	 * @return what this connection knows about its session, to waive its login time limit
+	 *         ({@link SessionState#waiveLoginTimeLimit()}) for one
+	 * @since 2.0.1
+	 */
+	public SessionState getSession() {
+		return session;
+	}
+
+	/**
 	 * @return the ID in front of this session's log lines, the server's name and {@link #getId()}
 	 *         ({@code DnsServer-17}); null for a client connection
 	 * @since 2.0.0

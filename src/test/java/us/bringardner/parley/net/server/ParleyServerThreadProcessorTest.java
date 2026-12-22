@@ -83,6 +83,10 @@ public class ParleyServerThreadProcessorTest {
 		Map<String, ICommand> commands = ServerTestSupport.standardCommands();
 		commands.put("Who", ServerTestSupport.command("Who", false, (p, c) -> p.reply(200,
 				p.getRequester().getClientAddress().getHostAddress()+" "+p.getConnection().getLocalPort()+" "+p.getConnection().isSecure())));
+		commands.put("Waive", ServerTestSupport.command("Waive", false, (p, c) -> {
+			p.getSession().waiveLoginTimeLimit();
+			p.reply(200, "waived");
+		}));
 		commands.put("Big", ServerTestSupport.command("Big", false, (p, c) -> {
 			p.getConnection().getOutputStream().write(big());
 			p.getConnection().getOutputStream().flush();
@@ -285,6 +289,24 @@ public class ParleyServerThreadProcessorTest {
 			assertNull(c.read());
 			Thread.sleep(300);
 			assertEquals("200 still here", in.ask("Echo still here"));
+		}
+		awaitNoConnections(server);
+	}
+
+	@Test
+	public void aSessionThatWaivesTheLoginLimitStaysAndAnotherDoesNot() throws Exception {
+		ParleyServer s = newServer();
+		s.setLoginTimeLimit(500);
+		s.setLoginRequired(true);
+		start(s);
+		try( Client idle = new Client(server.getLocalPort(), false); Client used = new Client(server.getLocalPort(), false) ) {
+			assertEquals("220 ready", idle.read());
+			assertEquals("220 ready", used.read());
+			assertEquals("200 waived", used.ask("Waive"));
+			assertEquals("421 LOGIN_TIME_LIMIT", idle.read());
+			assertNull(idle.read());
+			Thread.sleep(300);
+			assertEquals("200 still here", used.ask("Echo still here"));
 		}
 		awaitNoConnections(server);
 	}

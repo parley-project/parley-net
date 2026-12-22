@@ -586,7 +586,8 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 
 		private boolean isLoginLimitDue() {
 			long at = loginDeadline;
-			return at != 0 && processor.getPrincipal() == null && System.currentTimeMillis() >= at-100;
+			return at != 0 && processor.getPrincipal() == null && !processor.getSession().isLoginTimeLimitWaived()
+					&& System.currentTimeMillis() >= at-100;
 		}
 
 		private void endLoginLimit() {
@@ -672,6 +673,12 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 						processor.stop();
 					}
 					c.closeAfterFlush();
+					return;
+				}
+				long at = loginDeadline;
+				if( at != 0 && processor.getSession().isLoginTimeLimitWaived() && c.getDeadline() == at ) {
+					// a waived login limit, not a deadline of the processor's own
+					endLoginLimit();
 					return;
 				}
 				if( events != null ) {

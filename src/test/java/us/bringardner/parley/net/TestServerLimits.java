@@ -375,28 +375,25 @@ public class TestServerLimits {
 		}
 	}
 
-	/** endLoginTimeLimit: one session stops having a limit, another that has not logged in is still closed */
+	/** waiveLoginTimeLimit: one session stops having a limit, another that has not logged in is still closed */
 	@Test
-	public void testEndLoginTimeLimitEndsOnlyThatSession() throws Exception {
+	public void testWaiveLoginTimeLimitWaivesOnlyThatSession() throws Exception {
 		java.util.Map<String, us.bringardner.parley.net.server.ICommand> commands = ServerTestSupport.standardCommands();
-		TestServer[] holder = new TestServer[1];
 		commands.put("UseNow", ServerTestSupport.command("UseNow", false, (p, c) -> {
-			holder[0].endLoginTimeLimit(p);
+			p.getSession().waiveLoginTimeLimit();
 			p.reply(us.bringardner.parley.net.IGenericResponseCode.REPLY_200_GENERIC_OK, "ok");
 		}));
-		TestServer svr = ServerTestSupport.create("EndLoginLimitServer", commands, null);
-		holder[0] = svr;
+		TestServer svr = ServerTestSupport.create("WaiveLoginLimitServer", commands, null);
 		svr.setLoginTimeLimit(500);
 		ServerTestSupport.start(svr);
 		try (CommandClient idle = ServerTestSupport.connect(svr); CommandClient used = ServerTestSupport.connect(svr)) {
 			assertEcho(idle);
 			assertTrue(used.executeCommand("UseNow").isPositive());
 			Thread.sleep(1000);
-			assertNull(readOrNull(idle), "no login and no end of the limit: closed");
+			assertNull(readOrNull(idle), "no login and no waiver: closed");
 			assertEcho(used);
-			// ending it again, or for a session that has no timer, does nothing
+			// waiving it again does nothing
 			assertTrue(used.executeCommand("UseNow").isPositive());
-			svr.endLoginTimeLimit(null);
 		} finally {
 			ServerTestSupport.stop(svr);
 		}

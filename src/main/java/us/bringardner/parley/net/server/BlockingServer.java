@@ -567,7 +567,8 @@ public class BlockingServer extends AbstractNetServer {
 
 	/**
 	 * With a loginTimeLimit, close the session's connection if nobody has logged in
-	 * (it has no principal) by then. Closed like an idle connection.
+	 * (it has no principal) by then, unless it waived the limit ({@link SessionState#waiveLoginTimeLimit()}).
+	 * Closed like an idle connection.
 	 */
 	private void startLoginTimer(IProcessor proc) {
 		int limit = getLoginTimeLimit();
@@ -576,7 +577,8 @@ public class BlockingServer extends AbstractNetServer {
 		}
 		try {
 			loginTimers.put(proc, schedule(() -> {
-				if( loginTimers.remove(proc) != null && proc.getPrincipal() == null ) {
+				if( loginTimers.remove(proc) != null && proc.getPrincipal() == null
+						&& !proc.getSession().isLoginTimeLimitWaived() ) {
 					IConnection con = proc.getConnection();
 					try (LogContext.Scope scope = LogContext.enter(getSessionId(proc))) {
 						logInfo("Login time limit reached, closing "+(con == null ? proc : con.getSocket()));
@@ -586,25 +588,6 @@ public class BlockingServer extends AbstractNetServer {
 			}, limit, TimeUnit.MILLISECONDS));
 		} catch (IllegalStateException e) {
 			// Stopping: the session is closed with the server
-		}
-	}
-
-	/**
-	 * End the login time limit of one session: its timer is cancelled and the session is no longer closed for
-	 * not having logged in. A protocol calls it when the session shows it needs no login (the first mail from
-	 * another server, for one). It does nothing when the session has no timer: the limit is off, the session has
-	 * logged in or has closed, or the limit has already ended.
-	 *
-	 * @param processor the session
-	 * @since 2.0.1
-	 */
-	public void endLoginTimeLimit(IProcessor processor) {
-		if( processor == null ) {
-			return;
-		}
-		ScheduledFuture<?> loginTimer = loginTimers.remove(processor);
-		if( loginTimer != null ) {
-			loginTimer.cancel(false);
 		}
 	}
 

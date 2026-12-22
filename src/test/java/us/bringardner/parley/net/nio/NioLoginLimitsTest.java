@@ -65,6 +65,9 @@ public class NioLoginLimitsTest {
 				AuthenticationResult result = connection.authenticate(
 						new PasswordCredential(words[1], words[2].toCharArray(), connection.getRequester()));
 				connection.writeLine(result.getStatus() == AuthenticationResult.Status.AUTHENTICATED ? "200 ok" : "500 failed");
+			} else if( words[0].equals("WAIVE") ) {
+				((NioConnection) connection).getSession().waiveLoginTimeLimit();
+				connection.writeLine("200 waived");
 			} else if( words[0].equals("REFUSE") ) {
 				// refused by the protocol itself, before the registry
 				connection.refuseLogin("refused before the registry");
@@ -208,5 +211,21 @@ public class NioLoginLimitsTest {
 			Thread.sleep(50);
 		}
 		assertNull(ref.get(), "the closed connection can be collected while its login timer waits");
+	}
+
+	/** A connection that waived the login limit stays open; one that didn't is closed. */
+	@Test
+	public void aWaivedLoginLimitKeepsOnlyThatConnection() throws Exception {
+		try (Socket idle = start(500); Socket used = new Socket("localhost", server.getLocalPort())) {
+			used.setSoTimeout(5000);
+			BufferedReader idleIn = new BufferedReader(new InputStreamReader(idle.getInputStream(), StandardCharsets.UTF_8));
+			BufferedReader usedIn = new BufferedReader(new InputStreamReader(used.getInputStream(), StandardCharsets.UTF_8));
+			assertEquals("220 ready", idleIn.readLine());
+			assertEquals("220 ready", usedIn.readLine());
+			assertEquals("200 waived", send(used, usedIn, "WAIVE"));
+			assertNull(idleIn.readLine(), "not logged in after the limit: closed");
+			Thread.sleep(300);
+			assertEquals("200 ECHO still here", send(used, usedIn, "ECHO still here"));
+		}
 	}
 }

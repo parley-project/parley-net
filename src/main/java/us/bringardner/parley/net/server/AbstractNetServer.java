@@ -930,7 +930,7 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 	 * ({@link #setLoginRequired(boolean)}), else the {@value #PROPERTY_LOGIN_REQUIRED} property, else true;
 	 * false for a protocol that can be used without logging in. A server may override it. A server that
 	 * can't say when a connection starts being used (mail from another server has no login) leaves it true
-	 * and ends the limit of that one connection when it does ({@link Server#endLoginTimeLimit}).
+	 * and waives the limit of that one session when it does ({@link SessionState#waiveLoginTimeLimit()}).
 	 */
 	protected boolean isLoginRequired() {
 		Boolean ret = loginRequired;

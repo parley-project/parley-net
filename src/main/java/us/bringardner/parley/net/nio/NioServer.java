@@ -1110,7 +1110,7 @@ public class NioServer extends AbstractNetServer {
 
 	/**
 	 * With a loginTimeLimit, close the connection if nobody has logged in (it has no
-	 * principal) by then. Runs on the connection's reactor, so no thread waits.
+	 * principal) by then, unless it waived the limit. Runs on the connection's reactor, so no thread waits.
 	 * The timer holds only the connection's ID: a connection that closes sooner isn't kept
 	 * in memory until the limit is up.
 	 */
@@ -1123,7 +1123,7 @@ public class NioServer extends AbstractNetServer {
 		reactor.schedule(() -> {
 			// gone from connections once it has closed
 			NioConnection conn = connections.get(id);
-			if( conn != null && conn.isOpen() && conn.getPrincipal() == null ) {
+			if( conn != null && conn.isOpen() && conn.getPrincipal() == null && !conn.getSession().isLoginTimeLimitWaived() ) {
 				try (LogContext.Scope scope = LogContext.enter(conn.getSessionId())) {
 					logInfo("Login time limit reached, closing "+conn);
 				}

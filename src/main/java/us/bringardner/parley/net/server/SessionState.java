@@ -25,7 +25,8 @@ import us.bringardner.parley.iam.Requester;
 /**
  * What a server session knows about itself, the same for a blocking session
  * ({@link AbstractProcessor}) and a non-blocking one ({@code NioConnection}): its ID, when it began,
- * why it ended, who is asking and who is logged in, and how many logins failed.
+ * why it ended, who is asking and who is logged in, how many logins failed, and whether its login
+ * time limit was waived.
  * <p>
  * The session owns one and hands out what it holds; the session itself knows how to make a
  * {@link Requester} (from its socket or channel) and how to wait after a refused login, which
@@ -42,6 +43,8 @@ public final class SessionState {
 	private Requester requester;
 	/** This connection's failed logins; made on first use, guarded by lock */
 	private LoginFailures loginFailures;
+	/** Set by {@link #waiveLoginTimeLimit()} */
+	private volatile boolean loginTimeLimitWaived;
 	private final Object lock = new Object();
 
 	public SessionState() {
@@ -153,11 +156,30 @@ public final class SessionState {
 		return failures != null && failures.isTooMany();
 	}
 
-	/** A new connection has a new requester, with nobody logged in, and no failed logins. */
+	/**
+	 * This session is no longer closed for not having logged in within the server's login time limit
+	 * ({@link ServerLimits#getLoginTimeLimit()}). A protocol calls it when the session shows it needs no
+	 * login (the first mail from another server, for one). The server looks when the limit runs out, so
+	 * it does no harm to call it where there is no limit, or more than once. Other sessions, and the idle
+	 * time limit, are not affected.
+	 *
+	 * @since 2.0.1
+	 */
+	public void waiveLoginTimeLimit() {
+		loginTimeLimitWaived = true;
+	}
+
+	/** @return true once {@link #waiveLoginTimeLimit()} has been called */
+	public boolean isLoginTimeLimitWaived() {
+		return loginTimeLimitWaived;
+	}
+
+	/** A new connection has a new requester, with nobody logged in, no failed logins and its login time limit. */
 	public void reset() {
 		synchronized (lock) {
 			requester = null;
 			loginFailures = null;
+			loginTimeLimitWaived = false;
 		}
 	}
 }
