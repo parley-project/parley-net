@@ -2,6 +2,11 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Added (2026-12-22: a `ParleyServer` can read and write its connections its own way)
+
+- **`ParleyServer.newConnection(HubConnection, IProcessor)`** (protected) makes a processor's connection. By default it is
+  the `HubLineConnection` it always was; a protocol that isn't framed in lines overrides it (the DAP server does).
+
 ### Added (2026-12-22: Require TLS can be set on each port of a `ParleyServer`)
 
 - **A port of the `listeners` setting takes `requireTls=true|false`** (`ParleyListener.setRequireTls`, or the property `listener.<name>.requireTls`). Empty is the server's `requireTls`, which the server's own port always has. A port that requires TLS needs a usable key store.

@@ -36,6 +36,7 @@ import us.bringardner.parley.core.setting.SettingProblem;
 import us.bringardner.parley.core.setting.SettingType;
 import us.bringardner.parley.core.util.Durations;
 import us.bringardner.parley.net.HubLineConnection;
+import us.bringardner.parley.net.IConnection;
 import us.bringardner.parley.net.IProcessor;
 import us.bringardner.parley.net.IProcessorFactory;
 
@@ -523,8 +524,7 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 		if( processor == null ) {
 			throw new IllegalStateException("The processor factory returned null");
 		}
-		HubLineConnection line = new HubLineConnection(connection, !(processor instanceof HubProcessor));
-		line.setMaxLineLength(getMaxLineLength());
+		IConnection line = newConnection(connection, processor);
 		processor.setServer(this);
 		// the port the client came in on says whether a login needs TLS, not the server alone
 		processor.setRequireTls(port.isRequireTls());
@@ -540,6 +540,23 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 			((BaseThread) processor).setVirtual(BaseThread.isVirtualRecommended());
 		}
 		return processor;
+	}
+
+	/**
+	 * The connection a new processor reads and writes. The default is a {@link HubLineConnection}, which reads and writes
+	 * lines. A protocol whose messages are not lines returns its own, a subclass of it say, that reads and writes them.
+	 * A processor that is also a {@link HubProcessor} is given the hub's events, so its connection must leave the hub's
+	 * input stream alone until something reads from it.
+	 *
+	 * @param connection the hub's connection
+	 * @param processor the processor that will have the connection, not yet set up
+	 * @return the processor's connection, not null
+	 * @since 2.0.1
+	 */
+	protected IConnection newConnection(HubConnection connection, IProcessor processor) {
+		HubLineConnection line = new HubLineConnection(connection, !(processor instanceof HubProcessor));
+		line.setMaxLineLength(getMaxLineLength());
+		return line;
 	}
 
 	/**
