@@ -9,6 +9,7 @@ import java.io.BufferedReader;
 import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.Socket;
@@ -86,6 +87,17 @@ public class ParleyServerThreadProcessorTest {
 		commands.put("Waive", ServerTestSupport.command("Waive", false, (p, c) -> {
 			p.getSession().waiveLoginTimeLimit();
 			p.reply(200, "waived");
+		}));
+		// STARTTLS where the switch to TLS comes late: the client's first TLS bytes are already there
+		commands.put("LateTls", ServerTestSupport.command("LateTls", false, (p, c) -> {
+			p.reply(220, "Ready to start TLS");
+			p.getConnection().flush();
+			try {
+				Thread.sleep(300);
+			} catch (InterruptedException e) {
+				throw new InterruptedIOException();
+			}
+			p.getConnection().negotiateSecureSocket("TLS");
 		}));
 		commands.put("Big", ServerTestSupport.command("Big", false, (p, c) -> {
 			p.getConnection().getOutputStream().write(big());
@@ -229,6 +241,32 @@ public class ParleyServerThreadProcessorTest {
 			c.startTls();
 			assertEquals("200 secured", c.ask("Echo secured"));
 			assertTrue(c.ask("Who").endsWith(" true"));
+		}
+		awaitNoConnections(server);
+	}
+
+	@Test
+	public void tlsBytesThatArriveBeforeTheServerStartsTlsAreNotLost() throws Exception {
+		start(newServer());
+		try( Client c = new Client(server.getLocalPort(), false) ) {
+			assertEquals("220 ready", c.read());
+			assertEquals("220 Ready to start TLS", c.ask("LateTls"));
+			c.startTls();
+			assertEquals("200 secured", c.ask("Echo secured"));
+			assertTrue(c.ask("Who").endsWith(" true"));
+		}
+		awaitNoConnections(server);
+	}
+
+	@Test
+	public void clearTextSentBehindTheCommandIsNotAnsweredAfterTlsStarts() throws Exception {
+		start(newServer());
+		try( Client c = new Client(server.getLocalPort(), false) ) {
+			assertEquals("220 ready", c.read());
+			c.send("LateTls\r\nEcho injected");
+			assertEquals("220 Ready to start TLS", c.read());
+			c.startTls();
+			assertEquals("200 secured", c.ask("Echo secured"));
 		}
 		awaitNoConnections(server);
 	}

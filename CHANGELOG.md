@@ -2,6 +2,10 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Fixed (2026-12-22: STARTTLS with a fast client)
+
+- **A handshake could hang when the client's first TLS bytes arrived before the server had switched to TLS.** On a `ParleyServer` connection they were taken as clear text (now `ChannelConnection.startTls` hands an unread TLS handshake to TLS), and `NioConnection` could read them as clear text while another thread was starting TLS.
+
 ### Changed (2026-12-22: the login time limit of one session is waived on the session)
 
 - **`SessionState.waiveLoginTimeLimit()`** (new, with `isLoginTimeLimitWaived()`): a session that shows it needs no login is not closed for not having logged in. `BlockingServer`, `ParleyServer` and `NioServer` all look when the limit runs out. `INioConnection.getSession()` (new) gives a non-blocking connection's session.

@@ -235,7 +235,8 @@ class ChannelConnection extends AbstractHubConnection {
 			resumePort = rp;
 		}
 		try {
-			nio.startTls();
+			// what arrived since the exchange that asked for TLS can be the peer's TLS handshake
+			nio.startTls(this::takeUnreadInput);
 		} catch (IllegalStateException e) {
 			throw new IOException(e.getMessage(), e);
 		}

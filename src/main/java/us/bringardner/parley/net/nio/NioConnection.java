@@ -34,6 +34,8 @@ import java.nio.channels.SelectionKey;
 import java.nio.channels.SocketChannel;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Arrays;
+import java.util.function.Supplier;
 import java.util.Queue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -125,6 +127,11 @@ public class NioConnection extends BaseObject implements INioConnection {
 	// Input: written by the reactor, decoded by the dispatcher. Guarded by inLock.
 	// At rest the buffer is ready for put(), the bytes from readIndex to position are not decoded yet.
 	private final ReentrantLock inLock = new ReentrantLock();
+	// Held by the dispatcher while it takes a frame and hands it to the handler, so that a start of TLS by
+	// another thread can ask the handler for what it has not used (startTls(Supplier)). Taken before inLock.
+	private final ReentrantLock deliveryLock = new ReentrantLock();
+	// The first byte of a TLS handshake record
+	private static final byte TLS_HANDSHAKE = 22;
 	private ByteBuffer in;
 	private int readIndex;
 	// The buffer is full at its maximum size, reading waits for the dispatcher to make room
@@ -325,6 +332,35 @@ public class NioConnection extends BaseObject implements INioConnection {
 
 	@Override
 	public void startTls() throws IOException {
+		startTls((byte[]) null);
+	}
+
+	/**
+	 * Start TLS for a handler that keeps what it is given until something reads it: a TLS handshake that
+	 * arrived in clear text mode, and is still unread there, goes to TLS. Anything else unread there is
+	 * dropped, as clear text sent behind the command that started TLS.
+	 *
+	 * @param handlerUnread takes the handler's unread bytes; called once nothing more is being given to it
+	 */
+	void startTls(Supplier<byte[]> handlerUnread) throws IOException {
+		deliveryLock.lock();
+		try {
+			byte[] unread = handlerUnread.get();
+			ByteBuffer waiting = pendingFrame; // the frame the throttle made wait was not given yet
+			if( waiting != null ) {
+				pendingFrame = null;
+				byte[] more = Arrays.copyOf(unread, unread.length+waiting.remaining());
+				waiting.get(more, unread.length, waiting.remaining());
+				unread = more;
+			}
+			startTls(unread.length > 0 && unread[0] == TLS_HANDSHAKE ? unread : null);
+		} finally {
+			deliveryLock.unlock();
+		}
+	}
+
+	/** @param earlier TLS bytes that were already taken from the input, ahead of what it still holds; or null */
+	private void startTls(byte[] earlier) throws IOException {
 		if( closed.get() || closeAfterFlush ) {
 			throw new ClosedChannelException();
 		}
@@ -341,6 +377,10 @@ public class NioConnection extends BaseObject implements INioConnection {
 				throw new IllegalStateException("Can not negotiate a secure channel from a secure channel.");
 			}
 			// Bytes not decoded yet came after the command that started TLS: they are TLS records
+			if( earlier != null ) {
+				t.growNetIn(earlier.length);
+				t.netIn.put(earlier);
+			}
 			int left = in.position()-readIndex;
 			if( left > 0 ) {
 				t.growNetIn(left);
@@ -821,13 +861,24 @@ public class NioConnection extends BaseObject implements INioConnection {
 	}
 
 	void handleRead() throws IOException {
-		if( tls != null ) {
+		if( tls != null || !readClear() ) {
 			readTls();
-			return;
 		}
+	}
+
+	/**
+	 * Read from a connection that has no TLS. Called on the reactor thread.
+	 *
+	 * @return false if another thread has started TLS in the meantime: nothing was read, what is
+	 * waiting on the channel are TLS records
+	 */
+	private boolean readClear() throws IOException {
 		int n;
 		inLock.lock();
 		try {
+			if( tls != null ) {
+				return false;
+			}
 			if( !in.hasRemaining() ) {
 				makeRoom();
 			}
@@ -835,7 +886,7 @@ public class NioConnection extends BaseObject implements INioConnection {
 				// Full at the maximum: wait for the dispatcher to take frames out
 				inputFull = true;
 				updateInterest();
-				return;
+				return true;
 			}
 			n = channel.read(in);
 		} finally {
@@ -850,6 +901,7 @@ public class NioConnection extends BaseObject implements INioConnection {
 		} else if( n < 0 ) {
 			endOfInput();
 		}
+		return true;
 	}
 
 	/**
@@ -1527,62 +1579,79 @@ public class NioConnection extends BaseObject implements INioConnection {
 	private void process() throws Exception {
 		processScheduled.set(false);
 		while( !closed.get() && !inputHeld && !throttleHeld ) {
-			// the frame the throttle made wait comes first
-			ByteBuffer frame = pendingFrame;
-			pendingFrame = null;
-			if( frame == null ) {
-				boolean resume = false;
-				inLock.lock();
-				try {
-					ByteBuffer view = in.duplicate();
-					view.flip();
-					view.position(readIndex);
-					frame = decoder.decode(view);
-					readIndex = view.position();
-					if( frame == null || readIndex > in.capacity()/2 ) {
-						compact();
-					}
-					if( frame != null ) {
-						partialSince = 0;
-					} else if( in.position() > readIndex ) {
-						//  Part of a frame is here: the frame time limit runs from now
-						if( partialSince == 0 ) {
-							partialSince = System.currentTimeMillis();
-						}
-					} else {
-						partialSince = 0;
-					}
-					// Room the reactor needs to go on reading: one byte, or a whole TLS record
-					TlsLayer t = tls;
-					int need = t == null ? 1 : t.getApplicationBufferSize();
-					if( frame == null && in.remaining() < need && in.capacity() >= maxInputBuffer ) {
-						throw new IOException("Frame larger than the input buffer ("+maxInputBuffer+" bytes)");
-					}
-					if( inputFull && in.remaining() >= need ) {
-						inputFull = false;
-						resume = true;
-					}
-				} finally {
-					inLock.unlock();
-				}
-				if( resume ) {
-					reactor.execute(this::resumeInput);
-				}
-				if( frame == null ) {
+			deliveryLock.lock();
+			try {
+				if( !processFrame() ) {
 					return;
 				}
+			} finally {
+				deliveryLock.unlock();
 			}
-			InputThrottle t = throttle;
-			if( t != null ) {
-				long wait = t.admit(System.currentTimeMillis());
-				if( wait > 0 ) {
-					pendingFrame = frame;
-					holdForThrottle(wait);
-					return;
-				}
-			}
-			handler.onMessage(this, frame);
 		}
+	}
+
+	/**
+	 * Hand the next frame to the handler. Called with deliveryLock held, on the dispatcher.
+	 *
+	 * @return false when there is nothing to do until more arrives, or the throttle lets the frame through
+	 */
+	private boolean processFrame() throws Exception {
+		// the frame the throttle made wait comes first
+		ByteBuffer frame = pendingFrame;
+		pendingFrame = null;
+		if( frame == null ) {
+			boolean resume = false;
+			inLock.lock();
+			try {
+				ByteBuffer view = in.duplicate();
+				view.flip();
+				view.position(readIndex);
+				frame = decoder.decode(view);
+				readIndex = view.position();
+				if( frame == null || readIndex > in.capacity()/2 ) {
+					compact();
+				}
+				if( frame != null ) {
+					partialSince = 0;
+				} else if( in.position() > readIndex ) {
+					//  Part of a frame is here: the frame time limit runs from now
+					if( partialSince == 0 ) {
+						partialSince = System.currentTimeMillis();
+					}
+				} else {
+					partialSince = 0;
+				}
+				// Room the reactor needs to go on reading: one byte, or a whole TLS record
+				TlsLayer t = tls;
+				int need = t == null ? 1 : t.getApplicationBufferSize();
+				if( frame == null && in.remaining() < need && in.capacity() >= maxInputBuffer ) {
+					throw new IOException("Frame larger than the input buffer ("+maxInputBuffer+" bytes)");
+				}
+				if( inputFull && in.remaining() >= need ) {
+					inputFull = false;
+					resume = true;
+				}
+			} finally {
+				inLock.unlock();
+			}
+			if( resume ) {
+				reactor.execute(this::resumeInput);
+			}
+			if( frame == null ) {
+				return false;
+			}
+		}
+		InputThrottle t = throttle;
+		if( t != null ) {
+			long wait = t.admit(System.currentTimeMillis());
+			if( wait > 0 ) {
+				pendingFrame = frame;
+				holdForThrottle(wait);
+				return false;
+			}
+		}
+		handler.onMessage(this, frame);
+		return true;
 	}
 
 	/**
