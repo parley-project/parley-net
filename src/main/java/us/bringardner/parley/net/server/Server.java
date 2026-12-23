@@ -37,11 +37,10 @@ import us.bringardner.parley.iam.AuthenticationResult;
 
 /**
  * The contract of a server: what code that starts, configures or looks at a server may rely on,
- * whichever implementation it is (a thread for each connection, {@link us.bringardner.parley.net.nio.NioServer}
- * or a later one). It says nothing about threads: how connections are read and run is each
+ * whichever implementation it is ({@link ParleyServer} or another). It says nothing about threads: how connections are read and run is each
  * implementation's business.
  * <p>
- * Only what both implementations give real behavior is here. The narrower contracts are separate
+ * Only what every implementation gives real behavior is here. The narrower contracts are separate
  * interfaces: {@link ServerLimits}, {@link ServerSecurity} and {@link ServerStore}.
  *
  * @since 2.0.0

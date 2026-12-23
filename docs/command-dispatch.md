@@ -8,14 +8,14 @@ pros and cons of each, and points to a working example of each.
 |---|---|---|
 | Idea | one `ICommand` class per command, found by name in a registry | one handler method that switches on the command name and calls methods |
 | parley-net types | `ICommand`, `ICommandFactory`, `AbstractCommandFactory`, `AbstractCommandProcessor` | `INioHandler` |
-| Runs on | `BlockingServer` | `NioServer` |
+| Runs as | a processor on its own thread | a handler the hub calls for each frame |
 | Example | `parley-ftp` | `parley-irc` |
 
-The two choices are separate. Which server a protocol runs on is decided in
-[Choosing a server](../README.md#choosing-a-server); how it finds its commands is decided here. Today
-the command factory is wired only into `AbstractCommandProcessor`, which belongs to the
-blocking server. `ICommand.execute` takes an `ICommandProcessor`, so a handler on `NioServer`
-cannot run an `ICommand` as it is and would need a command type of its own.
+The two choices are separate. How a protocol runs is decided in
+[How a protocol runs](../README.md#how-a-protocol-runs); how it finds its commands is decided here. Today
+the command factory is wired only into `AbstractCommandProcessor`, which reads on a
+thread of its own. `ICommand.execute` takes an `ICommandProcessor`, so an `INioHandler` cannot run an
+`ICommand` as it is and would need a command type of its own.
 
 ## Method 1: command objects
 
@@ -53,7 +53,7 @@ Example: `parley-ftp`.
 4. One registry feeds HELP, FEAT and any listing of commands at run time.
 5. Commands can be grouped in packages by the RFC that defines them, which makes a command easy
    to check against its specification and an optional feature easy to separate.
-6. The same factory and processor serve every blocking protocol (FTP, SMTP, POP3, IMAP).
+6. The same factory and processor serve every protocol of this kind (FTP, SMTP, POP3, IMAP).
 
 ### Cons
 
@@ -125,7 +125,7 @@ a list check such as `contains` on a short list is a linear scan.
    or optional features, or when each should carry its own permission and help. This is also the
    natural home for grouping commands by RFC.
 2. Use a switch when the protocol is small and fixed, when most of what a command does depends on
-   the session's state, or when the server is non-blocking and a handler is already the unit of
+   the session's state, or when the protocol handles events and a handler is already the unit of
    work.
 3. Either way, keep the lookup in one place, write the checks once, and keep a table from each
    command to the RFC (or other specification) that defines it, so the code can be checked

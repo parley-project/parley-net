@@ -10,7 +10,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.Test;
 
-import us.bringardner.parley.net.ServerTestSupport.TestServer;
+import us.bringardner.parley.net.server.ParleyServer;
 import us.bringardner.parley.net.client.CommandClient;
 import us.bringardner.parley.net.server.AbstractCommandProcessor;
 import us.bringardner.parley.net.server.ICommand;
@@ -41,7 +41,7 @@ public class TestSessionLoop {
 	 * A server whose sessions greet with "220 hello", read requests through the default reader
 	 * (counting them), and end after "Bye" (answered "221 bye") through isSessionEnding.
 	 */
-	private static TestServer started(String name, Counts counts) {
+	private static ParleyServer started(String name, Counts counts) {
 		Map<String, ICommand> commands = ServerTestSupport.standardCommands();
 		// a command that doesn't return until the test lets it (a session stuck in a command)
 		commands.put("Stuck", ServerTestSupport.command("Stuck", false, new ServerTestSupport.CommandBody() {
@@ -54,7 +54,7 @@ public class TestSessionLoop {
 				}
 			}
 		}));
-		TestServer svr = ServerTestSupport.create(name, commands, null);
+		ParleyServer svr = ServerTestSupport.create(name, commands, null);
 		svr.setProcessorFactory(() -> new AbstractCommandProcessor() {
 			private static final long serialVersionUID = 1L;
 			private boolean ending;
@@ -126,7 +126,7 @@ public class TestSessionLoop {
 	}
 
 	/** Connect, and read the protocol's greeting (the test client doesn't expect one). */
-	private static CommandClient greeted(TestServer svr) throws IOException {
+	private static CommandClient greeted(ParleyServer svr) throws IOException {
 		CommandClient client = ServerTestSupport.connect(svr);
 		assertEquals("220 hello", client.readLine());
 		return client;
@@ -143,7 +143,7 @@ public class TestSessionLoop {
 	@Test
 	public void theProtocolsHooksRunInOrder() throws Exception {
 		Counts counts = new Counts();
-		TestServer svr = started("LoopHooksServer", counts);
+		ParleyServer svr = started("LoopHooksServer", counts);
 		try (CommandClient client = greeted(svr)) {
 			assertTrue(client.executeCommand(ServerTestSupport.ECHO, new String[] { "one" }).isPositive());
 			// a failed command is answered and the session goes on
@@ -155,7 +155,7 @@ public class TestSessionLoop {
 			ServerTestSupport.waitFor(() -> counts.sessionEnded.get() == 1, 5000, "sessionEnded not called");
 			assertEquals(4, counts.requestsRead.get());
 			assertEquals(4, counts.afterRequest.get());
-			ServerTestSupport.waitFor(() -> svr.getActiveClients().isEmpty(), 5000, "session not removed");
+			ServerTestSupport.waitFor(() -> svr.getConnectionCount() == 0, 5000, "session not removed");
 		} finally {
 			ServerTestSupport.stop(svr);
 		}
@@ -165,14 +165,14 @@ public class TestSessionLoop {
 	@Test
 	public void sessionEndedRunsWhenTheClientLeaves() throws Exception {
 		Counts counts = new Counts();
-		TestServer svr = started("LoopClientLeavesServer", counts);
+		ParleyServer svr = started("LoopClientLeavesServer", counts);
 		try {
 			try (CommandClient client = greeted(svr)) {
 				assertTrue(client.executeCommand(ServerTestSupport.ECHO, new String[] { "hi" }).isPositive());
 			}
 			// the client closed the connection without a goodbye
 			ServerTestSupport.waitFor(() -> counts.sessionEnded.get() == 1, 5000, "sessionEnded not called");
-			ServerTestSupport.waitFor(() -> svr.getActiveClients().isEmpty(), 5000, "session not removed");
+			ServerTestSupport.waitFor(() -> svr.getConnectionCount() == 0, 5000, "session not removed");
 		} finally {
 			ServerTestSupport.stop(svr);
 		}
@@ -182,7 +182,7 @@ public class TestSessionLoop {
 	@Test
 	public void sessionEndedRunsWhenTheServerStops() throws Exception {
 		Counts counts = new Counts();
-		TestServer svr = started("LoopServerStopsServer", counts);
+		ParleyServer svr = started("LoopServerStopsServer", counts);
 		try (CommandClient client = greeted(svr)) {
 			assertTrue(client.executeCommand(ServerTestSupport.ECHO, new String[] { "hi" }).isPositive());
 			ServerTestSupport.stop(svr);
@@ -194,11 +194,11 @@ public class TestSessionLoop {
 	@Test
 	public void anIdleSessionEndsItselfWithoutTheAdminCheck() throws Exception {
 		Counts counts = new Counts();
-		TestServer svr = started("LoopIdleServer", counts);
+		ParleyServer svr = started("LoopIdleServer", counts);
 		try (CommandClient client = greeted(svr)) {
 			assertTrue(client.executeCommand(ServerTestSupport.ECHO, new String[] { "hi" }).isPositive());
-			// the admin check runs every 5 minutes; the session checks itself every second
-			svr.setMaxIdleConnection(200);
+			// the idle time also applies to a session that is waiting for a request
+			svr.setMaxIdleTime(200);
 			long start = System.currentTimeMillis();
 			assertNull(readOrNull(client), "the idle session was closed");
 			ServerTestSupport.waitFor(() -> counts.sessionEnded.get() == 1, 5000, "sessionEnded not called");
@@ -210,18 +210,16 @@ public class TestSessionLoop {
 	}
 
 	@Test
-	public void aSessionStuckInACommandIsClosedByTheAdminCheck() throws Exception {
+	public void aSessionStuckInACommandIsClosed() throws Exception {
 		stuck = new java.util.concurrent.CountDownLatch(1);
 		Counts counts = new Counts();
-		TestServer svr = started("LoopStuckServer", counts);
+		ParleyServer svr = started("LoopStuckServer", counts);
 		try (CommandClient client = greeted(svr)) {
 			client.writeLine("Stuck");
 			client.flush();
-			svr.setMaxIdleConnection(100);
+			svr.setMaxIdleTime(100);
 			Thread.sleep(1500);
 			// the session isn't waiting for a request, so it can't check itself: the server closes it
-			assertEquals(1, svr.getActiveClients().size(), "still open before the admin check");
-			svr.runAdmin();
 			assertNull(readOrNull(client), "the stuck session was closed");
 		} finally {
 			stuck.countDown();

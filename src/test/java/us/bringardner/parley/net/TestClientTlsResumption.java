@@ -18,7 +18,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import us.bringardner.parley.core.SecureBaseObject;
-import us.bringardner.parley.net.ServerTestSupport.TestServer;
+import us.bringardner.parley.net.server.ParleyServer;
 import us.bringardner.parley.net.client.CommandClient;
 import us.bringardner.parley.net.client.DynamicTrustManager;
 import us.bringardner.parley.net.client.DynamicTrustManager.CertificateValidator.ManageAs;
@@ -55,7 +55,7 @@ import us.bringardner.parley.net.client.ICommandResponse;
  */
 public class TestClientTlsResumption {
 
-	private static TestServer svr;
+	private static ParleyServer svr;
 
 	@BeforeAll
 	public static void startServer() throws Exception {

@@ -17,7 +17,7 @@ import org.junit.jupiter.api.Test;
 
 import us.bringardner.parley.iam.ParleyPermission;
 import us.bringardner.parley.iam.permission.BasicParleyPermission;
-import us.bringardner.parley.net.ServerTestSupport.TestServer;
+import us.bringardner.parley.net.server.ParleyServer;
 import us.bringardner.parley.net.client.CommandClient;
 import us.bringardner.parley.net.server.AbstractCommandProcessor;
 import us.bringardner.parley.net.server.ICommand;
@@ -125,7 +125,7 @@ public class TestStateMachine {
 
 	// --------------------------------------------------------------- over a connection
 
-	private static TestServer svr;
+	private static ParleyServer svr;
 
 	@BeforeAll
 	public static void startServer() {

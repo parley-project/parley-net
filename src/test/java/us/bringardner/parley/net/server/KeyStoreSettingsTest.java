@@ -23,7 +23,6 @@ import org.junit.jupiter.api.io.TempDir;
 import us.bringardner.parley.core.setting.SettingDescriptor;
 import us.bringardner.parley.core.setting.SettingType;
 import us.bringardner.parley.net.ServerTestSupport;
-import us.bringardner.parley.net.nio.NioServer;
 
 /**
  * Decision (Dec 17 2026): every server describes the settings of its key store (file, password, type), once, so a tool that edits
@@ -46,10 +45,8 @@ public class KeyStoreSettingsTest {
 
 	@Test
 	public void everyKindOfServerDescribesTheKeyStoreOnce() {
-		BlockingServer blocking = new BlockingServer(0);
-		NioServer nio = new NioServer(0);
 		ParleyServer hub = new ParleyServer(0);
-		for (AbstractNetServer s : List.of(blocking, nio, hub)) {
+		for (AbstractNetServer s : List.of(hub)) {
 			for (String key : List.of("secure", "keyStoreName", "keyStorePassword", "keyStoreType")) {
 				long count = s.getSettingDescriptors().stream().filter(d -> d.getKey().equals(key)).count();
 				assertEquals(1, count, s.getClass().getSimpleName() + " describes " + key + " once");
@@ -63,7 +60,7 @@ public class KeyStoreSettingsTest {
 
 	@Test
 	public void theSettingsTurnTlsOnForTheServersOwnPort() {
-		for (AbstractNetServer s : List.of(new BlockingServer(0), new NioServer(0), new ParleyServer(0))) {
+		for (AbstractNetServer s : List.of(new ParleyServer(0))) {
 			s.setPropertyPrefix(PREFIX);
 			assertFalse(s.isSecure());
 			s.applySettings(Map.of(name(s, "secure"), "true"));
@@ -76,7 +73,7 @@ public class KeyStoreSettingsTest {
 
 	@Test
 	public void theSettingsGiveTheServerItsKeyStore() throws Exception {
-		BlockingServer server = new BlockingServer(0);
+		ParleyServer server = new ParleyServer(0);
 		server.setPropertyPrefix(PREFIX);
 		server.applySettings(Map.of(
 				name(server, "keyStoreName"), ServerTestSupport.KEYSTORE,
@@ -100,7 +97,7 @@ public class KeyStoreSettingsTest {
 		Assumptions.assumeTrue(secret.setReadable(false, false) && secret.setReadable(true, true) && secret.setWritable(true, true),
 				"the file system keeps owner-only permissions");
 		String reference = "@file:" + secret.getAbsolutePath();
-		BlockingServer server = new BlockingServer(0);
+		ParleyServer server = new ParleyServer(0);
 		server.setPropertyPrefix(PREFIX);
 		server.applySettings(Map.of(
 				name(server, "keyStoreName"), ServerTestSupport.KEYSTORE,
@@ -112,7 +109,7 @@ public class KeyStoreSettingsTest {
 
 	@Test
 	public void aReferenceThatCantBeReadIsRefusedAndNothingIsHalfApplied() {
-		BlockingServer server = new BlockingServer(0);
+		ParleyServer server = new ParleyServer(0);
 		server.setPropertyPrefix(PREFIX);
 		String missing = "@file:" + new File(temp, "nothing-here").getAbsolutePath();
 		IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
@@ -123,7 +120,7 @@ public class KeyStoreSettingsTest {
 
 	@Test
 	public void aServerWithNoKeyStoreSettingsHasNone() {
-		BlockingServer server = new BlockingServer(0);
+		ParleyServer server = new ParleyServer(0);
 		server.setPropertyPrefix(PREFIX);
 		assertEquals("", find(server, "keyStoreName").get().currentValue());
 		assertEquals("", find(server, "keyStorePassword").get().currentValue());

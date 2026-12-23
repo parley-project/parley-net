@@ -14,7 +14,7 @@ import us.bringardner.parley.iam.AuthenticationResult;
 import us.bringardner.parley.iam.ParleyPrincipal;
 import us.bringardner.parley.iam.permission.BasicParleyPermission;
 import us.bringardner.parley.net.server.FileUserRegistry;
-import us.bringardner.parley.net.server.BlockingServer;
+import us.bringardner.parley.net.server.ParleyServer;
 
 /** Groups from the user file. */
 public class TestPrincipalGroups {
@@ -54,7 +54,7 @@ public class TestPrincipalGroups {
 	@Test
 	public void permissionNamesIgnoreCase() {
 		FileUserRegistry registry = ServerTestSupport.registry("a, pw, ADMIN");
-		BlockingServer svr = new BlockingServer(0, "CaseServer-" + System.nanoTime());
+		ParleyServer svr = new ParleyServer(0, "CaseServer-" + System.nanoTime());
 		svr.setUserRegistry(registry);
 		AuthenticationResult in = ServerTestSupport.login(svr, "a", "pw");
 		assertTrue(svr.checkPermission(ServerTestSupport.requester().loggedIn(in), new BasicParleyPermission("admin", null), null).isAllowed());

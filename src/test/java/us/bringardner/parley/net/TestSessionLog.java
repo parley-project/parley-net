@@ -15,7 +15,7 @@ import org.junit.jupiter.api.parallel.Resources;
 
 import us.bringardner.parley.core.BaseObject;
 import us.bringardner.parley.core.LogContext;
-import us.bringardner.parley.net.ServerTestSupport.TestServer;
+import us.bringardner.parley.net.server.ParleyServer;
 import us.bringardner.parley.net.client.CommandClient;
 import us.bringardner.parley.net.server.ICommand;
 
@@ -34,7 +34,7 @@ public class TestSessionLog {
 	static class Helper extends BaseObject {
 	}
 
-	private static TestServer server(String name) {
+	private static ParleyServer server(String name) {
 		Map<String, ICommand> commands = ServerTestSupport.standardCommands();
 		commands.put(WORK, ServerTestSupport.command(WORK, false, (p, c) -> {
 			new Helper().logInfo("helper working");
@@ -42,7 +42,7 @@ public class TestSessionLog {
 		}));
 		commands.put(WHO, ServerTestSupport.command(WHO, false, (p, c) ->
 			p.reply(IGenericResponseCode.REPLY_200_GENERIC_OK, String.valueOf(LogContext.get()))));
-		TestServer svr = ServerTestSupport.create(name, commands, null);
+		ParleyServer svr = ServerTestSupport.create(name, commands, null);
 		svr.setUserRegistry(ServerTestSupport.registry("alice, secret, Secret"));
 		svr.setLoginFailureDelay(0);
 		return ServerTestSupport.start(svr);
@@ -56,7 +56,7 @@ public class TestSessionLog {
 	@Test
 	public void everyLineOfASessionStartsWithItsId() throws Exception {
 		String name = "SessionLog"+System.nanoTime();
-		TestServer svr = server(name);
+		ParleyServer svr = server(name);
 		try (LogCapture log = new LogCapture()) {
 			String id;
 			try (CommandClient client = ServerTestSupport.connect(svr)) {
@@ -88,7 +88,7 @@ public class TestSessionLog {
 	@Test
 	public void twoSessionsHaveTwoIds() throws Exception {
 		String name = "TwoSessions"+System.nanoTime();
-		TestServer svr = server(name);
+		ParleyServer svr = server(name);
 		try (LogCapture log = new LogCapture();
 				CommandClient one = ServerTestSupport.connect(svr);
 				CommandClient two = ServerTestSupport.connect(svr)) {
@@ -108,7 +108,7 @@ public class TestSessionLog {
 	@Test
 	public void aStoppingServerSaysSo() throws Exception {
 		String name = "Stopping"+System.nanoTime();
-		TestServer svr = server(name);
+		ParleyServer svr = server(name);
 		try (LogCapture log = new LogCapture(); CommandClient client = ServerTestSupport.connect(svr)) {
 			String id = client.executeCommand(WHO).getResponseText().trim();
 			ServerTestSupport.stop(svr);

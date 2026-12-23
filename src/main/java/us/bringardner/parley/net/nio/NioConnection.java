@@ -53,7 +53,6 @@ import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLSession;
 
 import us.bringardner.parley.core.BaseObject;
-import us.bringardner.parley.core.LogContext;
 import us.bringardner.parley.iam.AuthenticationResult;
 import us.bringardner.parley.iam.Credential;
 import us.bringardner.parley.iam.ParleyPrincipal;
@@ -63,7 +62,6 @@ import us.bringardner.parley.io.compress.Compression;
 import us.bringardner.parley.io.compress.StreamEncoder;
 import us.bringardner.parley.io.compress.StreamDecoder;
 import us.bringardner.parley.net.server.InputThrottle;
-import us.bringardner.parley.net.server.LoginFailures;
 import us.bringardner.parley.net.server.SessionLog;
 import us.bringardner.parley.net.server.SessionState;
 
@@ -78,7 +76,7 @@ import us.bringardner.parley.net.server.SessionState;
  * TLS is optional: from the first byte (a secure server or client), or started later with
  * {@link #startTls()} (STARTTLS, AUTH TLS). The handler sees plain text either way.
  * <p>
- * Created by {@link NioServer} and {@link NioClient}.
+ * Created by the hub ({@link ChannelHub}), for accepted and outbound connections.
  *
  * @author Tony Bringardner
  */
@@ -94,15 +92,15 @@ public class NioConnection extends BaseObject implements INioConnection {
 	private static final ByteBuffer STOP_TLS = ByteBuffer.allocate(0);
 
 	private final long id = NEXT_ID.incrementAndGet();
-	/** The ID in front of this session's log lines; null for a client connection */
-	private final String sessionId;
+	/** How long (ms) a connection waits for the peer's TLS close_notify after {@link INioConnection#stopTls()} */
+	private static final long DEFAULT_TLS_SHUTDOWN_TIMEOUT = 2000;
+
 	/** The session's ID, why it is closing, who is asking and who is logged in, failed logins */
 	private final SessionState session = new SessionState();
 	/** Set while a handler call runs that closes the connection by default (onIdle, onDeadline) */
 	private volatile String closingBecause;
 	private final SocketChannel channel;
 	private final NioReactor reactor;
-	private final NioServer server;
 	private final INioHandler handler;
 	private final SerialExecutor dispatcher;
 	private int maxInputBuffer;
@@ -154,10 +152,6 @@ public class NioConnection extends BaseObject implements INioConnection {
 	private volatile boolean closeAfterFlush;
 	private volatile boolean connected;
 	private volatile boolean readingPaused;
-	/** After a refused login: nothing is sent until the failure delay has passed */
-	private volatile boolean outputHeld;
-	/** After a refused login: nothing is read until the delay has passed (for good once too many) */
-	private volatile boolean inputHeld;
 	/** The input throttle (null: none); a message that has to wait for it is kept in pendingFrame, and nothing is read meanwhile */
 	private volatile InputThrottle throttle;
 	private volatile boolean throttleHeld;
@@ -165,8 +159,6 @@ public class NioConnection extends BaseObject implements INioConnection {
 	private int throttleGeneration;
 	/** A frame the throttle made wait: it is the next one handled. Set and taken on the dispatcher. */
 	private volatile ByteBuffer pendingFrame;
-	/** Which hold is the latest; an older hold's end is ignored. Changed on the dispatcher. */
-	private volatile int holdGeneration;
 	private volatile boolean idleNotified;
 	//  setDeadline: when it passes (0 = none); each set or clear is a new generation, so an
 	//  onDeadline already queued for an older deadline is dropped
@@ -192,7 +184,6 @@ public class NioConnection extends BaseObject implements INioConnection {
 	/**
 	 * @param channel a non-blocking channel, connected or connecting
 	 * @param reactor the reactor that will serve it
-	 * @param server the server that accepted it, null for a client connection
 	 * @param handler receives the events
 	 * @param decoder splits the input into frames
 	 * @param handlerExecutor runs the handler calls, null to run them on the reactor thread
@@ -203,17 +194,13 @@ public class NioConnection extends BaseObject implements INioConnection {
 	 * @param implicitTls true for TLS from the first byte (needs engineFactory)
 	 * @throws IOException if implicit TLS is asked for and the engine can't be made
 	 */
-	NioConnection(SocketChannel channel, NioReactor reactor, NioServer server, INioHandler handler, IFrameDecoder decoder,
+	NioConnection(SocketChannel channel, NioReactor reactor, INioHandler handler, IFrameDecoder decoder,
 			Executor handlerExecutor, int initialInputBuffer, int maxInputBuffer, long maxIdleTime,
 			TlsLayer.EngineFactory engineFactory, boolean implicitTls) throws IOException {
 		this.channel = Objects.requireNonNull(channel, "channel");
 		this.reactor = Objects.requireNonNull(reactor, "reactor");
 		this.handler = Objects.requireNonNull(handler, "handler");
 		this.decoder = Objects.requireNonNull(decoder, "decoder");
-		this.server = server;
-		// a server's connection is a session: its ID is in front of everything logged for it
-		this.sessionId = server == null ? null : SessionLog.id(server.getName(), id);
-		this.session.setId(sessionId);
 		this.dispatcher = new SerialExecutor(handlerExecutor);
 		this.maxInputBuffer = Math.max(1, maxInputBuffer);
 		this.in = ByteBuffer.allocate(Math.max(1, Math.min(initialInputBuffer, this.maxInputBuffer)));
@@ -241,30 +228,6 @@ public class NioConnection extends BaseObject implements INioConnection {
 	@Override
 	public SessionState getSession() {
 		return session;
-	}
-
-	/**
-	 * @return the ID in front of this session's log lines, the server's name and {@link #getId()}
-	 *         ({@code DnsServer-17}); null for a client connection
-	 * @since 2.0.0
-	 */
-	public String getSessionId() {
-		return sessionId;
-	}
-
-	/** What this connection logs outside its handler's calls (TLS, idle checks) carries its ID too. */
-	@Override
-	protected String getLogContext() {
-		return sessionId;
-	}
-
-	/**
-	 * Before a handler call: this thread works for this session until the returned scope is closed.
-	 * A client connection has no session ID and leaves the thread's ID as it is (null is returned,
-	 * which try-with-resources accepts), so a session that makes a client call keeps its own ID.
-	 */
-	private LogContext.Scope enterSession() {
-		return sessionId == null ? null : LogContext.enter(sessionId);
 	}
 
 	/**
@@ -307,12 +270,7 @@ public class NioConnection extends BaseObject implements INioConnection {
 
 	@Override
 	public boolean isClientMode() {
-		return server == null;
-	}
-
-	@Override
-	public NioServer getServer() {
-		return server;
+		return true;
 	}
 
 	@Override
@@ -428,18 +386,6 @@ public class NioConnection extends BaseObject implements INioConnection {
 		scheduleFlush();
 	}
 
-	//  Set by the server before the connection is registered
-	private volatile NioListener listener;
-
-	void setListener(NioListener listener) {
-		this.listener = listener;
-	}
-
-	@Override
-	public NioListener getListener() {
-		return listener;
-	}
-
 	@Override
 	public boolean isSecure() {
 		TlsLayer t = tls;
@@ -536,16 +482,6 @@ public class NioConnection extends BaseObject implements INioConnection {
 			return;
 		}
 		logDebug(() -> "Closing connection "+id+" "+remoteAddress);
-		if( sessionId != null ) {
-			// with the session's ID, whichever thread closes it
-			try (LogContext.Scope scope = LogContext.enter(sessionId)) {
-				String why = session.getCloseReason() != null ? session.getCloseReason() : closingBecause;
-				if( why == null && server.isStopping() ) {
-					why = SessionLog.REASON_SERVER_STOPPING;
-				}
-				logInfo(SessionLog.disconnected(why, System.currentTimeMillis()-connectTime));
-			}
-		}
 		SelectionKey k = key;
 		if( k != null ) {
 			k.cancel();
@@ -556,9 +492,6 @@ public class NioConnection extends BaseObject implements INioConnection {
 		pendingWriteBytes.set(0);
 		endCompression();
 		reactor.wakeup();
-		if( server != null ) {
-			server.connectionClosed(this);
-		}
 		CompletableFuture<INioConnection> f = connectFuture;
 		if( f != null ) {
 			f.completeExceptionally(new ClosedChannelException());
@@ -638,102 +571,28 @@ public class NioConnection extends BaseObject implements INioConnection {
 		if( local instanceof InetSocketAddress ) {
 			localPort = ((InetSocketAddress) local).getPort();
 		}
-		String serverName = server == null || server.getPropertyPrefix() == null ? "" : server.getPropertyPrefix();
-		return Requester.connected(client, localPort, isSecure(), Requester.Transport.TCP, serverName);
+		return Requester.connected(client, localPort, isSecure(), Requester.Transport.TCP, "");
 	}
 
 	/**
-	 * Logs in through the server, the one door (rule 1); counts a refusal and holds the reply
-	 * for the failure delay (rule 8).
-	 * @throws IllegalStateException for a client connection, which has no server to ask
+	 * @throws IllegalStateException always: there is no server here to log in to. The hub's servers give their
+	 * protocols a {@code HubNioConnection}, which logs in through the processor.
 	 */
 	@Override
 	public final AuthenticationResult authenticate(Credential credential) {
-		if( server == null ) {
-			throw new IllegalStateException("A client connection has no server to log in to");
-		}
-		AuthenticationResult result = server.authenticate(credential);
-		if( result.getStatus() == AuthenticationResult.Status.AUTHENTICATED ) {
-			session.loggedIn(result, isSecure(), this::newRequester);
-		}
-		logInfo(SessionLog.login(credential, result));
-		server.recordLogin(getRequester().getClientAddress(), result);
-		if( session.getLoginFailures(server).record(result) ) {
-			holdAfterFailedLogin();
-		}
-		return result;
+		throw new IllegalStateException("A client connection has no server to log in to");
 	}
 
-	/**
-	 * Counts a login refused before (or without) the registry's check, and holds the reply for
-	 * the failure delay, like a wrong password (rule 8).
-	 */
+	/** There is no server to count it: the result says refused, and nothing is held or closed. */
 	@Override
 	public final AuthenticationResult refuseLogin(String reason) {
-		AuthenticationResult result = AuthenticationResult.refused(reason);
-		if( sessionId != null ) {
-			logInfo(SessionLog.loginRefused(reason));
-		}
-		if( server != null ) {
-			server.recordLogin(getRequester().getClientAddress(), result);
-		}
-		LoginFailures failures = session.getLoginFailures(server);
-		if( failures != null && failures.record(result) ) {
-			holdAfterFailedLogin();
-		}
-		return result;
+		return AuthenticationResult.refused(reason);
 	}
 
-	/**
-	 * @return true once this connection has had as many failed logins as the application
-	 * allows; it is closed after the reply to the last one
-	 * @since 2.0.0
-	 */
+	/** @return false: there is no server, so no login limit */
 	@Override
 	public boolean isTooManyLoginFailures() {
-		return session.isTooManyLoginFailures(server);
-	}
-
-	/**
-	 * A login was refused. A non-blocking connection can't sleep, so instead the reply the
-	 * protocol is about to write is held: nothing is sent or read until the application's
-	 * failure delay has passed. After too many failed logins the protocol may add a closing
-	 * line ({@link INioHandler#onTooManyLoginFailures}) and the connection is closed once
-	 * everything is sent.
-	 */
-	private void holdAfterFailedLogin() {
-		LoginFailures failures = session.getLoginFailures(server);
-		boolean tooMany = failures.isTooMany();
-		int generation = ++holdGeneration;
-		outputHeld = true;
-		inputHeld = true;
-		reactor.execute(this::updateInterest);
-		reactor.schedule(() -> endLoginHold(generation, tooMany), failures.getDelayMillis());
-	}
-
-	/** The failure delay has passed. Reactor thread. */
-	private void endLoginHold(int generation, boolean tooMany) {
-		if( generation != holdGeneration ) {
-			// a later refusal holds the connection longer
-			return;
-		}
-		outputHeld = false;
-		if( tooMany ) {
-			// the protocol's reply goes out first; its closing line, if any, after it
-			dispatch(() -> {
-				logInfo("Too many failed logins, closing "+this);
-				setCloseReason(SessionLog.REASON_TOO_MANY_LOGIN_FAILURES);
-				handler.onTooManyLoginFailures(this);
-				closeAfterFlush();
-			});
-		} else {
-			inputHeld = false;
-			restartFrameTimer();
-			updateInterest();
-			// lines that arrived during the hold are handled now, one login at a time
-			scheduleProcess();
-		}
-		flush();
+		return false;
 	}
 
 	@Override
@@ -993,7 +852,7 @@ public class NioConnection extends BaseObject implements INioConnection {
 		long ft = frameTimeout;
 		//  Only while we are waiting for the peer: not while reading is paused, the input
 		//  buffer is full, or the handler hasn't taken what is already here
-		if( ft > 0 && !readingPaused && !inputHeld && !throttleHeld && !inputFull && !processScheduled.get() ) {
+		if( ft > 0 && !readingPaused && !throttleHeld && !inputFull && !processScheduled.get() ) {
 			long since = earliest(partialSince, tlsPartialSince);
 			if( tls != null && !appConnected ) {
 				//  the TLS handshake must be done in time too
@@ -1073,7 +932,7 @@ public class NioConnection extends BaseObject implements INioConnection {
 			}
 			TlsLayer tt = tls;
 			boolean tlsInputEnded = tt != null && tt.peerClosed;
-			if( !readingPaused && !inputHeld && !throttleHeld && !full && !inputShutdown && !tlsInputEnded ) {
+			if( !readingPaused && !throttleHeld && !full && !inputShutdown && !tlsInputEnded ) {
 				ops |= SelectionKey.OP_READ;
 			}
 			if( wantWrite() ) {
@@ -1093,9 +952,6 @@ public class NioConnection extends BaseObject implements INioConnection {
 	 * True if flush() has something it can send now. Reactor thread only.
 	 */
 	private boolean wantWrite() {
-		if( outputHeld ) {
-			return false;
-		}
 		TlsLayer t = tls;
 		if( !outputTls || t == null ) {
 			return !out.isEmpty();
@@ -1119,11 +975,6 @@ public class NioConnection extends BaseObject implements INioConnection {
 		flushScheduled.set(false);
 		if( closed.get() || !connected ) {
 			// a client still connecting flushes from fireConnected
-			return;
-		}
-		if( outputHeld ) {
-			// the reply to a refused login waits; endLoginHold flushes
-			updateInterest();
 			return;
 		}
 		try {
@@ -1446,7 +1297,7 @@ public class NioConnection extends BaseObject implements INioConnection {
 			endTlsInput(t, false);
 			return;
 		}
-		long wait = server == null ? NioServer.DEFAULT_TLS_SHUTDOWN_TIMEOUT : server.getTlsShutdownTimeout();
+		long wait = DEFAULT_TLS_SHUTDOWN_TIMEOUT;
 		if( wait <= 0 ) {
 			endTlsInput(t, true);
 			return;
@@ -1605,7 +1456,7 @@ public class NioConnection extends BaseObject implements INioConnection {
 	 */
 	private void process() throws Exception {
 		processScheduled.set(false);
-		while( !closed.get() && !inputHeld && !throttleHeld ) {
+		while( !closed.get() && !throttleHeld ) {
 			deliveryLock.lock();
 			try {
 				if( !processFrame() ) {
@@ -1770,10 +1621,7 @@ public class NioConnection extends BaseObject implements INioConnection {
 	private void dispatch(HandlerCall call) {
 		try {
 			dispatcher.execute(() -> {
-				// While the handler runs, this thread works for this connection: everything logged
-				// carries its ID. Closing the scope clears it, so the thread (a reactor or a pool
-				// thread that serves many connections) never keeps the ID of a call that is over.
-				try (LogContext.Scope scope = enterSession()) {
+				try {
 					call.run();
 				} catch (Throwable e) {
 					fail(e);
@@ -1791,7 +1639,7 @@ public class NioConnection extends BaseObject implements INioConnection {
 	private void dispatchError(Throwable error) {
 		try {
 			dispatcher.execute(() -> {
-				try (LogContext.Scope scope = enterSession()) {
+				try {
 					handler.onError(this, error);
 				} catch (Throwable e) {
 					logError("Error in onError of connection "+id, e);

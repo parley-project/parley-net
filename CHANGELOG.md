@@ -2,6 +2,18 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Removed (2026-12-22: `ParleyServer` is the only server)
+
+- **`server.BlockingServer`, `nio.NioServer`, `nio.NioClient`, `nio.NioListener` and `nio.INioHandlerFactory`.** Use
+  `ParleyServer` (see the README, "How a protocol runs"); a client that needs events uses parley-core's `Hubs`.
+  `nio.NioConnection` and `NioReactor` stay: the hub is made from them. Entries below that name the removed classes
+  describe the time before.
+- With them went what only they had: the settings `virtualThreads`, `frameTimeout`, `tlsShutdownTimeout`,
+  `reactorCount`, `initialInputBuffer` and `maxInputBuffer`; `setServerGreeting` (override `sendGreeting`),
+  `setConnectionFactory` (override `newConnection`), runtime values, and the server's `schedule` methods.
+- `GOODBYE_WAIT_MS` is now `AbstractNetServer.GOODBYE_WAIT_MS`. `INioConnection.getServer()` returns null, and
+  `INioConnection.getListener()` is gone.
+
 ### Added (2026-12-22: protocol code written for `INioConnection` can run on the hub)
 
 - **`server.HubNioConnection`** presents a processor's hub connection as an `INioConnection`, and

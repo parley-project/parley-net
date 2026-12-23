@@ -386,7 +386,7 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 	}
 
 	/**
-	 * The processors with a thread say goodbye, all at once, and get {@link BlockingServer#GOODBYE_WAIT_MS} for it. One
+	 * The processors with a thread say goodbye, all at once, and get {@link AbstractNetServer#GOODBYE_WAIT_MS} for it. One
 	 * that is given events is closed.
 	 */
 	private void sayGoodbye() {
@@ -407,7 +407,7 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 			t.start();
 			goodbyes.add(t);
 		}
-		long until = System.currentTimeMillis()+BlockingServer.GOODBYE_WAIT_MS;
+		long until = System.currentTimeMillis()+GOODBYE_WAIT_MS;
 		for (Thread t : goodbyes) {
 			try {
 				t.join(Math.max(1, until-System.currentTimeMillis()));
@@ -438,7 +438,7 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 		switch( admission ) {
 		case ADMITTED:
 			return HubAdmission.ADMITTED;
-		case BANNED: // told the server is busy, as BlockingServer and NioServer tell it (HubAdmission.BANNED says nothing)
+		case BANNED: // told the server is busy, as a server tells it (HubAdmission.BANNED says nothing)
 		case BUSY:
 			return HubAdmission.BUSY;
 		default:
@@ -622,7 +622,7 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 		void goodbye(CloseReason reason) {
 			ReentrantLock lock = processor.getOutputLock();
 			try {
-				if( !lock.tryLock(BlockingServer.GOODBYE_WAIT_MS, TimeUnit.MILLISECONDS) ) {
+				if( !lock.tryLock(GOODBYE_WAIT_MS, TimeUnit.MILLISECONDS) ) {
 					logDebug("No goodbye ("+reason+") to "+connection+": the session is still writing");
 					return;
 				}

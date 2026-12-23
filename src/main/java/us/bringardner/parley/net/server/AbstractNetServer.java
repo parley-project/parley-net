@@ -57,9 +57,8 @@ import us.bringardner.parley.iam.credential.ProofCredential;
 import us.bringardner.parley.net.sasl.ScramMechanism;
 
 /**
- * What every Parley network server has, whatever way it serves its connections: the
- * thread-per-connection {@link Server} and the non-blocking
- * {@link us.bringardner.parley.net.nio.NioServer}.
+ * What every Parley network server has, whatever way it serves its connections
+ * ({@link ParleyServer} is the one the framework provides).
  * <p>
  * On top of {@link AbstractCoreServer} it has a start that records why it failed
  * ({@link #startAndWait(long)}, {@link #getStartupError()}), the busy message, and a
@@ -70,6 +69,13 @@ import us.bringardner.parley.net.sasl.ScramMechanism;
  * @author Tony Bringardner
  */
 public abstract class AbstractNetServer extends AbstractCoreServer implements Server {
+
+	/**
+	 * How long (ms) a session's goodbye ({@link us.bringardner.parley.net.IProcessor#replyClosing(CloseReason)}) may take
+	 * before its connection is closed anyway.
+	 * @since 2.0.0
+	 */
+	public static final long GOODBYE_WAIT_MS = 2000;
 
 	/**
 	 * @param port the port to listen on unless the server's {@code <prefix>.port} setting says another;
@@ -99,7 +105,7 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 
 	/**
 	 * Property: how long a connection may send nothing before the server closes it (a duration,
-	 * {@code 30m}), 0 = never; read by Server and NioServer
+	 * {@code 30m}), 0 = never; read by every server
 	 * @since 2.0.0
 	 */
 	public static final String PROPERTY_MAX_IDLE_TIME = "maxIdleTime";
@@ -108,8 +114,8 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 	public static final long DEFAULT_MAX_IDLE_TIME = 1000L*60*60*24;
 
 	/**
-	 * Default for {@link #getMaxConnections()}: 1000. A Server uses a thread for each
-	 * connection and a NioServer buffers for each one, so a server with no limit can be run out of
+	 * Default for {@link #getMaxConnections()}: 1000. A server uses memory, and perhaps a thread, for each
+	 * connection, so a server with no limit can be run out of
 	 * threads or memory by a flood of connections. A deployer who needs more sets
 	 * {@code maxConnections} (0 means no limit).
 	 * @since 2.0.1
@@ -119,8 +125,8 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 	/**
 	 * Property: the longest line (bytes, not counting the terminator) a client may send, 0 = no limit.
 	 * A longer line ends the session; without a limit a client can exhaust memory by sending data
-	 * with no line terminator. Read by Server for every connection; a NioServer's protocol gives
-	 * it to the decoder it makes ({@link #getMaxLineLength()}).
+	 * with no line terminator. Read by the server for every connection that reads lines; a protocol with its own decoder gives
+	 * it to that decoder ({@link #getMaxLineLength()}).
 	 * @since 2.0.0
 	 */
 	public static final String PROPERTY_MAX_LINE_LENGTH = "maxLineLength";
@@ -1239,7 +1245,7 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 
 	/**
 	 * The settings of AbstractCoreServer and, added here, the one every server of parley-net has
-	 * (the idle time): its class, {@link Server} or {@link us.bringardner.parley.net.nio.NioServer},
+	 * (the idle time): its class, {@link ParleyServer} say,
 	 * adds its own after it. (A lambda such as {@code value -> setMaxIdleTime(Durations.parse(value))}
 	 * is a setter: it is called with the value as text and gives it to the server.)
 	 */

@@ -24,7 +24,7 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
-import us.bringardner.parley.net.ServerTestSupport.TestServer;
+import us.bringardner.parley.net.server.ParleyServer;
 import us.bringardner.parley.net.client.CommandClient;
 import us.bringardner.parley.net.server.ICommand;
 
@@ -33,9 +33,9 @@ public class TestLoginBan {
 
 	private static final String BUSY = "421 try later";
 
-	private static TestServer server(int banFailures) {
+	private static ParleyServer server(int banFailures) {
 		Map<String, ICommand> commands = ServerTestSupport.standardCommands();
-		TestServer svr = ServerTestSupport.create("Ban-"+System.nanoTime(), commands, null);
+		ParleyServer svr = ServerTestSupport.create("Ban-"+System.nanoTime(), commands, null);
 		svr.setUserRegistry(ServerTestSupport.registry("alice, secret, Secret"));
 		svr.setMaxLoginAttempts(10);
 		svr.setLoginFailureDelay(0);
@@ -45,14 +45,14 @@ public class TestLoginBan {
 	}
 
 	/** One bad login on a connection of its own, so only the ban can see them together. */
-	private static void badLogin(TestServer svr) throws IOException {
+	private static void badLogin(ParleyServer svr) throws IOException {
 		try (CommandClient client = ServerTestSupport.connect(svr)) {
 			assertTrue(!client.executeCommand(ServerTestSupport.LOGIN, "alice", "wrong").isPositive());
 		}
 	}
 
 	/** @return the line a new connection is given, null when it was closed without one */
-	private static String firstLine(TestServer svr) throws IOException {
+	private static String firstLine(ParleyServer svr) throws IOException {
 		try (java.net.Socket s = new java.net.Socket("localhost", svr.getLocalPort())) {
 			s.setSoTimeout(3000);
 			java.io.BufferedReader in = new java.io.BufferedReader(new java.io.InputStreamReader(s.getInputStream()));
@@ -66,7 +66,7 @@ public class TestLoginBan {
 
 	@Test
 	public void anAddressIsBannedAcrossConnections() throws Exception {
-		TestServer svr = server(3);
+		ParleyServer svr = server(3);
 		try {
 			badLogin(svr);
 			badLogin(svr);
@@ -81,7 +81,7 @@ public class TestLoginBan {
 
 	@Test
 	public void zeroNeverBans() throws Exception {
-		TestServer svr = server(0);
+		ParleyServer svr = server(0);
 		try {
 			for( int i = 0; i < 15; i++ ) {
 				badLogin(svr);
@@ -96,7 +96,7 @@ public class TestLoginBan {
 
 	@Test
 	public void aGoodLoginBetweenFailuresStartsTheCountAgain() throws Exception {
-		TestServer svr = server(3);
+		ParleyServer svr = server(3);
 		try {
 			badLogin(svr);
 			badLogin(svr);
@@ -113,7 +113,7 @@ public class TestLoginBan {
 
 	@Test
 	public void logOnlyDoesNotRefuse() throws Exception {
-		TestServer svr = server(2);
+		ParleyServer svr = server(2);
 		svr.setLoginBanLogOnly(true);
 		try {
 			badLogin(svr);
@@ -129,7 +129,7 @@ public class TestLoginBan {
 
 	@Test
 	public void theSettingsAreDescribed() throws Exception {
-		TestServer svr = server(10);
+		ParleyServer svr = server(10);
 		try {
 			java.util.Set<String> names = new java.util.HashSet<>();
 			svr.getSettingDescriptors().forEach(d -> names.add(d.getKey()));

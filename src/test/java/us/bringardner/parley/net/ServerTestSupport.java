@@ -32,7 +32,7 @@ import us.bringardner.parley.net.server.ICommand;
 import us.bringardner.parley.net.server.ICommandFactory;
 import us.bringardner.parley.net.server.ICommandProcessor;
 import us.bringardner.parley.net.server.IRequestContext;
-import us.bringardner.parley.net.server.BlockingServer;
+import us.bringardner.parley.net.server.ParleyServer;
 
 /**
  * Shared helpers for tests that need a running server, TLS material or to wait for something.
@@ -70,19 +70,6 @@ public class ServerTestSupport {
 	public static final String LOGIN = "Login";
 	public static final String START_TLS = "StartTls";
 	public static final String FAIL_DETAIL = "internal detail that must not reach the client";
-
-	/**
-	 * A Server that lets tests run the idle connection check on demand.
-	 */
-	public static class TestServer extends BlockingServer {
-		public TestServer(String name) {
-			super(0, name);
-		}
-
-		public void runAdmin() {
-			doAdmin();
-		}
-	}
 
 	public interface CommandBody {
 		void execute(ICommandProcessor processor, IRequestContext context) throws IOException;
@@ -147,19 +134,14 @@ public class ServerTestSupport {
 	 * Create (not start) a server on a free port.
 	 * @param tls server side TLS context for StartTls, or null
 	 */
-	public static TestServer create(String name, Map<String, ICommand> commands, SSLContext tls) {
-		TestServer svr = new TestServer(name);
-		// Short accept timeout so stop() is quick
-		svr.setAcceptTimeout(200);
-		svr.setConnectionFactory(socket -> new Connection(socket, true) {
-			@Override
-			public SSLContext getSSLContext(String sslOrTsl) throws IOException {
-				if( tls == null ) {
-					throw new IOException("TLS is not configured for this test server");
-				}
-				return tls;
-			}
-		});
+	public static ParleyServer create(String name, Map<String, ICommand> commands, SSLContext tls) {
+		ParleyServer svr = new ParleyServer(0, name);
+		if( tls != null ) {
+			// ParleyServer takes its TLS identity from a key store (tls only says that the test wants TLS)
+			svr.setKeyStoreType("PKCS12");
+			svr.setKeyStoreFileName(KEYSTORE);
+			svr.setKeyStorePassword(KEYSTORE_PASSWORD);
+		}
 		svr.setProcessorFactory(() -> new AbstractCommandProcessor() {
 			private static final long serialVersionUID = 1L;
 
@@ -179,13 +161,13 @@ public class ServerTestSupport {
 		return svr;
 	}
 
-	public static TestServer start(TestServer svr) {
+	public static ParleyServer start(ParleyServer svr) {
 		svr.start();
 		waitFor(svr::isRunning, 5000, "server did not start");
 		return svr;
 	}
 
-	public static void stop(BlockingServer svr) {
+	public static void stop(ParleyServer svr) {
 		if( svr != null ) {
 			svr.stop();
 			waitFor(() -> !svr.isRunning(), 5000, "server did not stop");
@@ -227,17 +209,17 @@ public class ServerTestSupport {
 		return ret;
 	}
 
-	public static CommandClient connect(BlockingServer svr) throws IOException {
+	public static CommandClient connect(ParleyServer svr) throws IOException {
 		return connect(svr, "localhost");
 	}
 
-	public static CommandClient connect(BlockingServer svr, String host) throws IOException {
+	public static CommandClient connect(ParleyServer svr, String host) throws IOException {
 		CommandClient client = newClient(svr, host);
 		assertTrue(client.connect(), "connect failed: " + client.getLastConnectError());
 		return client;
 	}
 
-	public static CommandClient newClient(BlockingServer svr, String host) {
+	public static CommandClient newClient(ParleyServer svr, String host) {
 		CommandClient client = new CommandClient(host, svr.getLocalPort());
 		// Fail fast instead of hanging a test run
 		client.setTimeout(5000);

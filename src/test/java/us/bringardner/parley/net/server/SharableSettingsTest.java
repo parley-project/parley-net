@@ -9,7 +9,6 @@ import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
 
 import us.bringardner.parley.core.setting.SettingDescriptor;
-import us.bringardner.parley.net.nio.NioServer;
 
 /**
  * Decision (Dec 18 2026, T221 to T224): a server says which of its settings hold one value for each server, so a group of
@@ -29,8 +28,6 @@ public class SharableSettingsTest {
 
 	@Test
 	public void everyKindOfServerHasOneValueForEachServerOnlyForItsPorts() {
-		assertEquals(new TreeSet<>(List.of("port")), notSharable(new BlockingServer(0)));
-		assertEquals(new TreeSet<>(List.of("port", "listeners")), notSharable(new NioServer(0)));
 		assertEquals(new TreeSet<>(List.of("port", "listeners")), notSharable(new ParleyServer(0)));
 	}
 

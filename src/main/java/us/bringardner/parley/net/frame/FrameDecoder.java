@@ -30,8 +30,8 @@ import java.io.InputStream;
 /**
  * Cuts the input of a connection into frames: the units of a protocol (a line, a length-prefixed
  * message). It works on a stream, so code that reads a stream (a processor on a
- * {@link us.bringardner.parley.net.server.Server}, say) can use it. A
- * {@link us.bringardner.parley.net.nio.NioServer} has its own decoders on byte buffers.
+ * {@link us.bringardner.parley.net.server.Server}, say) can use it. The
+ * connections of a hub have their own decoders on byte buffers ({@link us.bringardner.parley.net.nio.IFrameDecoder}).
  * <p>
  * The caller marks the stream before each call. A decoder that finds the input ends before a
  * whole frame returns null and the caller resets the stream to the mark and calls again when

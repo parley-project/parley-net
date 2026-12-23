@@ -7,10 +7,9 @@ and text.
 The framework handles the sockets, threads, TLS (from the first byte or with STARTTLS),
 authentication, time-outs and limits. You write the commands.
 
-For protocols that don't take turns (both ends send at any time, or many channels share one
-connection, such as SSH), the `nio` package has a non-blocking server and client: see
-[Non-blocking (NIO)](#non-blocking-nio). There are two servers, `BlockingServer` and `NioServer`,
-and neither is built on the other: see [Choosing a server](#choosing-a-server).
+The server is `ParleyServer`. It reads and writes all its connections through one hub (parley-core's
+`Hub`, non-blocking underneath), and runs your protocol in one of two ways: see
+[How a protocol runs](#how-a-protocol-runs).
 
 - Java 11 or later
 - Depends on [`parley-core`](https://github.com/parley-project/parley-core),
@@ -42,10 +41,10 @@ README describes 2.0.0 (not released yet):
 
 | Server side | |
 |---|---|
-| `Server` | The interface both servers implement: life cycle, settings, limits, the connection count and list, and `stop(timeout)`. Code that only starts, configures or looks at a server holds this. |
-| `BlockingServer` | Accepts connections and starts one processor thread per client. |
-| `FrameDecoder` (`LineDecoder`, `LengthFieldDecoder`) | Cuts a stream that supports mark and reset into frames, for code that reads a stream (a blocking processor, say). `NioServer` has its own decoders for byte buffers (`IFrameDecoder`). |
-| `IConnectionFactory` → `Connection` | Wraps each socket; reads and writes lines (CR LF or LF). |
+| `Server` | The interface a server implements: life cycle, settings, limits, the connection count and list, and `stop(timeout)`. Code that only starts, configures or looks at a server holds this. |
+| `ParleyServer` | Accepts connections on one or more ports and gives each one a processor. |
+| `FrameDecoder` (`LineDecoder`, `LengthFieldDecoder`) | Cuts a stream that supports mark and reset into frames, for code that reads a stream (a blocking processor, say). The hub has its own decoders for byte buffers (`IFrameDecoder`). |
+| `IConnection` (`HubLineConnection`) | A processor's connection; reads and writes lines (CR LF or LF). A protocol that isn't framed in lines overrides `ParleyServer.newConnection`. |
 | `IProcessorFactory` → `AbstractCommandProcessor` | Reads a line, finds the command, checks permission, runs it. |
 | `ICommandFactory` → `ICommand` | Your protocol: one `ICommand` per command. |
 | parley-iam's `UserRegistry` (`FileUserRegistry`, `PropertiesUserRegistry`) | Users, passwords, groups and permissions. |
@@ -124,20 +123,8 @@ users.addPrincipal(BasicParleyPrincipal.user(aliceId, "alice"));
 users.setPassword(aliceId, "secret".toCharArray());
 users.grant(aliceId, new BasicParleyPermission("echo", null));
 
-BlockingServer server = new BlockingServer(2525, "EchoServer");
-server.setServerGreeting("220 Echo server ready");
+ParleyServer server = new ParleyServer(2525, "EchoServer");
 server.setUserRegistry(users);
-
-server.setConnectionFactory(new IConnectionFactory() {
-    public IConnection getConnection(Socket socket) throws IOException {
-        return new Connection(socket, true) {   // true = CR LF lines
-            @Override
-            public SSLContext getSSLContext(String protocol) throws IOException {
-                return null;   // no STARTTLS in this example
-            }
-        };
-    }
-});
 
 server.setProcessorFactory(new IProcessorFactory() {
     public IProcessor getProcessor() {
@@ -145,6 +132,11 @@ server.setProcessorFactory(new IProcessorFactory() {
             @Override
             public String translateResponseCode(int code) {
                 return String.valueOf(code);
+            }
+
+            @Override
+            protected void sendGreeting() throws IOException {
+                reply("220 Echo server ready");
             }
 
             @Override
@@ -210,12 +202,11 @@ the connection. A protocol overrides only what differs:
 
 **Idle sessions.** While it waits for a request, a session wakes every second
 (`IDLE_POLL_MS`) and ends itself once `isIdleTooLong()` says the client has been quiet for longer
-than the server's `maxIdleConnection`, after the protocol's goodbye (`replyClosing(IDLE)`). A
+than the server's `maxIdleTime`, after the protocol's goodbye (`replyClosing(IDLE)`). A
 session with a running task (an FTP transfer) isn't idle. `getLastActivityTime()` is the
 connection's last read or write; a protocol that reads through its own streams returns theirs
-(SMTP, IMAP), and its own reader checks `isIdleTooLong()` while it waits. The server's admin check
-(every 5 minutes) still closes a session that is idle while stuck in a command, such as a write to a
-client that stopped reading.
+(SMTP, IMAP), and its own reader checks `isIdleTooLong()` while it waits. The server also closes a
+session that is idle while stuck in a command, such as a write to a client that stopped reading.
 
 A protocol that reads and writes the socket through its own streams wraps their I/O errors in
 `ConnectionLostException`, so a command's own error handling doesn't take a dropped connection for
@@ -265,7 +256,7 @@ named and can't be made stops the server and says why. A registry the applicatio
 `parley.mail.pop3.file`), else by `parley.iam.registry.file`, and reads it again when it changes (every
 `parley.net.acl.reloadInterval`); `PropertiesUserRegistry`
 reads them from `<property prefix>.user0`, `.user1`, ... properties. The prefix is the server's
-`getPropertyPrefix()`: the name given to `new BlockingServer(port, name)` (or `NioServer`), or the one a Parley
+`getPropertyPrefix()`: the name given to `new ParleyServer(port, name)`, or the one a Parley
 server sets, such as `parley.mail.pop3`. Each user is one line:
 
 ```
@@ -401,70 +392,28 @@ Parley's clients can log in to servers that ask for them (XOAUTH2 at Gmail and M
 Parley's servers don't offer them: a CRAM-MD5 server needs every password in plain text, which the hashed
 registries avoid, and an XOAUTH2 server needs something to issue and check tokens.
 
-## Non-blocking (NIO)
+## How a protocol runs
 
-The `us.bringardner.parley.net.nio` package serves many connections from a few selector
-threads instead of a thread per connection. Nothing blocks: input arrives as frames, writes are
-queued.
+`ParleyServer.setProcessorFactory` takes one `IProcessorFactory`. What the factory makes decides how
+the protocol runs.
 
-| | |
-|---|---|
-| `NioServer` | Accepts on a non-blocking channel and hands connections to its `NioReactor`s. An `AbstractCoreServer`, so the usual properties (port, maxConnections, key store...) configure it. Like `BlockingServer` it is an `AbstractNetServer` and implements `Server` (property prefix, port, life cycle, user registry, limits), so code such as `ServerMain.service` takes either one. |
-| `NioClient` | Non-blocking connects (`connect` returns a `CompletableFuture`, or `connectAndWait`). |
-| `INioHandlerFactory` → `INioHandler` | Your protocol: `onConnect`, `onMessage`, `onIdle`, `onDeadline`, `onTooManyLoginFailures`, `onError`, `onClose`. One call at a time per connection. |
-| `IFrameDecoder` | Splits the input: `LineFrameDecoder`, `LengthFieldFrameDecoder`, `RawFrameDecoder`, or your own. A handler can switch decoders between frames. |
-| `INioConnection` | `write`, `closeAfterFlush`, `startTls`, `stopTls`, `pauseReading` / `resumeReading`, the logged in principal, attributes. |
-
-```java
-NioServer server = new NioServer(2222, "echo");
-server.setDecoderFactory(LineFrameDecoder::new);
-server.setHandlerFactory(() -> (connection, frame) ->
-        connection.writeLine("echo " + LineFrameDecoder.toString(frame)));
-server.startAndWait(5000);
-```
-
-Handlers run on the reactor threads, so they must not block; give the server a handler executor
-(`setHandlerExecutor`) when they do (file I/O, password hashing...). TLS uses the same
-`SecureBaseObject` settings as `BlockingServer`: `setSecure(true)` for TLS from the first byte, or
-`connection.startTls()` after a STARTTLS style command. A connection logs in with
-`connection.authenticate(credential)` and checks with `connection.checkPermission(...)`, against the server's
-user registry, with the same login limits as `BlockingServer`: after a refused login the connection holds the reply
-and stops reading for the delay instead of sleeping.
-
-**Time limits.** The idle time (`setMaxIdleTime`) closes connections with no traffic, but any byte
-resets it, so it can't stop a client that sends a frame one byte at a time. `setFrameTimeout(ms)`
-does: once a frame has started it must arrive within that time (for TLS, also each record and the handshake). Time the connection spends waiting on its own handler (reading paused, input buffer full) doesn't count. `loginTimeLimit` closes a
-connection nobody has logged in to in time. For anything else that must happen
-in time whatever the traffic, a handler sets `connection.setDeadline(ms)`;
-`onDeadline` is called when it passes (the default closes the connection) and `clearDeadline()`
-cancels it. Both are checked about once a second.
-
-**A channel you bound yourself.** `setServerChannel(channel)` serves an already bound
-`ServerSocketChannel` (when the caller needs the port before the server runs, or was handed the
-channel) instead of opening one on port / bindAddress; the server closes it when it stops.
-
-For request / response protocols (FTP, SMTP, POP3) the `BlockingServer` is simpler, and with
-virtual threads (Java 21+) it serves many idle sessions just as cheaply.
-
-## Choosing a server
-
-`BlockingServer` and `NioServer` both stay, and they are not made to look alike: how a protocol
-runs on a server is the protocol's choice, and the protocol author picks the one that suits it.
-
-| | `BlockingServer` | `NioServer` |
+| | A processor on a thread of its own | An event processor |
 |---|---|---|
-| Threads | one per session (virtual threads where `virtualThreads` allows) | a few reactor threads for all connections |
-| The protocol is | a processor that runs a session loop: read a request, reply, repeat | a handler called for each frame, one call at a time per connection |
-| Waiting | the processor's thread waits, so code reads top to bottom | a handler must not block (give the server a handler executor when it must) |
-| Fits | protocols that take turns (FTP, SMTP, POP3 and IMAP run on it) | protocols where both ends send at any time, many channels share one connection, or very many connections sit idle (SSH, DNS over TCP, DAP) |
+| The processor is | any `IProcessor`, usually an `AbstractCommandProcessor` | one that is also a parley-core `HubProcessor`, usually an `AbstractEventProcessor` |
+| Threads | one per session (virtual threads where Java has them) | none of its own: the hub calls it as things happen |
+| The protocol is | a session loop: read a request, reply, repeat | `onMessage`, `onIdle`, `onClose` and so on, one call at a time per connection |
+| Waiting | the thread waits, so code reads top to bottom | a call should not block for long |
+| Fits | protocols that take turns (FTP, SMTP, POP3, IMAP) | protocols where both ends send at any time, many channels share one connection, or very many connections sit idle |
 
-What they share is the `Server` interface and `AbstractNetServer`: the settings and their property
-names, the user registry and login limits, TLS settings, the connection limits, the session log
-lines, `ServerMain` and JMX. Code that holds a `Server` doesn't need to know which one it has.
+Protocol code written for `nio.INioHandler` and `nio.INioConnection` runs on the hub through
+`server.HubNioConnection` (the SSH and NFS servers do this). `nio.IFrameDecoder` splits the input into
+frames: `LineFrameDecoder`, `LengthFieldFrameDecoder`, `RawFrameDecoder`, or your own.
 
-A server is limited by its connections: both refuse a connection past `maxConnections` (1000 unless
-you set it, 0 for no limit). Threads a protocol starts itself (a transfer, a handler executor) are
-not counted: bound them where they are made.
+A client that needs events rather than a blocking `CommandClient` uses parley-core's `Hubs`.
+
+A server is limited by its connections: it refuses a connection past `maxConnections` (1000 unless
+you set it, 0 for no limit). Threads a protocol starts itself (a transfer, say) are not counted: bound
+them where they are made.
 
 How a protocol finds its commands is a second choice, separate from this one (command objects, as in
 `parley-ftp`, or a switch in a handler, as in `parley-irc`): see [Command dispatch](docs/command-dispatch.md).
@@ -483,17 +432,16 @@ for every session, whatever the protocol:
 [Pop3Server-4127] Disconnected (client closed the connection) after 264ms
 ```
 
-- `BlockingServer` (a thread per session) sets the ID on the session's thread.
-- The NIO server sets it for each call into a connection's handler and clears it afterwards: one
-  thread serves many connections there. What the connection itself logs between calls carries the
-  ID too.
+- A processor on a thread of its own has the ID set on that thread.
+- An event processor has it set for each call and cleared afterwards: one thread serves many
+  connections there.
 - Work a protocol hands to a thread of its own doesn't carry the ID unless the task is wrapped:
   `executor.execute(LogContext.wrap(task))`.
 - The disconnect line says why: `client quit` (the protocol's QUIT or LOGOUT), `idle`, `login time limit`, `server stopping`, `client closed the
   connection`, `connection lost`, `too many failed logins`, `TLS handshake failed`, or `session
   ended` when the protocol ended it. A protocol can give its own reason with
   `AbstractProcessor.setCloseReason`.
-- `BlockingServer.getSessionId(processor)` and `NioConnection.getSessionId()` return the ID.
+- `processor.getSession().getSessionId()` returns the ID.
 
 ## Upstream servers and fatal errors
 
@@ -609,23 +557,19 @@ JMX management, one server never stopping another), see parley-mail-admin.
 | Setting | Default | Where |
 |---|---|---|
 | Server read time-out | 60 s | `socketTimeout` property or `setSocketTimeout(ms)`, 0 = none |
-| Idle connections closed after | 24 h | `BlockingServer.setMaxIdleConnection(ms)` or the `maxIdleTime` property (a duration, `30m`), 0 = never; a session of the session loop checks it itself every second and says goodbye with `replyClosing(IDLE)`; the admin check (every 5 min) closes other processors, and a session stuck in a command |
-| Maximum concurrent clients | 1000 | `setMaxConnections(n)` or the `maxConnections` property (`BlockingServer` and `NioServer`), 0 = no limit; `setServerBusyMessage("421 ...")` tells a refused client. A server without a limit can be run out of threads or memory by a flood of connections |
-| Connections per client address | unlimited | `setMaxConnectionsPerClient(n)` or the `maxConnectionsPerClient` property (`BlockingServer` and `NioServer`) |
+| Idle connections closed after | 24 h | `ParleyServer.setMaxIdleTime(ms)` or the `maxIdleTime` property (a duration, `30m`), 0 = never; the session says goodbye with `replyClosing(IDLE)`, and a session stuck in a command is closed |
+| Maximum concurrent clients | 1000 | `setMaxConnections(n)` or the `maxConnections` property, 0 = no limit; `setServerBusyMessage("421 ...")` tells a refused client. A server without a limit can be run out of threads or memory by a flood of connections |
+| Connections per client address | unlimited | `setMaxConnectionsPerClient(n)` or the `maxConnectionsPerClient` property |
 | Client addresses allowed | everyone | `setAllowedClients("127.0.0.1 10.0.0.0/8")` or the `allowedClients` property; others are closed at once |
-| NIO frame time limit | none | `NioServer.setFrameTimeout(ms)` or the `frameTimeout` property (a duration, `30s`): a frame must arrive within this once it has started |
-| NIO idle connections closed after | 24 h | `NioServer.setMaxIdleTime(ms)` or the `maxIdleTime` property (a duration, `30m`), 0 = never; the handler's `onIdle` closes it by default |
-| Longest line a client may send | 64 KB | `setMaxLineLength(bytes)` or the `maxLineLength` property, 0 = no limit; a longer line ends the session (`BlockingServer` applies it to each connection; a `NioServer` protocol gives `getMaxLineLength()` to its `LineFrameDecoder`) |
-| NIO reactor threads | processors, 1 to 4 | `NioServer.setReactorCount(n)` or the `reactorCount` property; applies from the next start |
-| NIO input buffer | 8 KiB, growing to 1 MiB | `NioServer.setInitialInputBuffer(bytes)`, `setMaxInputBuffer(bytes)` or the `initialInputBuffer` and `maxInputBuffer` properties; the largest must hold the largest frame |
-| NIO socket buffers (SO_RCVBUF, SO_SNDBUF) | the OS's | `NioServer.setReceiveBufferSize(bytes)`, `setSendBufferSize(bytes)` or the `receiveBufferSize` and `sendBufferSize` properties |
+| Longest line a client may send | 64 KB | `setMaxLineLength(bytes)` or the `maxLineLength` property, 0 = no limit; a longer line ends the session (a protocol with its own decoder gives it `getMaxLineLength()`) |
+| Socket buffers (SO_RCVBUF, SO_SNDBUF) | the OS's | `ParleyServer.setReceiveBufferSize(bytes)`, `setSendBufferSize(bytes)` or the `receiveBufferSize` and `sendBufferSize` properties |
 | Longest line | 64 KiB | `Connection.setDefaultMaxLineLength(n)` or `setMaxLineLength(n)`, 0 = none |
 | Client read time-out | 5 min | `client.setTimeout(ms)`, `Client.setDefaultReadTimeout(ms)`, or the `readTimeout` property (a duration, `5m`) |
 | Client connect time-out | 30 s | `client.setConnectTimeout(ms)` or the `connectTimeout` property (a duration, `30s`) |
-| TCP_NODELAY | on | `setTcpNoDelay(false)` on `BlockingServer` or `Client` |
-| SO_REUSEADDR | on | `setReuseAddress(false)` or the `reuseAddress` property (`BlockingServer` and `NioServer`) |
-| Listen address | every address | `setBindAddr(address)` or the `bindAddress` property (`BlockingServer` and `NioServer`) |
-| Failed logins before the connection is closed | 3 | `setMaxLoginAttempts(n)` or the `maxLoginAttempts` property (`BlockingServer` and `NioServer`) |
+| TCP_NODELAY | on | `setTcpNoDelay(false)` on `ParleyServer` or `Client` |
+| SO_REUSEADDR | on | `setReuseAddress(false)` or the `reuseAddress` property |
+| Listen address | every address | `setBindAddr(address)` or the `bindAddress` property |
+| Failed logins before the connection is closed | 3 | `setMaxLoginAttempts(n)` or the `maxLoginAttempts` property |
 | Failed logins from one address, over all its connections, that ban it | 10 (0 = never) | `setLoginBanFailures(n)` or `loginBanFailures` |
 | How long a failed login counts towards a ban | 10m | `setLoginBanWindow(ms)` or `loginBanWindow` |
 | How long a banned address is refused | 15m | `setLoginBanTime(ms)` or `loginBanTime` |
@@ -636,7 +580,7 @@ JMX management, one server never stopping another), see parley-mail-admin.
 
 Each property name in the table is read with the object's property prefix in front of it
 (`propertyName(name)` in `parley-core`'s `BaseObject`): `<prefix>.<name>`, where the prefix is the name given
-to `new BlockingServer(port, name)`, the one a Parley server sets (such as `parley.mail.pop3`), or else the fully
+to `new ParleyServer(port, name)`, the one a Parley server sets (such as `parley.mail.pop3`), or else the fully
 qualified class name. `getProperty` looks that full name up as a system property, then in class-named
 `.properties` files on the class path.
 

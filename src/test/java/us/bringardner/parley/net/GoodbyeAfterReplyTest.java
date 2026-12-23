@@ -19,7 +19,7 @@ import java.util.concurrent.locks.ReentrantLock;
 
 import org.junit.jupiter.api.Test;
 
-import us.bringardner.parley.net.ServerTestSupport.TestServer;
+import us.bringardner.parley.net.server.ParleyServer;
 import us.bringardner.parley.net.server.AbstractCommandProcessor;
 import us.bringardner.parley.net.server.CloseReason;
 import us.bringardner.parley.net.server.ICommand;
@@ -52,9 +52,7 @@ public class GoodbyeAfterReplyTest {
 				}
 			}
 		}));
-		TestServer svr = new TestServer("GoodbyeServer");
-		svr.setAcceptTimeout(200);
-		svr.setConnectionFactory(socket -> new Connection(socket, true));
+		ParleyServer svr = new ParleyServer(0, "GoodbyeServer");
 		svr.setProcessorFactory(() -> new AbstractCommandProcessor() {
 			private static final long serialVersionUID = 1L;
 

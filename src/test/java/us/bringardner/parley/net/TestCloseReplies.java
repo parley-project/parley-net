@@ -11,7 +11,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 import us.bringardner.parley.logging.testing.ErrorsExpected;
-import us.bringardner.parley.net.ServerTestSupport.TestServer;
+import us.bringardner.parley.net.server.ParleyServer;
 import us.bringardner.parley.net.client.CommandClient;
 import us.bringardner.parley.net.server.AbstractCommandProcessor;
 import us.bringardner.parley.net.server.CloseReason;
@@ -26,9 +26,9 @@ import us.bringardner.parley.net.server.IRequestContext;
 public class TestCloseReplies {
 
 	/** A server whose sessions answer a failed command with 451 and say goodbye with 421 */
-	private static TestServer server(String name, boolean replies) {
+	private static ParleyServer server(String name, boolean replies) {
 		final Map<String, ICommand> commands = ServerTestSupport.standardCommands();
-		TestServer svr = ServerTestSupport.create(name, commands, null);
+		ParleyServer svr = ServerTestSupport.create(name, commands, null);
 		if( replies ) {
 			svr.setProcessorFactory(() -> new AbstractCommandProcessor() {
 				private static final long serialVersionUID = 1L;
@@ -63,7 +63,7 @@ public class TestCloseReplies {
 		return svr;
 	}
 
-	private static TestServer started(String name, boolean replies) {
+	private static ParleyServer started(String name, boolean replies) {
 		return ServerTestSupport.start(server(name, replies));
 	}
 
@@ -78,7 +78,7 @@ public class TestCloseReplies {
 	@ErrorsExpected
 	@Test
 	public void aFailedCommandGetsTheProtocolsReply() throws Exception {
-		TestServer svr = started("FailedServer", true);
+		ParleyServer svr = started("FailedServer", true);
 		try (CommandClient client = ServerTestSupport.connect(svr)) {
 			us.bringardner.parley.net.client.ICommandResponse failed = client.executeCommand(ServerTestSupport.FAIL);
 			assertEquals(451, failed.getResponseCode());
@@ -93,15 +93,14 @@ public class TestCloseReplies {
 	@ErrorsExpected
 	@Test
 	public void theDefaultsAreUnchanged() throws Exception {
-		TestServer svr = started("DefaultServer", false);
+		ParleyServer svr = started("DefaultServer", false);
 		try (CommandClient client = ServerTestSupport.connect(svr)) {
 			us.bringardner.parley.net.client.ICommandResponse failed = client.executeCommand(ServerTestSupport.FAIL);
 			assertEquals(500, failed.getResponseCode());
 			assertFalse(failed.getResponseText().contains(ServerTestSupport.FAIL_DETAIL), failed.getResponseText());
 			assertTrue(client.executeCommand(ServerTestSupport.ECHO, new String[] { "hi" }).isPositive());
-			svr.setMaxIdleConnection(50);
+			svr.setMaxIdleTime(50);
 			Thread.sleep(200);
-			svr.runAdmin();
 			// no goodbye: just closed
 			assertNull(readOrNull(client), "closed without a reply");
 		} finally {
@@ -112,15 +111,14 @@ public class TestCloseReplies {
 	@ErrorsExpected
 	@Test
 	public void anIdleSessionIsToldWhy() throws Exception {
-		TestServer svr = started("IdleGoodbyeServer", true);
+		ParleyServer svr = started("IdleGoodbyeServer", true);
 		try (CommandClient client = ServerTestSupport.connect(svr)) {
 			assertTrue(client.executeCommand(ServerTestSupport.ECHO, new String[] { "hi" }).isPositive());
-			svr.setMaxIdleConnection(50);
+			svr.setMaxIdleTime(50);
 			Thread.sleep(200);
-			svr.runAdmin();
 			assertEquals("421 closing: IDLE", readOrNull(client));
 			assertNull(readOrNull(client), "then closed");
-			ServerTestSupport.waitFor(() -> svr.getActiveClients().isEmpty(), 5000, "idle client not removed");
+			ServerTestSupport.waitFor(() -> svr.getConnectionCount() == 0, 5000, "idle client not removed");
 		} finally {
 			ServerTestSupport.stop(svr);
 		}
@@ -129,7 +127,7 @@ public class TestCloseReplies {
 	@ErrorsExpected
 	@Test
 	public void noLoginInTimeIsToldWhy() throws Exception {
-		TestServer svr = server("LoginGoodbyeServer", true);
+		ParleyServer svr = server("LoginGoodbyeServer", true);
 		svr.setUserRegistry(ServerTestSupport.registry("bob, bobpw, Secret"));
 		svr.setLoginTimeLimit(300);
 		ServerTestSupport.start(svr);
@@ -144,7 +142,7 @@ public class TestCloseReplies {
 	@ErrorsExpected
 	@Test
 	public void stoppingTheServerSaysGoodbyeToEverySession() throws Exception {
-		TestServer svr = started("StopGoodbyeServer", true);
+		ParleyServer svr = started("StopGoodbyeServer", true);
 		try (CommandClient a = ServerTestSupport.connect(svr); CommandClient b = ServerTestSupport.connect(svr)) {
 			assertTrue(a.executeCommand(ServerTestSupport.ECHO, new String[] { "a" }).isPositive());
 			assertTrue(b.executeCommand(ServerTestSupport.ECHO, new String[] { "b" }).isPositive());

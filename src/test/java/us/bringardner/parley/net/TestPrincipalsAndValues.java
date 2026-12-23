@@ -18,7 +18,7 @@ import us.bringardner.parley.iam.ParleyPrincipal;
 import us.bringardner.parley.iam.Requester;
 import us.bringardner.parley.iam.permission.BasicParleyPermission;
 import us.bringardner.parley.net.server.FileUserRegistry;
-import us.bringardner.parley.net.server.BlockingServer;
+import us.bringardner.parley.net.server.ParleyServer;
 
 /**
  * Server runtime values, and logging in and authorizing through a server.
@@ -46,33 +46,9 @@ public class TestPrincipalsAndValues {
 	private static final ParleyPermission B = new BasicParleyPermission("B", null);
 
 	@Test
-	public void testRuntimeValues() {
-		BlockingServer svr = new BlockingServer(0, "ValuesServer");
-		svr.setRuntimeValue("a", 1);
-		assertEquals(1, svr.getRuntimeValue("a"));
-		svr.setRuntimeValue("a", null);
-		assertNull(svr.getRuntimeValue("a"), "a null value removes the entry");
-		svr.setRuntimeValue(null, 1);
-		assertNull(svr.getRuntimeValue(null));
-		assertNull(svr.removeRuntimeValue(null));
-
-		Map<String, Object> values = new HashMap<>();
-		values.put("b", 2);
-		values.put("c", null);
-		svr.setRuntimeValues(values);
-		assertEquals(2, svr.getRuntimeValue("b"));
-		assertNull(svr.getRuntimeValue("c"));
-		assertEquals(2, svr.removeRuntimeValue("b"));
-		assertTrue(svr.getRuntimeValues().isEmpty());
-
-		svr.setRuntimeValues(null);
-		assertNotNull(svr.getRuntimeValues());
-	}
-
-	@Test
 	public void testAuthenticateAndAuthorize() {
 		String hash = FileUserRegistry.hashPassword("pw".toCharArray());
-		BlockingServer svr = new BlockingServer(0, "AuthServer");
+		ParleyServer svr = new ParleyServer(0, "AuthServer");
 		svr.setUserRegistry(ServerTestSupport.registry("hashed, " + hash + ", A", "plain, plainpw, B"));
 
 		AuthenticationResult in = ServerTestSupport.login(svr, "hashed", "pw");
@@ -95,7 +71,7 @@ public class TestPrincipalsAndValues {
 
 	@Test
 	public void testNoUserRegistry() {
-		BlockingServer svr = new BlockingServer(0, "NoAclServer-" + System.nanoTime());
+		ParleyServer svr = new ParleyServer(0, "NoAclServer-" + System.nanoTime());
 		// rule 9: using a part that needs a registry with none is an error naming the setting
 		IllegalStateException login = assertThrows(IllegalStateException.class,
 				() -> ServerTestSupport.login(svr, "anyone", "pw"));

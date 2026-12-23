@@ -8,7 +8,7 @@ import us.bringardner.parley.core.hub.HubListener;
 /**
  * A port a {@link ParleyServer} listens on: what the server was told to open (name, port, address, TLS, limit,
  * whether the server can run without it, whether logins on it need TLS) and, while it is open, the hub's listener for it.
- * The settings are read like {@link us.bringardner.parley.net.nio.NioListener}'s: a value set in code, else the
+ * Each setting is a value set in code, else the
  * property {@code listener.<name>.optional}, {@code .maxConnections}, {@code .retryInterval} or {@code .requireTls}.
  */
 public class ParleyListener {

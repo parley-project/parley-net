@@ -1,6 +1,7 @@
 package us.bringardner.parley.net;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -22,11 +23,10 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import us.bringardner.parley.logging.testing.ErrorsExpected;
-import us.bringardner.parley.net.ServerTestSupport.TestServer;
+import us.bringardner.parley.net.server.ParleyServer;
 import us.bringardner.parley.net.client.CommandClient;
 import us.bringardner.parley.net.client.ICommandResponse;
 import us.bringardner.parley.net.server.ICommand;
-import us.bringardner.parley.net.server.BlockingServer;
 
 /**
  * A server that is TLS from the first byte (setSecure(true)), configured from a key store,
@@ -53,14 +53,14 @@ import us.bringardner.parley.net.server.BlockingServer;
 public class TestImplicitTls {
 
 	private static final String IS_SECURE = "IsSecure";
-	private static TestServer svr;
+	private static ParleyServer svr;
 
 	/** A secure server using the test key store, not started. */
-	private static TestServer secureServer(String name, String keyStore, String password) {
+	private static ParleyServer secureServer(String name, String keyStore, String password) {
 		Map<String, ICommand> commands = ServerTestSupport.standardCommands();
 		commands.put(IS_SECURE, ServerTestSupport.command(IS_SECURE, false,
 				(p, c) -> p.reply(IGenericResponseCode.REPLY_200_GENERIC_OK, "" + p.getConnection().isSecure())));
-		TestServer ret = ServerTestSupport.create(name, commands, null);
+		ParleyServer ret = ServerTestSupport.create(name, commands, null);
 		ret.setSecure(true);
 		ret.setKeyStoreType("PKCS12");
 		ret.setKeyStoreFileName(keyStore);
@@ -104,17 +104,22 @@ public class TestImplicitTls {
 		}
 	}
 
+	private static String readOrNull(CommandClient client) {
+		try {
+			return client.readLine();
+		} catch (IOException e) {
+			return null;
+		}
+	}
+
 	@ErrorsExpected
 	@Test
 	public void testStartTlsRefusedOnSecureConnection() throws Exception {
 		try (CommandClient client = tlsClient("localhost")) {
 			assertTrue(client.connect());
-			// The command replies 220, then the server refuses to nest TLS and reports an error
+			// The command replies 220, then the server refuses to nest TLS and ends the session
 			assertEquals(220, client.executeCommand(ServerTestSupport.START_TLS).getResponseCode());
-			String next = client.readLine();
-			assertTrue(next != null && next.startsWith("500"), "expected a 500 reply, got " + next);
-			// and the TLS session is still usable
-			assertTrue(client.executeCommand(ServerTestSupport.ECHO, "ok").isPositive());
+			assertNull(readOrNull(client), "closed rather than nesting TLS");
 		}
 	}
 
@@ -142,7 +147,7 @@ public class TestImplicitTls {
 	@ErrorsExpected
 	@Test
 	public void testWrongPasswordFailsStart() {
-		TestServer bad = secureServer("BadPasswordServer", ServerTestSupport.KEYSTORE, "wrong password");
+		ParleyServer bad = secureServer("BadPasswordServer", ServerTestSupport.KEYSTORE, "wrong password");
 		try {
 			IOException e = assertThrows(IOException.class, () -> bad.startAndWait(5000));
 			assertNotNull(bad.getStartupError());
@@ -155,7 +160,7 @@ public class TestImplicitTls {
 
 	@Test
 	public void testMissingKeyStoreFailsStart() {
-		TestServer bad = secureServer("MissingKeyStoreServer", "/no-such-keystore.p12", "changeit");
+		ParleyServer bad = secureServer("MissingKeyStoreServer", "/no-such-keystore.p12", "changeit");
 		try {
 			assertThrows(IOException.class, () -> bad.startAndWait(5000));
 			assertNotNull(bad.getStartupError());
@@ -167,7 +172,7 @@ public class TestImplicitTls {
 	@ErrorsExpected
 	@Test
 	public void testMissingFactoriesFailStart() {
-		BlockingServer bad = new BlockingServer(0, "NoFactoriesServer");
+		ParleyServer bad = new ParleyServer(0, "NoFactoriesServer");
 		IOException e = assertThrows(IOException.class, () -> bad.startAndWait(5000));
 		assertTrue(e.getMessage().contains("factory"), e.getMessage());
 	}
@@ -180,7 +185,7 @@ public class TestImplicitTls {
 		assertSame(SocketFactory.getDefault(), svr.getSocketFactory(false));
 
 		// A misconfigured server fails loudly instead of returning null
-		TestServer bad = secureServer("BadFactoryServer", "/no-such-keystore.p12", "changeit");
+		ParleyServer bad = secureServer("BadFactoryServer", "/no-such-keystore.p12", "changeit");
 		assertThrows(IllegalStateException.class, () -> bad.getServerSocketFactory(true));
 		assertThrows(IllegalStateException.class, () -> bad.getSocketFactory(true));
 	}

@@ -46,8 +46,7 @@ public interface LoginSession {
 
 	/**
 	 * @return the server this session belongs to; {@link us.bringardner.parley.net.IProcessor}
-	 * narrows it to {@link Server} and {@link us.bringardner.parley.net.nio.INioConnection} to
-	 * {@link us.bringardner.parley.net.nio.NioServer}
+	 * narrows it to {@link Server} ({@link us.bringardner.parley.net.nio.INioConnection} has none: null)
 	 * @since 2.0.0
 	 */
 	Server getServer();

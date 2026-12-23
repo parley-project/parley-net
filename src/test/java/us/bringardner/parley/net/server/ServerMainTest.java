@@ -28,12 +28,11 @@ import us.bringardner.parley.iam.AuthorizationResult;
 import us.bringardner.parley.iam.ParleyPermission;
 import us.bringardner.parley.iam.ProtectedResource;
 import us.bringardner.parley.net.TestFiles;
-import us.bringardner.parley.net.nio.NioServer;
 
 /**
  * ServerMain: the settings (the file, the command line winning), and a process run by
  * {@link ServerMain#run} ({@link #main(String[])}): it stays up, stops on SIGTERM, and exits with 1
- * when a server can't start. Its two servers are a Server and a NioServer, both an {@link AbstractNetServer}.
+ * when a server can't start. Its servers are {@link AbstractNetServer}s.
  */
 public class ServerMainTest {
 
@@ -88,8 +87,8 @@ public class ServerMainTest {
 	// ------------------------------------------------------------------ the process
 
 	/** A server that accepts connections (and does nothing with them) */
-	private static BlockingServer server(int port, String name) {
-		BlockingServer s = new BlockingServer(port, name) {
+	private static ParleyServer server(int port, String name) {
+		ParleyServer s = new ParleyServer(port, name) {
 			@Override
 			protected String getSettingsFileName() {
 				return "parley-test.properties";
@@ -100,7 +99,6 @@ public class ServerMainTest {
 				return "test.sm.configFile";
 			}
 		};
-		s.setConnectionFactory(socket -> new us.bringardner.parley.net.Connection(socket, true));
 		s.setProcessorFactory(() -> new AbstractCommandProcessor() {
 			private static final long serialVersionUID = 1L;
 
@@ -122,31 +120,14 @@ public class ServerMainTest {
 		return s;
 	}
 
-	/** A non-blocking server that accepts connections (and does nothing with them) */
-	private static NioServer nioServer(int port, String name) {
-		NioServer s = new NioServer(port, name) {
-			@Override
-			protected String getSettingsFileName() {
-				return "parley-test.properties";
-			}
-
-			@Override
-			protected String getSettingsFileProperty() {
-				return "test.sm.configFile";
-			}
-		};
-		s.setHandlerFactory(() -> (connection, frame) -> { });
-		return s;
-	}
-
 	/**
 	 * Two servers, on the ports test.sm.port1 and test.sm.port2: a thread-per-connection Server and
-	 * a NioServer, both run through {@link ServerMain#service(AbstractNetServer, String)}
+	 * two servers, both run through {@link ServerMain#service(AbstractNetServer, String)}
 	 */
 	public static void main(String[] args) throws Exception {
 		ServerMain.run("TestServer", args, () -> {
-			BlockingServer one = server(0, "one");
-			NioServer two = nioServer(0, "two");
+			ParleyServer one = server(0, "one");
+			ParleyServer two = server(0, "two");
 			if (Boolean.getBoolean("test.sm.stopByThemselves")) {
 				// both stop a moment after starting, as a server that fails while running would
 				Thread t = new Thread(() -> {

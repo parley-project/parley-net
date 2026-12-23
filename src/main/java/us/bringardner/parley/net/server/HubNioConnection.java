@@ -47,7 +47,6 @@ import us.bringardner.parley.net.nio.FrameHubDecoder;
 import us.bringardner.parley.net.nio.IFrameDecoder;
 import us.bringardner.parley.net.nio.INioConnection;
 import us.bringardner.parley.net.nio.INioHandler;
-import us.bringardner.parley.net.nio.NioServer;
 
 /**
  * A hub connection as an {@link INioConnection}, for protocol code that is written to one (an {@link INioHandler}).
@@ -56,9 +55,9 @@ import us.bringardner.parley.net.nio.NioServer;
  * {@link #setDecoder}, so the processor's messages are the frames (and {@link FrameHubDecoder#NOTHING}, to ignore).
  * <p>
  * It is also used for a connection a client opened, which has no processor: {@link #isClientMode} is true, there is no
- * one to log in to and every permission is denied, as on a {@code NioClient} connection.
+ * one to log in to and every permission is denied, as on any client connection.
  * <p>
- * There is no {@link NioServer} ({@link #getServer} returns null), and TLS can't be started or stopped through it.
+ * TLS can't be started or stopped through it.
  *
  * @author Tony Bringardner
  */
@@ -130,12 +129,6 @@ public class HubNioConnection implements INioConnection {
 	@Override
 	public boolean isClientMode() {
 		return processor == null;
-	}
-
-	/** @return null: there is no NioServer. {@link #checkPermission} and the logins ask the processor */
-	@Override
-	public NioServer getServer() {
-		return null;
 	}
 
 	@Override

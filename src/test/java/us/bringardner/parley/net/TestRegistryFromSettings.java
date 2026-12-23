@@ -19,7 +19,7 @@ import org.junit.jupiter.api.io.TempDir;
 import us.bringardner.parley.iam.UserRegistry;
 import us.bringardner.parley.logging.testing.ErrorsExpected;
 import us.bringardner.parley.net.server.AbstractNetServer;
-import us.bringardner.parley.net.server.BlockingServer;
+import us.bringardner.parley.net.server.ParleyServer;
 import us.bringardner.parley.net.server.FileUserRegistry;
 import us.bringardner.parley.net.server.PropertiesUserRegistry;
 
@@ -35,7 +35,7 @@ public class TestRegistryFromSettings {
 	private static final String FILE = NAME + "." + FileUserRegistry.PROPERTY_FILE;
 
 	/** A server that shows what its start would find, without opening a port */
-	private static class Probe extends BlockingServer {
+	private static class Probe extends ParleyServer {
 		Probe() {
 			super(0, NAME);
 		}

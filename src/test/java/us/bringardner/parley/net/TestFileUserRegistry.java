@@ -24,7 +24,7 @@ import us.bringardner.parley.iam.Requester;
 import us.bringardner.parley.iam.UserRegistry;
 import us.bringardner.parley.iam.permission.BasicParleyPermission;
 import us.bringardner.parley.net.server.FileUserRegistry;
-import us.bringardner.parley.net.server.BlockingServer;
+import us.bringardner.parley.net.server.ParleyServer;
 import us.bringardner.parley.net.server.Server;
 import us.bringardner.parley.net.server.PropertiesUserRegistry;
 
@@ -174,7 +174,7 @@ public class TestFileUserRegistry {
 		};
 		assertEquals(Arrays.asList("Read", "smtp.send"), ServerTestSupport.names(registry.findPermissions(nobody, tony, file)), "server-wide permissions hold on a resource");
 
-		BlockingServer svr = new BlockingServer(0, "PermServer-" + System.nanoTime());
+		ParleyServer svr = new ParleyServer(0, "PermServer-" + System.nanoTime());
 		svr.setUserRegistry(registry);
 		AuthenticationResult in = ServerTestSupport.login(svr, "tony", "pw");
 		Requester tonyIn = nobody.loggedIn(in);
@@ -229,7 +229,7 @@ public class TestFileUserRegistry {
 	}
 
 	private void validateRegistry(String serverName, Class<?> expected) throws Exception {
-		BlockingServer svr = new BlockingServer(1000, serverName);
+		ParleyServer svr = new ParleyServer(1000, serverName);
 		TestLogging.setLevel(svr, System.Logger.Level.WARNING);
 		UserRegistry registry = svr.getUserRegistry();
 		assertNotNull(registry, "the registry was not found");

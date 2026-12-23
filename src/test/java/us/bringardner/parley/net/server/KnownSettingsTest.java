@@ -25,7 +25,6 @@ import us.bringardner.parley.core.BaseObject;
 import us.bringardner.parley.files.FileSource;
 import us.bringardner.parley.files.FileSourceFactory;
 import us.bringardner.parley.net.TestFiles;
-import us.bringardner.parley.net.nio.NioServer;
 
 /**
  * To-Do 2.16: the lists of known settings, the start-up warning for a setting nothing reads, and
@@ -126,8 +125,20 @@ public class KnownSettingsTest {
 		nio.putAll(saved);
 		System.setProperties(nio);
 		try {
-			NioServer n = new NioServer(0, "parley.example");
-			n.setHandlerFactory(() -> (connection, frame) -> { });
+			ParleyServer n = new ParleyServer(0, "parley.example");
+			n.setProcessorFactory(() -> new AbstractCommandProcessor() {
+				private static final long serialVersionUID = 1L;
+
+				@Override
+				public String translateResponseCode(int code) {
+					return "" + code;
+				}
+
+				@Override
+				public ICommandFactory getCommandFactory() {
+					return context -> null;
+				}
+			});
 			n.startAndWait(5000);
 			try (Socket s = new Socket("localhost", n.getLocalPort())) {
 				s.getOutputStream().write("x\n".getBytes(StandardCharsets.US_ASCII));

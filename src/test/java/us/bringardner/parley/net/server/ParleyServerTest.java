@@ -29,7 +29,7 @@ import us.bringardner.parley.net.IConnection;
 import us.bringardner.parley.net.ServerTestSupport;
 
 /**
- * ParleyServer: the same behaviour NioServer has for listeners, admission, the login limits and the idle time,
+ * ParleyServer: the behaviour of listeners, admission, the login limits and the idle time,
  * on a hub. The processor is a line protocol (LOGIN, ECHO, STREAM).
  */
 public class ParleyServerTest {

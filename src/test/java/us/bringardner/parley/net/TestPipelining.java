@@ -12,7 +12,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
-import us.bringardner.parley.net.ServerTestSupport.TestServer;
+import us.bringardner.parley.net.server.ParleyServer;
 import us.bringardner.parley.net.client.CommandClient;
 import us.bringardner.parley.net.client.ICommandResponse;
 
@@ -38,7 +38,7 @@ import us.bringardner.parley.net.client.ICommandResponse;
  */
 public class TestPipelining {
 
-	private static TestServer svr;
+	private static ParleyServer svr;
 
 	@BeforeAll
 	public static void startServer() {

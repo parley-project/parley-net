@@ -47,7 +47,7 @@ import us.bringardner.parley.io.IoUtils;
  * The hub that moves bytes over SocketChannels. It is the one place that knows about sockets, channels, selectors and
  * SSLEngines: the connections it makes are {@link ChannelConnection}s, and nothing else is handed out.
  * <p>
- * It is made from the parts NioServer is made from, used in place so the servers that still use them don't change: a
+ * It is made from these parts: a
  * {@link NioReactor} reads and writes, {@link NioConnection} does framing-free byte moving, TLS and compression, and
  * {@link TlsLayer} makes the engines. An acceptor thread (one selector for all the hub's listeners) accepts connections.
  * Processors run on a pool of the hub's own, so a processor that blocks (reading its input stream) never holds up the
@@ -463,7 +463,7 @@ public class ChannelHub extends BaseObject implements Hub {
 		if (implicitTls) {
 			c.planImplicitTls();
 		}
-		NioConnection nio = new NioConnection(sc, reactor(), null, c.handler(), new RawFrameDecoder(), null,
+		NioConnection nio = new NioConnection(sc, reactor(), c.handler(), new RawFrameDecoder(), null,
 				NioConnection.DEFAULT_INITIAL_INPUT_BUFFER, NioConnection.DEFAULT_MAX_INPUT_BUFFER, 0,
 				connection -> c.createEngine(), implicitTls);
 		nio.setReadGrowthLimit(MAX_READ_BUFFER);

@@ -12,7 +12,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import us.bringardner.parley.logging.testing.ErrorsExpected;
-import us.bringardner.parley.net.ServerTestSupport.TestServer;
+import us.bringardner.parley.net.server.ParleyServer;
 import us.bringardner.parley.net.client.CommandClient;
 import us.bringardner.parley.net.client.ICommandResponse;
 
@@ -38,7 +38,7 @@ import us.bringardner.parley.net.client.ICommandResponse;
  */
 public class TestSessions {
 
-	private static TestServer svr;
+	private static ParleyServer svr;
 
 	@BeforeAll
 	public static void startServer() {
@@ -129,22 +129,9 @@ public class TestSessions {
 	public void testDisconnectRemovesClient() throws Exception {
 		CommandClient client = ServerTestSupport.connect(svr);
 		assertEcho(client);
-		ServerTestSupport.waitFor(() -> !svr.getActiveClients().isEmpty(), 2000, "client was not registered");
+		ServerTestSupport.waitFor(() -> svr.getConnectionCount() != 0, 2000, "client was not registered");
 		client.close();
-		ServerTestSupport.waitFor(() -> svr.getActiveClients().isEmpty(), 5000, "server did not remove the closed client");
-	}
-
-	@Test
-	public void testGreetingSentFirst() throws Exception {
-		TestServer greeter = ServerTestSupport.create("GreetingServer", ServerTestSupport.standardCommands(), null);
-		greeter.setServerGreeting("220 welcome");
-		ServerTestSupport.start(greeter);
-		try (CommandClient client = ServerTestSupport.connect(greeter)) {
-			assertEquals("220 welcome", client.readLine());
-			assertEcho(client);
-		} finally {
-			ServerTestSupport.stop(greeter);
-		}
+		ServerTestSupport.waitFor(() -> svr.getConnectionCount() == 0, 5000, "server did not remove the closed client");
 	}
 
 	@Test

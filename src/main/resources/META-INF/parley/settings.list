@@ -15,9 +15,7 @@ parley.net.lock.provider
 # clients: the file of approved server certificates (DynamicTrustManager)
 parley.net.client.trustFile
 
-# Every server's, under its prefix (Server, NioServer, IBaseServer, FileUserRegistry)
-<server>.frameTimeout
-<server>.tlsShutdownTimeout
+# Every server's, under its prefix (Server, ParleyServer, FileUserRegistry)
 <server>.dataStore
 <server>.maxIdleTime
 <server>.maxLineLength
@@ -28,17 +26,13 @@ parley.net.client.trustFile
 <server>.loginRequired
 <server>.requireTls
 <server>.reuseAddress
-<server>.reactorCount
 <server>.listeners
 <server>.listener.*.maxConnections
 <server>.listener.*.optional
 <server>.listenerRetryInterval
 <server>.listener.*.retryInterval
-<server>.initialInputBuffer
-<server>.maxInputBuffer
 <server>.receiveBufferSize
 <server>.sendBufferSize
-<server>.virtualThreads
 <server>.authenticationProvider
 <server>.file
 parley.manager.dataStore

@@ -9,7 +9,7 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
-import us.bringardner.parley.net.ServerTestSupport.TestServer;
+import us.bringardner.parley.net.server.ParleyServer;
 import us.bringardner.parley.net.client.CommandClient;
 import us.bringardner.parley.net.client.ICommandResponse;
 import us.bringardner.parley.net.server.ICommand;
@@ -47,7 +47,7 @@ public class TestLoginLimits {
 		}
 	}
 
-	private static TestServer server(String name) {
+	private static ParleyServer server(String name) {
 		Map<String, ICommand> commands = ServerTestSupport.standardCommands();
 		commands.put(REFUSE, ServerTestSupport.command(REFUSE, false, new ServerTestSupport.CommandBody() {
 			@Override
@@ -56,7 +56,7 @@ public class TestLoginLimits {
 				p.reply(400, "User not identified");
 			}
 		}));
-		TestServer svr = ServerTestSupport.create(name+"-"+System.nanoTime(), commands, null);
+		ParleyServer svr = ServerTestSupport.create(name+"-"+System.nanoTime(), commands, null);
 		svr.setUserRegistry(ServerTestSupport.registry("alice, secret, Secret"));
 		svr.setMaxLoginAttempts(3);
 		svr.setLoginFailureDelay(DELAY);
@@ -77,7 +77,7 @@ public class TestLoginLimits {
 	/** Rule 8: a refused login is answered late; a good one is not, and starts the count again. */
 	@Test
 	public void theFrameworkWaitsAndCounts() throws Exception {
-		TestServer svr = server("Limits");
+		ParleyServer svr = server("Limits");
 		try (CommandClient client = ServerTestSupport.connect(svr)) {
 			assertTrue(timed(client, ServerTestSupport.LOGIN, "alice", "wrong") >= DELAY, "a refusal waits");
 			assertTrue(timed(client, ServerTestSupport.LOGIN, "alice", "wrong") >= DELAY);
@@ -94,7 +94,7 @@ public class TestLoginLimits {
 	/** Rule 8: the third refusal is answered, then the connection is closed. */
 	@Test
 	public void tooManyClosesAfterTheReply() throws Exception {
-		TestServer svr = server("TooMany");
+		ParleyServer svr = server("TooMany");
 		try (CommandClient client = ServerTestSupport.connect(svr)) {
 			timed(client, ServerTestSupport.LOGIN, "alice", "wrong");
 			timed(client, ServerTestSupport.LOGIN, "alice", "wrong");
@@ -109,7 +109,7 @@ public class TestLoginLimits {
 	/** Rules 6 and 8: an outage is not counted, not delayed, and not reported as "not authorized". */
 	@Test
 	public void anOutageIsNotAFailure() throws Exception {
-		TestServer svr = server("Outage");
+		ParleyServer svr = server("Outage");
 		svr.setUserRegistry(TestSasl.down());
 		try (CommandClient client = ServerTestSupport.connect(svr)) {
 			for (int i = 0; i < 5; i++) {
@@ -127,7 +127,7 @@ public class TestLoginLimits {
 	/** Rule 6: a real denial is still "not authorized". */
 	@Test
 	public void aDenialIsNotAuthorized() throws Exception {
-		TestServer svr = server("Denied");
+		ParleyServer svr = server("Denied");
 		try (CommandClient client = ServerTestSupport.connect(svr)) {
 			ICommandResponse secret = client.executeCommand(ServerTestSupport.SECRET);
 			assertEquals(500, secret.getResponseCode(), secret.toString());
@@ -140,7 +140,7 @@ public class TestLoginLimits {
 	/** A login the protocol refuses itself (refuseLogin) waits and counts like a wrong password. */
 	@Test
 	public void aRefusalByTheProtocolCounts() throws Exception {
-		TestServer svr = server("Refuse");
+		ParleyServer svr = server("Refuse");
 		try (CommandClient client = ServerTestSupport.connect(svr)) {
 			long start = System.currentTimeMillis();
 			assertEquals(400, client.executeCommand(REFUSE).getResponseCode());

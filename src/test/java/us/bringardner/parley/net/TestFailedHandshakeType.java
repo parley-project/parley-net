@@ -25,7 +25,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
-import us.bringardner.parley.net.ServerTestSupport.TestServer;
+import us.bringardner.parley.net.server.ParleyServer;
 import us.bringardner.parley.net.server.AbstractCommandProcessor;
 import us.bringardner.parley.net.server.ICommand;
 
@@ -54,7 +54,7 @@ import us.bringardner.parley.net.server.ICommand;
  */
 public class TestFailedHandshakeType {
 
-	private static TestServer svr;
+	private static ParleyServer svr;
 
 	@BeforeAll
 	public static void createServer() throws Exception {

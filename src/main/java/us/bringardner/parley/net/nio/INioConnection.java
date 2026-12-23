@@ -64,14 +64,16 @@ public interface INioConnection extends Closeable, LoginSession {
 	public boolean isOpen();
 
 	/**
-	 * @return true if this end made the connection ({@link NioClient}), false if a server accepted it
+	 * @return true if this end made the connection (a client), false if a server accepted it
 	 */
 	public boolean isClientMode();
 
-	/**
-	 * @return the server that accepted this connection, or null for a client connection
-	 */
-	public NioServer getServer();
+
+	/** @return null: a connection belongs to no {@code Server}. A server's protocol logs in through the connection itself. */
+	@Override
+	default us.bringardner.parley.net.server.Server getServer() {
+		return null;
+	}
 
 	/**
 	 * @return the handler that receives this connection's events
@@ -226,16 +228,6 @@ public interface INioConnection extends Closeable, LoginSession {
 	public SSLSession getSslSession();
 
 	/**
-	 * @return the listener of the server this connection came in on, null if it didn't come in on one (a client
-	 *  connection). A protocol reads it to treat the ports of one server differently, for example by
-	 *  {@link NioListener#getName()}.
-	 * @since 2.0.1
-	 */
-	default NioListener getListener() {
-		return null;
-	}
-
-	/**
 	 * @return the decoder that splits the input into frames
 	 */
 	public IFrameDecoder getDecoder();
@@ -249,16 +241,12 @@ public interface INioConnection extends Closeable, LoginSession {
 	public void setDecoder(IFrameDecoder decoder);
 
 	/**
-	 * Asks the server ({@link NioServer#checkPermission}) with {@link #getRequester()}. A client
-	 * connection has no server, so it is DENIED.
+	 * DENIED here: a connection has no server of its own to ask. A connection a server's protocol is given
+	 * ({@code HubNioConnection}) asks through its processor.
 	 */
 	@Override
 	public default AuthorizationResult checkPermission(ParleyPermission needed, ProtectedResource resource) {
-		NioServer server = getServer();
-		if( server == null ) {
-			return AuthorizationResult.denied("a client connection");
-		}
-		return server.checkPermission(getRequester(), needed, resource);
+		return AuthorizationResult.denied("a client connection");
 	}
 
 	public Object getAttribute(String name);

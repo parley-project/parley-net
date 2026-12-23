@@ -35,7 +35,7 @@ public class DataStoreTest {
 	}
 
 	/** Exposes prepareToStart and the descriptor helper */
-	private static class TestServer extends BlockingServer {
+	private static class TestServer extends ParleyServer {
 		TestServer() {
 			super(0, "dsx");
 		}

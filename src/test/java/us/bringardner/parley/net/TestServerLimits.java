@@ -11,12 +11,10 @@ import java.net.ServerSocket;
 
 import org.junit.jupiter.api.Test;
 
-import us.bringardner.parley.net.ServerTestSupport.TestServer;
+import us.bringardner.parley.net.server.ParleyServer;
 import us.bringardner.parley.net.client.CommandClient;
 import us.bringardner.parley.net.client.ICommandResponse;
-import us.bringardner.parley.net.nio.NioServer;
 import us.bringardner.parley.net.server.AbstractNetServer;
-import us.bringardner.parley.net.server.BlockingServer;
 import us.bringardner.parley.logging.testing.ErrorsExpected;
 
 /**
@@ -57,7 +55,7 @@ public class TestServerLimits {
 
 	@Test
 	public void testMaxConnectionsRejectsWithBusyMessage() throws Exception {
-		TestServer svr = ServerTestSupport.create("LimitServer", ServerTestSupport.standardCommands(), null);
+		ParleyServer svr = ServerTestSupport.create("LimitServer", ServerTestSupport.standardCommands(), null);
 		svr.setMaxConnections(1);
 		svr.setServerBusyMessage("421 too many connections");
 		ServerTestSupport.start(svr);
@@ -72,7 +70,7 @@ public class TestServerLimits {
 
 			// Once the first client leaves there is room again
 			first.close();
-			ServerTestSupport.waitFor(() -> svr.getActiveClients().isEmpty(), 5000, "first client not removed");
+			ServerTestSupport.waitFor(() -> svr.getConnectionCount() == 0, 5000, "first client not removed");
 			try (CommandClient third = ServerTestSupport.connect(svr)) {
 				assertEcho(third);
 			}
@@ -83,7 +81,7 @@ public class TestServerLimits {
 
 	@Test
 	public void testOneAddressCantTakeEveryPlace() throws Exception {
-		TestServer svr = ServerTestSupport.create("PerClientServer", ServerTestSupport.standardCommands(), null);
+		ParleyServer svr = ServerTestSupport.create("PerClientServer", ServerTestSupport.standardCommands(), null);
 		svr.setMaxConnections(10);
 		svr.setMaxConnectionsPerClient(2);
 		svr.setServerBusyMessage("421 too many connections");
@@ -111,7 +109,7 @@ public class TestServerLimits {
 
 	@Test
 	public void testAddressesNotOnTheAllowListAreRefused() throws Exception {
-		TestServer svr = ServerTestSupport.create("AllowListServer", ServerTestSupport.standardCommands(), null);
+		ParleyServer svr = ServerTestSupport.create("AllowListServer", ServerTestSupport.standardCommands(), null);
 		svr.setAllowedClients("192.0.2.0/24");
 		ServerTestSupport.start(svr);
 		try {
@@ -147,7 +145,7 @@ public class TestServerLimits {
 	public void testBindAddressIsUsed() throws Exception {
 		java.net.InetAddress other = otherLocalAddress();
 		org.junit.jupiter.api.Assumptions.assumeTrue(other != null, "no non-loopback address to test with");
-		TestServer svr = ServerTestSupport.create("BindServer", ServerTestSupport.standardCommands(), null);
+		ParleyServer svr = ServerTestSupport.create("BindServer", ServerTestSupport.standardCommands(), null);
 		svr.setBindAddr(java.net.InetAddress.getLoopbackAddress());
 		ServerTestSupport.start(svr);
 		try {
@@ -168,14 +166,13 @@ public class TestServerLimits {
 
 	@Test
 	public void testIdleConnectionsClosed() throws Exception {
-		TestServer svr = ServerTestSupport.start(ServerTestSupport.create("IdleServer", ServerTestSupport.standardCommands(), null));
+		ParleyServer svr = ServerTestSupport.start(ServerTestSupport.create("IdleServer", ServerTestSupport.standardCommands(), null));
 		try (CommandClient client = ServerTestSupport.connect(svr)) {
 			assertEcho(client);
-			svr.setMaxIdleConnection(50);
+			svr.setMaxIdleTime(50);
 			Thread.sleep(200);
-			svr.runAdmin();
 			assertNull(readOrNull(client), "idle connection should have been closed");
-			ServerTestSupport.waitFor(() -> svr.getActiveClients().isEmpty(), 5000, "idle client not removed");
+			ServerTestSupport.waitFor(() -> svr.getConnectionCount() == 0, 5000, "idle client not removed");
 		} finally {
 			ServerTestSupport.stop(svr);
 		}
@@ -183,12 +180,11 @@ public class TestServerLimits {
 
 	@Test
 	public void testActiveConnectionsSurviveAdmin() throws Exception {
-		TestServer svr = ServerTestSupport.start(ServerTestSupport.create("ActiveServer", ServerTestSupport.standardCommands(), null));
+		ParleyServer svr = ServerTestSupport.start(ServerTestSupport.create("ActiveServer", ServerTestSupport.standardCommands(), null));
 		try (CommandClient client = ServerTestSupport.connect(svr)) {
 			assertEcho(client);
-			svr.runAdmin();
 			assertEcho(client);
-			assertEquals(1, svr.getActiveClients().size());
+			assertEquals(1, svr.getConnectionCount());
 		} finally {
 			ServerTestSupport.stop(svr);
 		}
@@ -196,7 +192,7 @@ public class TestServerLimits {
 
 	@Test
 	public void testStartAndStop() {
-		TestServer svr = ServerTestSupport.create("StartStopServer", ServerTestSupport.standardCommands(), null);
+		ParleyServer svr = ServerTestSupport.create("StartStopServer", ServerTestSupport.standardCommands(), null);
 		assertEquals(-1, svr.getLocalPort());
 		ServerTestSupport.start(svr);
 		assertTrue(svr.getLocalPort() > 0);
@@ -210,8 +206,8 @@ public class TestServerLimits {
 	 */
 	@Test
 	public void testStopIsImmediateWithDefaultAcceptTimeout() {
-		TestServer svr = ServerTestSupport.create("QuickStopServer", ServerTestSupport.standardCommands(), null);
-		svr.setAcceptTimeout(us.bringardner.parley.net.server.BlockingServer.DEFAULT_ACCEPT_TIMEOUT);
+		ParleyServer svr = ServerTestSupport.create("QuickStopServer", ServerTestSupport.standardCommands(), null);
+		svr.setAcceptTimeout(us.bringardner.parley.net.server.ParleyServer.DEFAULT_ACCEPT_TIMEOUT);
 		ServerTestSupport.start(svr);
 		long start = System.currentTimeMillis();
 		svr.stop();
@@ -223,7 +219,7 @@ public class TestServerLimits {
 	/** A stopped server can be started again (it used to reuse its closed server socket). */
 	@Test
 	public void testRestartAfterStop() throws Exception {
-		TestServer svr = ServerTestSupport.start(ServerTestSupport.create("RestartServer", ServerTestSupport.standardCommands(), null));
+		ParleyServer svr = ServerTestSupport.start(ServerTestSupport.create("RestartServer", ServerTestSupport.standardCommands(), null));
 		ServerTestSupport.stop(svr);
 		ServerTestSupport.start(svr);
 		try (CommandClient client = ServerTestSupport.connect(svr)) {
@@ -235,7 +231,7 @@ public class TestServerLimits {
 
 	@Test
 	public void testStopClosesClients() throws Exception {
-		TestServer svr = ServerTestSupport.start(ServerTestSupport.create("StopServer", ServerTestSupport.standardCommands(), null));
+		ParleyServer svr = ServerTestSupport.start(ServerTestSupport.create("StopServer", ServerTestSupport.standardCommands(), null));
 		try (CommandClient client = ServerTestSupport.connect(svr)) {
 			assertEcho(client);
 			ServerTestSupport.stop(svr);
@@ -260,45 +256,14 @@ public class TestServerLimits {
 
 	@Test
 	public void testReconnect() throws Exception {
-		TestServer svr = ServerTestSupport.start(ServerTestSupport.create("ReconnectServer", ServerTestSupport.standardCommands(), null));
+		ParleyServer svr = ServerTestSupport.start(ServerTestSupport.create("ReconnectServer", ServerTestSupport.standardCommands(), null));
 		try (CommandClient client = ServerTestSupport.connect(svr)) {
 			assertEcho(client);
 			assertTrue(client.connect());
 			assertNull(client.getLastConnectError());
 			assertEcho(client);
 			// The first connection was closed, not leaked
-			ServerTestSupport.waitFor(() -> svr.getActiveClients().size() == 1, 5000, "old connection not closed on reconnect");
-		} finally {
-			ServerTestSupport.stop(svr);
-		}
-	}
-
-	/** @return the server side of the only active client */
-	private static java.net.Socket serverSide(TestServer svr) throws Exception {
-		ServerTestSupport.waitFor(() -> svr.getActiveClients().size() == 1, 5000, "client not accepted");
-		return svr.getActiveClients().keySet().iterator().next();
-	}
-
-	@Test
-	public void testKeepAliveOffByDefault() throws Exception {
-		TestServer svr = ServerTestSupport.create("NoKeepAliveServer", ServerTestSupport.standardCommands(), null);
-		ServerTestSupport.start(svr);
-		try (CommandClient client = ServerTestSupport.connect(svr)) {
-			assertEcho(client);
-			assertFalse(serverSide(svr).getKeepAlive());
-		} finally {
-			ServerTestSupport.stop(svr);
-		}
-	}
-
-	@Test
-	public void testKeepAlive() throws Exception {
-		TestServer svr = ServerTestSupport.create("KeepAliveServer", ServerTestSupport.standardCommands(), null);
-		svr.setKeepAlive(true);
-		ServerTestSupport.start(svr);
-		try (CommandClient client = ServerTestSupport.connect(svr)) {
-			assertEcho(client);
-			assertTrue(serverSide(svr).getKeepAlive(), "accepted sockets should have SO_KEEPALIVE");
+			ServerTestSupport.waitFor(() -> svr.getConnectionCount() == 1, 5000, "old connection not closed on reconnect");
 		} finally {
 			ServerTestSupport.stop(svr);
 		}
@@ -307,7 +272,7 @@ public class TestServerLimits {
 	/** loginTimeLimit: a session that hasn't logged in by then is closed, one that has stays */
 	@Test
 	public void testLoginTimeLimit() throws Exception {
-		TestServer svr = ServerTestSupport.create("LoginLimitServer", ServerTestSupport.standardCommands(), null);
+		ParleyServer svr = ServerTestSupport.create("LoginLimitServer", ServerTestSupport.standardCommands(), null);
 		svr.setUserRegistry(ServerTestSupport.registry("bob, bobpw, Secret"));
 		svr.setLoginTimeLimit(500);
 		ServerTestSupport.start(svr);
@@ -317,7 +282,7 @@ public class TestServerLimits {
 			Thread.sleep(1000);
 			assertNull(readOrNull(idle), "not logged in after the limit: closed");
 			assertEcho(user);
-			ServerTestSupport.waitFor(() -> svr.getActiveClients().size() == 1, 5000, "closed session not removed");
+			ServerTestSupport.waitFor(() -> svr.getConnectionCount() == 1, 5000, "closed session not removed");
 		} finally {
 			ServerTestSupport.stop(svr);
 		}
@@ -325,7 +290,7 @@ public class TestServerLimits {
 
 	@Test
 	public void testLoginTimeLimitIsTwoMinutesByDefault() throws Exception {
-		TestServer svr = ServerTestSupport.start(ServerTestSupport.create("DefaultLoginLimitServer", ServerTestSupport.standardCommands(), null));
+		ParleyServer svr = ServerTestSupport.start(ServerTestSupport.create("DefaultLoginLimitServer", ServerTestSupport.standardCommands(), null));
 		try (CommandClient client = ServerTestSupport.connect(svr)) {
 			assertEquals(120_000, svr.getLoginTimeLimit());
 			Thread.sleep(300);
@@ -338,16 +303,14 @@ public class TestServerLimits {
 	/** A protocol that can be used without logging in has no login time limit */
 	@Test
 	public void testLoginTimeLimitOnlyWhereLoginIsRequired() throws Exception {
-		TestServer svr = new TestServer("AnonymousServer") {
+		ParleyServer svr = new ParleyServer(0, "AnonymousServer") {
 			@Override
 			protected boolean isLoginRequired() {
 				return false;
 			}
 		};
-		TestServer configured = ServerTestSupport.create("AnonymousServerConfig", ServerTestSupport.standardCommands(), null);
+		ParleyServer configured = ServerTestSupport.create("AnonymousServerConfig", ServerTestSupport.standardCommands(), null);
 		svr.setProcessorFactory(configured.getProcessorFactory());
-		svr.setConnectionFactory(configured.getConnectionFactory());
-		svr.setAcceptTimeout(200);
 		svr.setLoginTimeLimit(200);
 		ServerTestSupport.start(svr);
 		try (CommandClient client = ServerTestSupport.connect(svr)) {
@@ -362,7 +325,7 @@ public class TestServerLimits {
 	/** setLoginRequired(false): the sessions it accepts have no login time limit, though the limit is set */
 	@Test
 	public void testLoginRequiredOffHasNoLoginTimeLimit() throws Exception {
-		TestServer svr = ServerTestSupport.create("LoginNotRequiredServer", ServerTestSupport.standardCommands(), null);
+		ParleyServer svr = ServerTestSupport.create("LoginNotRequiredServer", ServerTestSupport.standardCommands(), null);
 		svr.setLoginRequired(false);
 		svr.setLoginTimeLimit(200);
 		ServerTestSupport.start(svr);
@@ -383,7 +346,7 @@ public class TestServerLimits {
 			p.getSession().waiveLoginTimeLimit();
 			p.reply(us.bringardner.parley.net.IGenericResponseCode.REPLY_200_GENERIC_OK, "ok");
 		}));
-		TestServer svr = ServerTestSupport.create("WaiveLoginLimitServer", commands, null);
+		ParleyServer svr = ServerTestSupport.create("WaiveLoginLimitServer", commands, null);
 		svr.setLoginTimeLimit(500);
 		ServerTestSupport.start(svr);
 		try (CommandClient idle = ServerTestSupport.connect(svr); CommandClient used = ServerTestSupport.connect(svr)) {
@@ -403,7 +366,7 @@ public class TestServerLimits {
 	@Test
 	public void testLoginRequiredIsASetting() {
 		String name = "server-loginrequired-test";
-		BlockingServer svr = new BlockingServer(0, name);
+		ParleyServer svr = new ParleyServer(0, name);
 		us.bringardner.parley.core.setting.SettingDescriptor found = null;
 		for(us.bringardner.parley.core.setting.SettingDescriptor d : svr.getSettingDescriptors()) {
 			if( d.getKey().equals(AbstractNetServer.PROPERTY_LOGIN_REQUIRED) ) {
@@ -417,10 +380,10 @@ public class TestServerLimits {
 		assertEquals("false", found.currentValue());
 		System.setProperty(name+".loginRequired", "false");
 		try {
-			BlockingServer fromProperty = new BlockingServer(0, name+"-2");
+			ParleyServer fromProperty = new ParleyServer(0, name+"-2");
 			assertEquals("true", valueOf(fromProperty), "another server's property is not this one's");
 			System.setProperty(name+"-2.loginRequired", "false");
-			BlockingServer read = new BlockingServer(0, name+"-2");
+			ParleyServer read = new ParleyServer(0, name+"-2");
 			assertEquals("false", valueOf(read), "from the property");
 			read.setLoginRequired(true);
 			assertEquals("true", valueOf(read), "a set value wins over the property");
@@ -430,7 +393,7 @@ public class TestServerLimits {
 		}
 	}
 
-	private static String valueOf(BlockingServer svr) {
+	private static String valueOf(ParleyServer svr) {
 		for(us.bringardner.parley.core.setting.SettingDescriptor d : svr.getSettingDescriptors()) {
 			if( d.getKey().equals(AbstractNetServer.PROPERTY_LOGIN_REQUIRED) ) {
 				return d.currentValue();
@@ -442,11 +405,11 @@ public class TestServerLimits {
 	@Test
 	public void tcpNoDelayComesFromThePropertyWhenNotSet() {
 		String name = "server-nodelay-test";
-		assertTrue(new BlockingServer(0, name).isTcpNoDelay(), "default true");
+		assertTrue(new ParleyServer(0, name).isTcpNoDelay(), "default true");
 		System.setProperty(name+".tcpNoDelay", "false");
 		try {
-			assertFalse(new BlockingServer(0, name).isTcpNoDelay(), "from the property");
-			BlockingServer set = new BlockingServer(0, name);
+			assertFalse(new ParleyServer(0, name).isTcpNoDelay(), "from the property");
+			ParleyServer set = new ParleyServer(0, name);
 			set.setTcpNoDelay(true);
 			assertTrue(set.isTcpNoDelay(), "a set value wins over the property");
 		} finally {
@@ -454,13 +417,13 @@ public class TestServerLimits {
 		}
 	}
 
-	/** parley-core's maxConnections property limits a Server too (it used to read only setMaxClients). */
+	/** parley-core's maxConnections property limits a server too (it used to read only setMaxClients). */
 	@Test
 	public void testTheMaxConnectionsPropertyLimitsAServer() throws Exception {
 		String name = "LimitPropertyServer";
 		System.setProperty(name+".maxConnections", "1");
 		try {
-			TestServer svr = ServerTestSupport.create(name, ServerTestSupport.standardCommands(), null);
+			ParleyServer svr = ServerTestSupport.create(name, ServerTestSupport.standardCommands(), null);
 			svr.setServerBusyMessage("421 too many connections");
 			ServerTestSupport.start(svr);
 			try (CommandClient first = ServerTestSupport.connect(svr)) {
@@ -480,29 +443,20 @@ public class TestServerLimits {
 	@Test
 	public void maxIdleTimeAndReuseAddressComeFromThePropertiesWhenNotSet() {
 		String name = "server-settings-test";
-		BlockingServer defaults = new BlockingServer(0, name);
-		assertEquals(BlockingServer.DEFAULT_MAX_IDLE_CONNECTION, defaults.getMaxIdleConnection());
+		ParleyServer defaults = new ParleyServer(0, name);
+		assertEquals(ParleyServer.DEFAULT_MAX_IDLE_TIME, defaults.getMaxIdleTime());
 		assertTrue(defaults.isReuseAddress());
-		NioServer nioDefaults = new NioServer(0, name);
-		assertTrue(nioDefaults.isReuseAddress());
 		System.setProperty(name+".maxIdleTime", "10m");
 		System.setProperty(name+".reuseAddress", "false");
 		try {
-			BlockingServer svr = new BlockingServer(0, name);
-			assertEquals(10*60*1000L, svr.getMaxIdleConnection(), "from the property");
+			ParleyServer svr = new ParleyServer(0, name);
+			assertEquals(10*60*1000L, svr.getMaxIdleTime(), "from the property");
 			assertFalse(svr.isReuseAddress(), "from the property");
-			NioServer nio = new NioServer(0, name);
-			assertEquals(10*60*1000L, nio.getMaxIdleTime(), "the same name for NioServer");
-			assertFalse(nio.isReuseAddress());
-
-			BlockingServer set = new BlockingServer(0, name);
-			set.setMaxIdleConnection(5000);
+			ParleyServer set = new ParleyServer(0, name);
+			set.setMaxIdleTime(5000);
 			set.setReuseAddress(true);
-			assertEquals(5000, set.getMaxIdleConnection(), "a set value wins over the property");
+			assertEquals(5000, set.getMaxIdleTime(), "a set value wins over the property");
 			assertTrue(set.isReuseAddress());
-			NioServer nioSet = new NioServer(0, name);
-			nioSet.setReuseAddress(true);
-			assertTrue(nioSet.isReuseAddress());
 		} finally {
 			System.clearProperty(name+".maxIdleTime");
 			System.clearProperty(name+".reuseAddress");

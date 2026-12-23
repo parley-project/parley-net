@@ -28,7 +28,7 @@ import org.junit.jupiter.api.Test;
 
 import us.bringardner.parley.net.ServerTestSupport;
 
-/** ParleyServer serving the processors and commands of {@link BlockingServer}, each on a thread of its own */
+/** ParleyServer serving the processors and commands of {@link AbstractCommandProcessor}, each on a thread of its own */
 public class ParleyServerThreadProcessorTest {
 
 	private static final int BIG = 3*1024*1024;

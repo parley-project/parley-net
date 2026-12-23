@@ -43,11 +43,6 @@ import org.junit.jupiter.api.Test;
 import us.bringardner.parley.iam.AuthorizationResult;
 import us.bringardner.parley.iam.ParleyPermission;
 import us.bringardner.parley.iam.ProtectedResource;
-import us.bringardner.parley.net.Connection;
-import us.bringardner.parley.net.nio.INioConnection;
-import us.bringardner.parley.net.nio.INioHandler;
-import us.bringardner.parley.net.nio.LineFrameDecoder;
-import us.bringardner.parley.net.nio.NioServer;
 
 /**
  * What an application that holds a {@link Server} asks of it: how many connections there are, the limit on them,
@@ -71,8 +66,7 @@ class ServerMonitoringTest {
 	}
 
 	private void startBlocking() throws Exception {
-		BlockingServer svr = new BlockingServer(0, "MonitoredBlocking");
-		svr.setConnectionFactory(socket -> new Connection(socket, true));
+		ParleyServer svr = new ParleyServer(0, "MonitoredBlocking");
 		svr.setProcessorFactory(() -> new AbstractCommandProcessor() {
 			private static final long serialVersionUID = 1L;
 
@@ -100,26 +94,8 @@ class ServerMonitoringTest {
 		server = svr;
 	}
 
-	private void startNio() throws Exception {
-		NioServer svr = new NioServer(0, "MonitoredNio");
-		svr.setDecoderFactory(LineFrameDecoder::new);
-		svr.setHandlerFactory(() -> new INioHandler() {
-			@Override
-			public void onConnect(INioConnection connection) throws Exception {
-				connection.writeLine("hello");
-			}
-
-			@Override
-			public void onMessage(INioConnection connection, ByteBuffer frame) throws Exception {
-			}
-		});
-		svr.startAndWait(5000);
-		server = svr;
-	}
-
 	private int port() {
-		return server instanceof BlockingServer ? ((BlockingServer) server).getLocalPort()
-				: ((NioServer) server).getLocalPort();
+		return ((ParleyServer) server).getLocalPort();
 	}
 
 	/** Connect and wait for the greeting, so the server has the session */
@@ -178,20 +154,8 @@ class ServerMonitoringTest {
 	}
 
 	@Test
-	void nioServerCountsAndListsConnections() throws Exception {
-		startNio();
-		countsAndListsConnections();
-	}
-
-	@Test
 	void blockingServerStopWithATimeout() throws Exception {
 		startBlocking();
-		stopWithATimeoutWaitsForTheServerToEnd();
-	}
-
-	@Test
-	void nioServerStopWithATimeout() throws Exception {
-		startNio();
 		stopWithATimeoutWaitsForTheServerToEnd();
 	}
 
@@ -212,12 +176,7 @@ class ServerMonitoringTest {
 
 	@Test
 	void blockingServerHasANonZeroDefaultLimit() {
-		hasANonZeroDefaultLimit(new BlockingServer(0, "DefaultLimitBlocking"));
-	}
-
-	@Test
-	void nioServerHasANonZeroDefaultLimit() {
-		hasANonZeroDefaultLimit(new NioServer(0, "DefaultLimitNio"));
+		hasANonZeroDefaultLimit(new ParleyServer(0, "DefaultLimitBlocking"));
 	}
 
 	private void refusesAConnectionOverTheLimit() throws Exception {
@@ -244,9 +203,4 @@ class ServerMonitoringTest {
 		refusesAConnectionOverTheLimit();
 	}
 
-	@Test
-	void nioServerRefusesAConnectionOverTheLimit() throws Exception {
-		startNio();
-		refusesAConnectionOverTheLimit();
-	}
 }

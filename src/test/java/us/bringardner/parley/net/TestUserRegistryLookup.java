@@ -17,7 +17,7 @@ import us.bringardner.parley.iam.Requester;
 import us.bringardner.parley.iam.UserRegistry;
 import us.bringardner.parley.iam.permission.BasicParleyPermission;
 import us.bringardner.parley.net.server.FileUserRegistry;
-import us.bringardner.parley.net.server.BlockingServer;
+import us.bringardner.parley.net.server.ParleyServer;
 import us.bringardner.parley.net.server.Server;
 
 /**
@@ -44,7 +44,7 @@ import us.bringardner.parley.net.server.Server;
  */
 public class TestUserRegistryLookup {
 
-	private static final class CountingServer extends BlockingServer {
+	private static final class CountingServer extends ParleyServer {
 		final AtomicInteger lookups = new AtomicInteger();
 
 		CountingServer() {
@@ -89,7 +89,7 @@ public class TestUserRegistryLookup {
 	/** The registry answers the check (rule 5); the server only passes its answer on. */
 	@Test
 	public void theRegistryDecides() {
-		BlockingServer svr = new BlockingServer(0, "RegistryDecides-" + System.nanoTime());
+		ParleyServer svr = new ParleyServer(0, "RegistryDecides-" + System.nanoTime());
 		ParleyPermission x = new BasicParleyPermission("x", null);
 		svr.setUserRegistry(new FileUserRegistry() {
 			@Override

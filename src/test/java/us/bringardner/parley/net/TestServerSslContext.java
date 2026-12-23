@@ -34,7 +34,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.Test;
 
-import us.bringardner.parley.net.ServerTestSupport.TestServer;
+import us.bringardner.parley.net.server.ParleyServer;
 import us.bringardner.parley.net.server.ICommand;
 
 /**
@@ -66,7 +66,7 @@ import us.bringardner.parley.net.server.ICommand;
 public class TestServerSslContext {
 
 	private static final String CONFIGURED = "TLSv1.3";
-	private static TestServer svr;
+	private static ParleyServer svr;
 
 	@BeforeAll
 	public static void startServer() throws Exception {
@@ -76,13 +76,6 @@ public class TestServerSslContext {
 		svr.setKeyStoreFileName(ServerTestSupport.KEYSTORE);
 		svr.setKeyStorePassword(new String(ServerTestSupport.PASSWORD));
 		svr.setProtocol(CONFIGURED);
-		// StartTls asks the server for a context by name, like FTP's AUTH TLS and SMTP's STARTTLS
-		final TestServer server = svr;
-		svr.setConnectionFactory(socket -> {
-			Connection con = new Connection(socket, true);
-			con.setContext(server);
-			return con;
-		});
 		ServerTestSupport.start(svr);
 	}
 

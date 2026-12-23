@@ -25,7 +25,6 @@
 package us.bringardner.parley.net;
 
 import java.io.IOException;
-import java.net.Socket;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -47,7 +46,7 @@ import us.bringardner.parley.net.server.ICommand;
 import us.bringardner.parley.net.server.ICommandFactory;
 import us.bringardner.parley.net.server.ICommandProcessor;
 import us.bringardner.parley.net.server.IRequestContext;
-import us.bringardner.parley.net.server.BlockingServer;
+import us.bringardner.parley.net.server.ParleyServer;
 import us.bringardner.parley.net.server.Server;
 import us.bringardner.parley.net.server.PropertiesUserRegistry;
 
@@ -149,15 +148,8 @@ public class TestNetFrameworkWithPropertyAuth {
 		/**
 		 * Create a simple server that will echo all commands back to the client.
 		 */
-		BlockingServer svr = new BlockingServer(port,serverName) ;
+		ParleyServer svr = new ParleyServer(port,serverName) ;
 		
-		svr.setConnectionFactory(new IConnectionFactory() {
-
-			public IConnection getConnection(Socket socket) throws IOException {
-
-				return new Connection(socket, true);
-			}
-		});
 
 		svr.setProcessorFactory(new IProcessorFactory() {
 

@@ -47,7 +47,7 @@ import us.bringardner.parley.iam.StoredCredential;
 import us.bringardner.parley.iam.StoredCredentialType;
 import us.bringardner.parley.iam.credential.PasswordCredential;
 import us.bringardner.parley.iam.credential.ProofCredential;
-import us.bringardner.parley.net.ServerTestSupport.TestServer;
+import us.bringardner.parley.net.server.ParleyServer;
 import us.bringardner.parley.net.client.CommandClient;
 import us.bringardner.parley.net.client.ICommandResponse;
 import us.bringardner.parley.iam.ScramCredentials;
@@ -55,7 +55,6 @@ import us.bringardner.parley.net.server.FileUserRegistry;
 import us.bringardner.parley.net.server.ICommand;
 import us.bringardner.parley.net.server.ICommandProcessor;
 import us.bringardner.parley.net.server.IRequestContext;
-import us.bringardner.parley.net.server.BlockingServer;
 
 /** The server's authenticate door: proofs, made-up secrets, outcomes, and sessions that log in through it. */
 public class TestServerAuthenticate {
@@ -111,7 +110,7 @@ public class TestServerAuthenticate {
 	@Test
 	public void aProofRunsThroughTheServer() {
 		RecordingRegistry registry = new RecordingRegistry("plain, tanstaaf, READ");
-		BlockingServer svr = new BlockingServer(0, "ProofServer-" + System.nanoTime());
+		ParleyServer svr = new ParleyServer(0, "ProofServer-" + System.nanoTime());
 		svr.setUserRegistry(registry);
 
 		AuthenticationResult in = svr.authenticate(proof("plain", StoredCredentialType.PLAIN_TEXT, secretProof(true)));
@@ -136,7 +135,7 @@ public class TestServerAuthenticate {
 	@Test
 	public void anUnknownUserFailsTheSameWay() {
 		RecordingRegistry registry = new RecordingRegistry("plain, tanstaaf, READ");
-		BlockingServer svr = new BlockingServer(0, "UnknownServer-" + System.nanoTime());
+		ParleyServer svr = new ParleyServer(0, "UnknownServer-" + System.nanoTime());
 		svr.setUserRegistry(registry);
 
 		// a made-up secret: the verifier runs, and even a "yes" proves nothing
@@ -175,7 +174,7 @@ public class TestServerAuthenticate {
 				return super.findStoredCredential(user, type);
 			}
 		};
-		BlockingServer svr = new BlockingServer(0, "GroupProof-" + System.nanoTime());
+		ParleyServer svr = new ParleyServer(0, "GroupProof-" + System.nanoTime());
 		svr.setUserRegistry(registry);
 
 		CountingVerifier yes = new CountingVerifier(Boolean.TRUE);
@@ -188,7 +187,7 @@ public class TestServerAuthenticate {
 
 	@Test
 	public void madeUpSecrets() {
-		BlockingServer svr = new BlockingServer(0, "MadeUp-" + System.nanoTime());
+		ParleyServer svr = new ParleyServer(0, "MadeUp-" + System.nanoTime());
 		StoredCredential scram = svr.makeUpStoredCredential("x", StoredCredentialType.SCRAM_SHA_1);
 		assertTrue(scram.getValue() instanceof ScramCredentials);
 		assertEquals(((ScramCredentials) scram.getValue()).format(),
@@ -199,7 +198,7 @@ public class TestServerAuthenticate {
 
 	@Test
 	public void outagesAndMissingRegistries() {
-		BlockingServer svr = new BlockingServer(0, "Outage-" + System.nanoTime());
+		ParleyServer svr = new ParleyServer(0, "Outage-" + System.nanoTime());
 		// rule 9: no registry is an error, not UNSUPPORTED
 		assertThrows(IllegalStateException.class, () -> svr.authenticate(proof("x", StoredCredentialType.PLAIN_TEXT, new CountingVerifier(Boolean.TRUE))));
 		assertThrows(IllegalStateException.class, () -> svr.probe(proof("x", StoredCredentialType.PLAIN_TEXT, new CountingVerifier(Boolean.TRUE))));
@@ -236,7 +235,7 @@ public class TestServerAuthenticate {
 				processor.reply(IGenericResponseCode.REPLY_200_GENERIC_OK, "bye");
 			}
 		}));
-		TestServer svr = ServerTestSupport.create("DoorServer", commands, ServerTestSupport.serverContext());
+		ParleyServer svr = ServerTestSupport.create("DoorServer", commands, ServerTestSupport.serverContext());
 		svr.setUserRegistry(ServerTestSupport.registry("bob, bobpw, Secret", "eve, evepw, Echo"));
 		ServerTestSupport.start(svr);
 		try (CommandClient client = ServerTestSupport.connect(svr)) {
