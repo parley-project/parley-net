@@ -9,6 +9,18 @@ package us.bringardner.parley.net.server;
  * if it has any, are {@value #STYLES}. {@code options.call(method, path, body)} reaches {@link #call} and gives a
  * promise of the parsed answer, so the page knows nothing of the host's URLs or sign in.
  * <p>
+ * A host may run the page in a sandboxed frame of its own, as parley-server-admin does, so write it to need only
+ * {@code options.call}:
+ * <ul>
+ * <li>{@value #SCRIPT} is one file: it can't import others</li>
+ * <li>no network requests of its own ({@code fetch}, {@code XMLHttpRequest}, WebSockets), and no outside images, fonts,
+ * scripts or styles (an image can be a {@code data:} URL)</li>
+ * <li>no {@code localStorage}, {@code sessionStorage} or cookies, and nothing outside its element, the host's document
+ * included</li>
+ * <li>no inline scripts or {@code on...} attributes (use {@code addEventListener}), and no {@code eval}</li>
+ * <li>no navigating: a form is handled by its script, not sent</li>
+ * </ul>
+ * <p>
  * The interface trusts its caller: the host forwards a request only from someone allowed to manage the whole server.
  * The user's name is for the server's log.
  *
