@@ -6,6 +6,7 @@
 
 - **`server.HubNioConnection`** presents a processor's hub connection as an `INioConnection`, and
   **`nio.FrameHubDecoder`** lets the hub read with an `IFrameDecoder`. SSH and NFS use both.
+- A channel connection sends what `writeNoCopy` hands it without copying it, and `HubNioConnection.write` uses that.
 
 ### Added (2026-12-22: a `ParleyServer` can read and write its connections its own way)
 

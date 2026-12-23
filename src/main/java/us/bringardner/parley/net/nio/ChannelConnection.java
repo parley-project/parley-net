@@ -151,6 +151,11 @@ class ChannelConnection extends AbstractHubConnection {
 	}
 
 	@Override
+	protected void sendOwnedBytes(byte[] data, int offset, int length) throws IOException {
+		nio.write(ByteBuffer.wrap(data, offset, length).slice());
+	}
+
+	@Override
 	protected void closeTransport() {
 		nio.close();
 	}

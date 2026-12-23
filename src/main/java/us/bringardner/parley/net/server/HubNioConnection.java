@@ -121,13 +121,21 @@ public class HubNioConnection implements INioConnection {
 
 	@Override
 	public void write(ByteBuffer data) throws IOException {
-		byte[] bytes = new byte[data.remaining()];
-		data.get(bytes);
-		if( bytes.length > 0 ) {
-			hub.write(bytes);
-			bytesOut.addAndGet(bytes.length);
-			lastWriteTime = System.currentTimeMillis();
+		int length = data.remaining();
+		if( length == 0 ) {
+			return;
 		}
+		if( data.hasArray() ) {
+			// INioConnection.write says the buffer is the connection's from here on, so it isn't copied
+			hub.writeNoCopy(data.array(), data.arrayOffset()+data.position(), length);
+			data.position(data.limit());
+		} else {
+			byte[] bytes = new byte[length];
+			data.get(bytes);
+			hub.writeNoCopy(bytes, 0, length);
+		}
+		bytesOut.addAndGet(length);
+		lastWriteTime = System.currentTimeMillis();
 	}
 
 	@Override
