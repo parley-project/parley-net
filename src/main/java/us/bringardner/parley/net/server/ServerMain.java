@@ -9,7 +9,6 @@ import java.util.Properties;
 
 import us.bringardner.parley.core.BuildInfo;
 import us.bringardner.parley.core.NamedExecutors;
-import us.bringardner.parley.iam.ParleyPrincipal;
 
 /**
  * The {@code main} methods of the servers: run one or more servers as a service (systemd, launchd,

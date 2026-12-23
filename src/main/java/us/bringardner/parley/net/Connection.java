@@ -28,28 +28,26 @@ import java.io.IOException;
 import java.net.Socket;
 import java.net.SocketException;
 
-import javax.net.SocketFactory;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLHandshakeException;
 import javax.net.ssl.SSLSocket;
-import javax.net.ssl.SSLSocketFactory;
 
-import us.bringardner.parley.core.util.TlsSockets;
 import us.bringardner.parley.core.BaseObject;
 import us.bringardner.parley.core.SecureBaseObject;
+import us.bringardner.parley.core.util.TlsSockets;
 import us.bringardner.parley.io.AbstractLineReader;
 import us.bringardner.parley.io.CRLFLineReader;
 import us.bringardner.parley.io.CRLFLineWriter;
 import us.bringardner.parley.io.ILineReader;
 import us.bringardner.parley.io.ILineWriter;
+import us.bringardner.parley.io.IoUtils;
 import us.bringardner.parley.io.LFLineReader;
 import us.bringardner.parley.io.LFLineWriter;
+import us.bringardner.parley.io.compress.Compression;
 import us.bringardner.parley.net.server.InputThrottle;
 import us.bringardner.parley.net.server.Server;
 import us.bringardner.parley.net.server.SessionState;
-import us.bringardner.parley.io.IoUtils;
-import us.bringardner.parley.io.compress.Compression;
 
 public class Connection extends BaseObject implements IConnection {
 

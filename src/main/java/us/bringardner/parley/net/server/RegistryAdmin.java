@@ -73,7 +73,7 @@ final class RegistryAdmin {
 		return null;
 	}
 
-	@SuppressWarnings({ "deprecation", "removal" })
+	
 	private static javax.security.auth.Subject legacySubject() {
 		try {
 			return javax.security.auth.Subject.getSubject(java.security.AccessController.getContext());

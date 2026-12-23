@@ -30,7 +30,7 @@ import us.bringardner.parley.net.IProcessor;
  */
 public abstract class AbstractEventProcessor extends BaseObject implements IProcessor, HubProcessor {
 
-	private static final long serialVersionUID = 1L;
+	
 
 	private final SessionState state = new SessionState();
 	private final ReentrantLock outputLock = new ReentrantLock();

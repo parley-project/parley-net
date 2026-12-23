@@ -5,7 +5,6 @@ import java.io.OutputStream;
 import java.util.Objects;
 import java.util.UUID;
 
-import us.bringardner.parley.core.BaseObject;
 import us.bringardner.parley.core.util.LogHelper;
 import us.bringardner.parley.files.FileSource;
 import us.bringardner.parley.files.Syncable;
