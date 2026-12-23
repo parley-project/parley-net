@@ -778,11 +778,16 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 				e.runningSettings = settings;
 				e.started = System.currentTimeMillis();
 				e.server = server;
-			} catch (IOException | RuntimeException ex) {
+			} catch (IOException | RuntimeException | LinkageError ex) {
+				// a LinkageError: a jar this server needs isn't on the class path. Only this server fails
 				if (server != null) {
 					quietlyStop(server);
 				}
-				e.error = ex.getMessage() == null ? ex.toString() : ex.getMessage();
+				if (ex instanceof LinkageError) {
+					e.error = "a class it needs can't be loaded: " + ex.getMessage();
+				} else {
+					e.error = ex.getMessage() == null ? ex.toString() : ex.getMessage();
+				}
 				LOG.log(System.Logger.Level.WARNING, e.name + " can't start: " + e.error, ex);
 				throw new IllegalStateException(e.name + " can't start: " + e.error, ex);
 			}

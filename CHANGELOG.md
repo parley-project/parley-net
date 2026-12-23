@@ -2,6 +2,12 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Fixed (2026-12-23)
+
+- **One server with a missing jar no longer ends a `ServerManager`.** A `LinkageError` (`NoClassDefFoundError`) as a
+  server starts now marks that set-up FAILED with the class it lacks, as any other start failure does, and the
+  others start.
+
 ### Removed (2026-12-22: `ParleyServer` is the only server)
 
 - **`server.BlockingServer`, `nio.NioServer`, `nio.NioClient`, `nio.NioListener` and `nio.INioHandlerFactory`.** Use

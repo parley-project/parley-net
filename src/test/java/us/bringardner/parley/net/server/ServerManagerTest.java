@@ -37,6 +37,14 @@ public class ServerManagerTest {
 		}
 	}
 
+	/** a server that needs a class that isn't there, as one whose optional jar is missing does */
+	public static class MissingClassServer extends QuietServer {
+		@Override
+		public void applySettings(Map<String, String> values) {
+			throw new NoClassDefFoundError("some/missing/Thing");
+		}
+	}
+
 	@TempDir
 	Path tempDir;
 
@@ -421,5 +429,26 @@ public class ServerManagerTest {
 		} finally {
 			other.close();
 		}
+	}
+
+	@Test
+	void aServerMissingAClassFailsAloneAndTheOthersStart() throws Exception {
+		manager.close();
+		manager = new ServerManager(folder, List.of(
+				new ServerManager.ServerType("QuietServer", "Quiet server", "does nothing", QuietServer::new),
+				new ServerManager.ServerType("MissingClassServer", "Broken", "lacks a jar", MissingClassServer::new)));
+		// "a" is started first
+		MissingClassServer named = new MissingClassServer();
+		assertEquals(List.of(), manager.create("a", "MissingClassServer", "Broken", Map.of(
+				named.propertyName("port"), String.valueOf(freePort()),
+				named.propertyName(AbstractNetServer.PROPERTY_DATA_STORE), "quiet")));
+		assertEquals(List.of(), manager.create("b", "QuietServer", "Fine", settings(String.valueOf(freePort()))));
+
+		assertEquals(1, manager.startAll());
+
+		SetupInfo broken = manager.setups().stream().filter(x -> x.getId().equals("a")).findFirst().get();
+		assertEquals("FAILED", broken.getState());
+		assertTrue(broken.getError().contains("some/missing/Thing"), broken.getError());
+		assertThrows(IllegalStateException.class, () -> manager.start("a"));
 	}
 }
