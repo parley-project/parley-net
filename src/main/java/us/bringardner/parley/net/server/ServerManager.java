@@ -841,9 +841,18 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 		return vmName.isEmpty() ? "shared." + what : "vm." + vmName + "." + what;
 	}
 
-	/** the folders a Java may be under: the manager's own Java, and those the settings list */
+	/**
+	 * the folders a Java may be under: the places Java is usually installed that exist, the manager's own Java, and those
+	 * the settings list; none inside another
+	 */
 	private static List<java.nio.file.Path> javaFolders() {
 		List<java.nio.file.Path> ret = new ArrayList<>();
+		for (java.nio.file.Path p : JavaLaunch.standardFolders(System.getProperty("os.name"), System.getProperty("user.home"),
+				System.getenv())) {
+			if (java.nio.file.Files.isDirectory(p)) {
+				ret.add(p);
+			}
+		}
 		ret.add(java.nio.file.Path.of(System.getProperty("java.home")));
 		for (String s : System.getProperty(ServerManagerMain.PROPERTY_JAVA_FOLDERS, "").split(",")) {
 			if (!s.trim().isEmpty()) {
@@ -854,7 +863,13 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 				}
 			}
 		}
-		return ret;
+		List<java.nio.file.Path> outer = new ArrayList<>();
+		for (java.nio.file.Path p : ret) {
+			if (!outer.contains(p) && ret.stream().noneMatch(o -> !o.equals(p) && p.startsWith(o))) {
+				outer.add(p);
+			}
+		}
+		return outer;
 	}
 
 	/** the data store, when it is on this machine's disk, else null */
@@ -930,10 +945,11 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 			vms.add(new VmInfo(name, p.getProperty(javaKey(name, "java"), ""), p.getProperty(javaKey(name, "options"), ""),
 					command(name, false), running));
 		}
+		List<java.nio.file.Path> allowed = javaFolders();
 		List<String> folders = new ArrayList<>();
-		javaFolders().forEach(f -> folders.add(f.toString()));
+		allowed.forEach(f -> folders.add(f.toString()));
 		return new JavaInfo(JavaLaunch.ownJava(), folders, p.getProperty(javaKey("", "java"), ""),
-				p.getProperty(javaKey("", "options"), ""), vms);
+				p.getProperty(javaKey("", "options"), ""), vms, JavaLaunch.find(allowed, localStore()));
 	}
 
 	@Override

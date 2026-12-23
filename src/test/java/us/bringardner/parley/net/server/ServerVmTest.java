@@ -256,4 +256,37 @@ public class ServerVmTest {
 		assertFalse(manager.checkJava("/bin/sh").isOk());
 		assertFalse(manager.checkJava("java").isOk());
 	}
+
+	@Test
+	void javasAreFoundWithoutRunningThem() throws Exception {
+		java.nio.file.Path folder = java.nio.file.Files.createDirectories(tempDir.resolve("jvms"));
+		java.nio.file.Path older = fakeJava(folder.resolve("old"), "1.8.0_402");
+		java.nio.file.Path mac = fakeJava(folder.resolve("new.jdk").resolve("Contents").resolve("Home"), "99.0.1");
+		java.nio.file.Files.createDirectories(folder.resolve("not-java").resolve("bin"));
+		java.util.List<ServerManagerMBean.FoundJava> found = JavaLaunch.find(java.util.List.of(folder, folder.resolve("missing")), null);
+		assertEquals(2, found.size());
+		assertEquals(mac.toRealPath().toString(), found.get(0).getProgram(), "the newest first");
+		assertEquals("99.0.1", found.get(0).getVersion());
+		assertTrue(found.get(0).isNewEnough());
+		assertEquals(older.toRealPath().toString(), found.get(1).getProgram());
+		assertFalse(found.get(1).isNewEnough());
+		assertTrue(JavaLaunch.find(java.util.List.of(folder), folder).isEmpty(), "none in a folder that may not hold one");
+	}
+
+	@Test
+	void eachOperatingSystemHasItsPlaces() {
+		assertEquals(java.util.List.of(java.nio.file.Path.of("/usr/lib/jvm")), JavaLaunch.standardFolders("Linux", "/home/x", java.util.Map.of()));
+		assertEquals(java.nio.file.Path.of("/home/x/Library/Java/JavaVirtualMachines"),
+				JavaLaunch.standardFolders("Mac OS X", "/home/x", java.util.Map.of()).get(1));
+		assertEquals(4, JavaLaunch.standardFolders("Windows 11", "x", java.util.Map.of()).size());
+	}
+
+	private static java.nio.file.Path fakeJava(java.nio.file.Path home, String version) throws java.io.IOException {
+		java.nio.file.Files.createDirectories(home.resolve("bin"));
+		java.nio.file.Files.createDirectories(home.resolve("lib"));
+		java.nio.file.Files.writeString(home.resolve("lib").resolve("modules"), "x");
+		java.nio.file.Files.writeString(home.resolve("release"), "JAVA_VERSION=\"" + version + "\"\n");
+		String program = java.io.File.separatorChar == '\\' ? "java.exe" : "java";
+		return java.nio.file.Files.writeString(home.resolve("bin").resolve(program), "not run");
+	}
 }

@@ -579,8 +579,12 @@ public interface ServerManagerMBean {
 		private final String options;
 		private final List<VmInfo> vms;
 
-		@ConstructorProperties({ "managerJava", "javaFolders", "java", "options", "vms" })
-		public JavaInfo(String managerJava, List<String> javaFolders, String java, String options, List<VmInfo> vms) {
+		private final List<FoundJava> found;
+
+		@ConstructorProperties({ "managerJava", "javaFolders", "java", "options", "vms", "found" })
+		public JavaInfo(String managerJava, List<String> javaFolders, String java, String options, List<VmInfo> vms,
+				List<FoundJava> found) {
+			this.found = List.copyOf(found);
 			this.managerJava = managerJava;
 			this.javaFolders = List.copyOf(javaFolders);
 			this.java = java == null ? "" : java;
@@ -591,6 +595,11 @@ public interface ServerManagerMBean {
 		/** @return the Java that runs the manager, which is used when none is chosen */
 		public String getManagerJava() {
 			return managerJava;
+		}
+
+		/** @return the Java installations in those folders, the newest first */
+		public List<FoundJava> getFound() {
+			return found;
 		}
 
 		/** @return the folders a Java may be chosen from */
@@ -611,6 +620,35 @@ public interface ServerManagerMBean {
 		/** @return each VM name a set-up has or that has settings of its own */
 		public List<VmInfo> getVms() {
 			return vms;
+		}
+	}
+
+	/** A Java installation the manager found */
+	final class FoundJava {
+		private final String program;
+		private final String version;
+		private final boolean newEnough;
+
+		@ConstructorProperties({ "program", "version", "newEnough" })
+		public FoundJava(String program, String version, boolean newEnough) {
+			this.program = program;
+			this.version = version;
+			this.newEnough = newEnough;
+		}
+
+		/** @return the full path of its java program */
+		public String getProgram() {
+			return program;
+		}
+
+		/** @return the version its release file names */
+		public String getVersion() {
+			return version;
+		}
+
+		/** @return true if it can run Parley */
+		public boolean isNewEnough() {
+			return newEnough;
 		}
 	}
 

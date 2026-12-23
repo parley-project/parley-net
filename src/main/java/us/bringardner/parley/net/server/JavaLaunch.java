@@ -4,14 +4,23 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryIteratorException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+
+import us.bringardner.parley.net.server.ServerManagerMBean.FoundJava;
 
 /**
  * Which Java runs a server VM and with what options: what may be chosen, and how a choice is checked. A chosen Java is
@@ -92,6 +101,90 @@ final class JavaLaunch {
 	/** @return the Java program that runs this process */
 	static String ownJava() {
 		return Path.of(System.getProperty("java.home"), "bin", PROGRAM).toString();
+	}
+
+	/**
+	 * The places Java is usually installed on an operating system. They need not exist.
+	 *
+	 * @param os       the {@code os.name} system property
+	 * @param userHome the {@code user.home} system property
+	 * @param env      the environment
+	 */
+	static List<Path> standardFolders(String os, String userHome, Map<String, String> env) {
+		List<Path> ret = new ArrayList<>();
+		String name = os.toLowerCase(Locale.ROOT);
+		if (name.startsWith("windows")) {
+			Path programs = Path.of(env.getOrDefault("ProgramFiles", "C:\\Program Files"));
+			for (String vendor : new String[] { "Java", "Eclipse Adoptium", "Amazon Corretto", "Microsoft" }) {
+				ret.add(programs.resolve(vendor));
+			}
+		} else if (name.startsWith("mac")) {
+			ret.add(Path.of("/Library/Java/JavaVirtualMachines"));
+			ret.add(Path.of(userHome, "Library", "Java", "JavaVirtualMachines"));
+		} else {
+			ret.add(Path.of("/usr/lib/jvm"));
+		}
+		return ret;
+	}
+
+	/**
+	 * Look for Java installations without running anything: each folder itself, the folders in it, and the
+	 * {@code Contents/Home} of each, as macOS lays one out. Every one returned passes {@link #check}.
+	 *
+	 * @param folders the folders a Java may be under
+	 * @param never   a folder it may not be in, or null
+	 * @return each installation once, the newest first
+	 */
+	static List<FoundJava> find(List<Path> folders, Path never) {
+		Map<Path, FoundJava> found = new LinkedHashMap<>();
+		Map<Path, Integer> majors = new HashMap<>();
+		int required = requiredVersion();
+		for (Path folder : folders) {
+			List<Path> homes = new ArrayList<>();
+			homes.add(folder);
+			try (DirectoryStream<Path> children = Files.newDirectoryStream(folder, Files::isDirectory)) {
+				children.forEach(homes::add);
+			} catch (IOException | DirectoryIteratorException e) {
+				// not there, or not readable: only the folder itself is looked at
+			}
+			for (Path home : homes) {
+				for (Path candidate : new Path[] { home, home.resolve("Contents").resolve("Home") }) {
+					if (!Files.isRegularFile(candidate.resolve("bin").resolve(PROGRAM))) {
+						continue;
+					}
+					try {
+						Path program = check(candidate.toString(), folders, never);
+						String version = releaseVersion(program.getParent().getParent());
+						int major = major(version);
+						majors.put(program, major);
+						found.put(program, new FoundJava(program.toString(), version, major >= required));
+					} catch (IllegalArgumentException | IOException e) {
+						// not a Java that can be chosen
+					}
+				}
+			}
+		}
+		List<Path> order = new ArrayList<>(found.keySet());
+		order.sort(Comparator.<Path, Integer>comparing(majors::get).reversed().thenComparing(Path::toString));
+		List<FoundJava> ret = new ArrayList<>();
+		order.forEach(o -> ret.add(found.get(o)));
+		return ret;
+	}
+
+	/** @return the version the {@code release} file of a Java installation names */
+	private static String releaseVersion(Path home) throws IOException {
+		for (String line : Files.readAllLines(home.resolve("release"), StandardCharsets.ISO_8859_1)) {
+			if (line.startsWith("JAVA_VERSION=")) {
+				return line.substring("JAVA_VERSION=".length()).replace("\"", "").trim();
+			}
+		}
+		throw new IOException(home + " names no version");
+	}
+
+	/** @return the major version of a version such as 21.0.2 or 1.8.0, or 0 if it can't be read */
+	private static int major(String version) {
+		Matcher m = Pattern.compile("^(?:1\\.)?(\\d{1,4})").matcher(version);
+		return m.find() ? Integer.parseInt(m.group(1)) : 0;
 	}
 
 	/**

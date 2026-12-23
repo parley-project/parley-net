@@ -14,6 +14,7 @@
   must be a Java installation under `parley.manager.javaFolders` (or the manager's own), outside the data store, and
   not too old. Options that can run programs or code are refused; `parley.manager.javaOptions` and
   `parley.manager.javaOptions.<VM name>` in `parley-manager.properties` may give any.
+- The Javas installed in the usual places for the operating system are found without running them, listed with their versions, and may be chosen; more folders are listed in `parley.manager.javaFolders`.
 
 ### Added (2026-12-23: a server can be added by putting its jar in a folder)
 
