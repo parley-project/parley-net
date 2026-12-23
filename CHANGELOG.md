@@ -11,6 +11,8 @@
 ### Removed (2026-12-22: `ParleyServer` is the only server)
 
 - **`IConnectionFactory`** (2026-12-23): nothing implemented or called it.
+- **The `frame` package** (`FrameDecoder`, `LineDecoder`, `LengthFieldDecoder`; 2026-12-23): nothing used it. The
+  `nio` decoders are unchanged, and parley-io reads lines from a stream.
 - **`server.BlockingServer`, `nio.NioServer`, `nio.NioClient`, `nio.NioListener` and `nio.INioHandlerFactory`.** Use
   `ParleyServer` (see the README, "How a protocol runs"); a client that needs events uses parley-core's `Hubs`.
   `nio.NioConnection` and `NioReactor` stay: the hub is made from them. Entries below that name the removed classes
