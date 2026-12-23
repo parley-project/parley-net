@@ -133,6 +133,7 @@ public class NioConnection extends BaseObject implements INioConnection {
 	// The first byte of a TLS handshake record
 	private static final byte TLS_HANDSHAKE = 22;
 	private ByteBuffer in;
+	private volatile int readGrowthLimit;
 	private int readIndex;
 	// The buffer is full at its maximum size, reading waits for the dispatcher to make room
 	//  volatile: also read (without the lock) by the reactor's idle check
@@ -889,6 +890,10 @@ public class NioConnection extends BaseObject implements INioConnection {
 				return true;
 			}
 			n = channel.read(in);
+			if( n > 0 && !in.hasRemaining() && in.capacity() < readGrowthLimit ) {
+				// the read filled the buffer, so there is probably more: the next reads can be bigger
+				enlarge(Math.min(readGrowthLimit, in.capacity()*2));
+			}
 		} finally {
 			inLock.unlock();
 		}
@@ -1548,11 +1553,33 @@ public class NioConnection extends BaseObject implements INioConnection {
 		}
 		if( in.remaining() < min && in.capacity() < maxInputBuffer ) {
 			long want = Math.max(in.capacity()*2L, (long) in.position()+min);
-			int size = (int) Math.min((long) maxInputBuffer, want);
-			ByteBuffer tmp = ByteBuffer.allocate(size);
-			in.flip();
-			tmp.put(in);
-			in = tmp;
+			enlarge((int) Math.min((long) maxInputBuffer, want));
+		}
+	}
+
+	/** Move what is in the input buffer to one of size bytes. Called with inLock held. */
+	private void enlarge(int size) {
+		ByteBuffer tmp = ByteBuffer.allocate(size);
+		in.flip();
+		tmp.put(in);
+		in = tmp;
+	}
+
+	/**
+	 * Let the input buffer double, up to limit bytes, each time a read fills it. For a connection whose frames are
+	 * whatever was read (a hub's), which would otherwise always read in pieces of the initial size.
+	 */
+	void setReadGrowthLimit(int limit) {
+		readGrowthLimit = Math.min(limit, maxInputBuffer);
+	}
+
+	/** @return the size of the input buffer now */
+	int getInputBufferSize() {
+		inLock.lock();
+		try {
+			return in.capacity();
+		} finally {
+			inLock.unlock();
 		}
 	}
 

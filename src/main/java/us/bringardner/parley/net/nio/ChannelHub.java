@@ -455,6 +455,9 @@ public class ChannelHub extends BaseObject implements Hub {
 		}
 	}
 
+	/** A busy connection reads up to this much at a time; a quiet one keeps {@link NioConnection#DEFAULT_INITIAL_INPUT_BUFFER}. */
+	static final int MAX_READ_BUFFER = 64*1024;
+
 	/** Make the NioConnection for a channel, register it with the reactor and remember the connection. */
 	private void start(ChannelConnection c, SocketChannel sc, boolean implicitTls) throws IOException {
 		if (implicitTls) {
@@ -463,6 +466,7 @@ public class ChannelHub extends BaseObject implements Hub {
 		NioConnection nio = new NioConnection(sc, reactor(), null, c.handler(), new RawFrameDecoder(), null,
 				NioConnection.DEFAULT_INITIAL_INPUT_BUFFER, NioConnection.DEFAULT_MAX_INPUT_BUFFER, 0,
 				connection -> c.createEngine(), implicitTls);
+		nio.setReadGrowthLimit(MAX_READ_BUFFER);
 		c.bind(nio);
 		connections.add(c);
 		reactor.register(nio, true);
