@@ -1177,6 +1177,38 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 	}
 
 	@Override
+	public byte[] webResource(String id, String name) {
+		Entry e = entry(id);
+		Host host = e.host;
+		if (host == null || host.runner == null) {
+			return null;
+		}
+		try {
+			return host.runner.webResource(id, name);
+		} catch (java.lang.reflect.UndeclaredThrowableException ex) {
+			throw unanswered(host, ex);
+		}
+	}
+
+	@Override
+	public String webCall(String id, String method, String path, String body) {
+		Entry e = entry(id);
+		Host host = e.host;
+		if (host == null || host.runner == null) {
+			throw new IllegalStateException("The server is not running");
+		}
+		try {
+			return host.runner.webCall(id, method, path, body, signedInAs());
+		} catch (java.lang.reflect.UndeclaredThrowableException ex) {
+			throw unanswered(host, ex);
+		}
+	}
+
+	private static IllegalStateException unanswered(Host host, RuntimeException ex) {
+		return new IllegalStateException("The server VM " + host.name + " does not answer: " + ex.getCause());
+	}
+
+	@Override
 	public void stop(String id) {
 		Entry e = entry(id);
 		synchronized (e) {

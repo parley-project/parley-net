@@ -72,6 +72,26 @@ public class DefaultServerRunner implements ServerRunner, AutoCloseable {
 	}
 
 	@Override
+	public byte[] webResource(String id, String name) {
+		ParleyServer server = servers.get(id);
+		WebInterface web = server == null || !server.isRunning() ? null : server.getWebInterface();
+		return web == null ? null : web.resource(name);
+	}
+
+	@Override
+	public String webCall(String id, String method, String path, String body, String user) {
+		ParleyServer server = servers.get(id);
+		if (server == null || !server.isRunning()) {
+			throw new IllegalStateException("The server is not running");
+		}
+		WebInterface web = server.getWebInterface();
+		if (web == null) {
+			throw new IllegalStateException("The server has no page");
+		}
+		return web.call(method, path, body, user);
+	}
+
+	@Override
 	public Status status(String id) {
 		ParleyServer server = servers.get(id);
 		if (server == null) {

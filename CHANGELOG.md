@@ -2,6 +2,13 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Added (2026-12-23: a server can supply its own web page)
+
+- **`server.WebInterface`** and **`ParleyServer.getWebInterface()`** (null unless a server overrides it): the page and
+  the requests with which a web application can work with what a server serves, without knowing the server.
+- **`ServerManagerMBean.webResource` and `webCall`** reach that page of a running set-up, also in a server VM
+  (`ServerRunner` has the same two methods).
+
 ### Added (2026-12-23: servers in separate Java virtual machines)
 
 - **A set-up can be given a VM name** (`ServerManagerMBean.setVmName`). Set-ups with the same name run together in a

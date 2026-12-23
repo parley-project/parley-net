@@ -35,6 +35,24 @@ public interface ServerRunner {
 	/** @return what the set-up's server is doing now */
 	Status status(String id);
 
+	/**
+	 * @return a file of the page of the set-up's server ({@link WebInterface#resource(String)}), or null when the
+	 *         server is not running, has no page or has no such file
+	 */
+	default byte[] webResource(String id, String name) {
+		return null;
+	}
+
+	/**
+	 * Give a request from its page to the set-up's server ({@link WebInterface#call}).
+	 *
+	 * @throws IllegalStateException    if the server is not running or has no page, or it can't be done now
+	 * @throws IllegalArgumentException if the request can't be used
+	 */
+	default String webCall(String id, String method, String path, String body, String user) {
+		throw new IllegalStateException("This process can't pass on a request to a server's page");
+	}
+
 	/** What one server is doing */
 	final class Status {
 		private final String state;

@@ -103,6 +103,14 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 
 	// ------------------------------------------------------------------ settings in code
 
+	/**
+	 * @return the page this server supplies for working with what it serves, or null when it has none, as here. A
+	 *         server that has one overrides this; it is asked for only while the server is running
+	 */
+	public WebInterface getWebInterface() {
+		return null;
+	}
+
 	/** @return what makes the processor of each connection */
 	public IProcessorFactory getProcessorFactory() {
 		return processorFactory;

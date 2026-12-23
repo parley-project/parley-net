@@ -201,6 +201,25 @@ public interface ServerManagerMBean {
 	/** Stop a set-up's server if it is running, then start it with the settings kept now. */
 	void restart(String id);
 
+	// ---- a server's own page ----
+
+	/**
+	 * @return a file of the page a running set-up's server supplies ({@link WebInterface}), or null when it is not
+	 *         running, has no page or has no such file
+	 * @throws IllegalArgumentException if there is no such set-up
+	 */
+	byte[] webResource(String id, String name);
+
+	/**
+	 * Give a request from that page to the set-up's server. The server is told who is signed in
+	 * ({@link #signedInAs()}).
+	 *
+	 * @return the answer as JSON text
+	 * @throws IllegalStateException    if the server is not running or has no page, or it can't be done now
+	 * @throws IllegalArgumentException if there is no such set-up or the request can't be used
+	 */
+	String webCall(String id, String method, String path, String body);
+
 	// ---- ending the process ----
 
 	/**
