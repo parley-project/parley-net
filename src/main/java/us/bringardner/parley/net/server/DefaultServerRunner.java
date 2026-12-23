@@ -1,0 +1,104 @@
+package us.bringardner.parley.net.server;
+
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Runs servers in this Java virtual machine. A server's thread can't be started twice, so each start makes a new server of
+ * the type.
+ *
+ * @since 2.0.1
+ */
+public class DefaultServerRunner implements ServerRunner, AutoCloseable {
+
+	private static final System.Logger LOG = System.getLogger(DefaultServerRunner.class.getName());
+
+	private final Map<String, ServerManager.ServerType> types = new LinkedHashMap<>();
+	private final Map<String, ParleyServer> servers = new ConcurrentHashMap<>();
+	private final Map<String, Object> locks = new ConcurrentHashMap<>();
+
+	public DefaultServerRunner(Collection<ServerManager.ServerType> serverTypes) {
+		for (ServerManager.ServerType t : serverTypes) {
+			types.putIfAbsent(t.getId(), t);
+		}
+	}
+
+	private Object lock(String id) {
+		return locks.computeIfAbsent(id, k -> new Object());
+	}
+
+	@Override
+	public void start(String id, String serverType, Map<String, String> settings) {
+		synchronized (lock(id)) {
+			ParleyServer server = servers.get(id);
+			if (server != null && server.isRunning()) {
+				return;
+			}
+			servers.remove(id);
+			server = null;
+			try {
+				ServerManager.ServerType t = types.get(serverType);
+				if (t == null) {
+					throw new IllegalStateException("This process has no server type " + serverType);
+				}
+				server = t.newServer();
+				server.applySettings(settings);
+				server.startAndWait(ServerManager.START_TIMEOUT);
+				servers.put(id, server);
+			} catch (java.io.IOException | RuntimeException | LinkageError ex) {
+				// a LinkageError: a jar this server needs isn't on the class path. Only this server fails
+				if (server != null) {
+					quietlyStop(server);
+				}
+				String why = ex instanceof LinkageError ? "a class it needs can't be loaded: " + ex.getMessage()
+						: ex.getMessage() == null ? ex.toString() : ex.getMessage();
+				LOG.log(System.Logger.Level.WARNING, "A server can't start: " + why, ex);
+				throw new IllegalStateException(why);
+			}
+		}
+	}
+
+	@Override
+	public void stop(String id) {
+		synchronized (lock(id)) {
+			ParleyServer server = servers.remove(id);
+			if (server != null) {
+				quietlyStop(server);
+			}
+		}
+	}
+
+	@Override
+	public Status status(String id) {
+		ParleyServer server = servers.get(id);
+		if (server == null) {
+			return new Status(STOPPED, "", 0, List.of());
+		}
+		if (server.isRunning()) {
+			return new Status(RUNNING, "", server.getConnectionCount(), server.getListenerInfo());
+		}
+		Throwable t = server.getStartupError();
+		return new Status(FAILED, t == null ? "It stopped by itself" : t.getMessage(), 0, List.of());
+	}
+
+	/** Stop every server this runner has. */
+	@Override
+	public void close() {
+		for (String id : List.copyOf(servers.keySet())) {
+			stop(id);
+		}
+	}
+
+	private static void quietlyStop(ParleyServer server) {
+		try {
+			server.stop(ServerManager.STOP_TIMEOUT, false);
+		} catch (InterruptedException ex) {
+			Thread.currentThread().interrupt();
+		} catch (RuntimeException ex) {
+			LOG.log(System.Logger.Level.WARNING, "A server did not stop cleanly: " + ex, ex);
+		}
+	}
+}

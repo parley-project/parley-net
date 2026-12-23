@@ -2,6 +2,19 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Added (2026-12-23: servers in separate Java virtual machines)
+
+- **A set-up can be given a VM name** (`ServerManagerMBean.setVmName`). Set-ups with the same name run together in a
+  server VM, a child Java process the manager starts for the first of them and ends after the last; with no name a
+  set-up runs in the manager, as before. Server VMs end when the manager ends. A server VM that dies leaves its set-ups
+  FAILED and no others. `SetupInfo` has the name (`getVmName`).
+- **`ServerRunner` and `DefaultServerRunner`** run servers; `ServerManager` calls a server VM's through JMX.
+- **Which Java and which options** (`javaSettings`, `setJavaSettings`, `checkJava`): shared by every server VM, changed
+  for one VM name, the VM name's options added after the shared ones. The default Java is the manager's. A chosen Java
+  must be a Java installation under `parley.manager.javaFolders` (or the manager's own), outside the data store, and
+  not too old. Options that can run programs or code are refused; `parley.manager.javaOptions` and
+  `parley.manager.javaOptions.<VM name>` in `parley-manager.properties` may give any.
+
 ### Added (2026-12-23: a server can be added by putting its jar in a folder)
 
 - **`ServerManagerMain` loads plugin folders as it starts** (parley-core's `Plugins`, application name `manager`), so a

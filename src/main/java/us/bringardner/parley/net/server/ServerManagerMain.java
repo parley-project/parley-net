@@ -74,6 +74,18 @@ public final class ServerManagerMain {
 	/** The setting that says where the data store is: a path or a file source address */
 	public static final String PROPERTY_DATA_STORE = "parley.manager.dataStore";
 
+	/**
+	 * The folders, separated by commas, that a Java for a server VM may be chosen from. The Java that runs the manager is
+	 * always allowed. Only the settings give this: the administration page can't change it.
+	 */
+	public static final String PROPERTY_JAVA_FOLDERS = "parley.manager.javaFolders";
+
+	/**
+	 * Java options of every server VM; with {@code .<VM name>} added, of that one. The administration page can't change
+	 * them, and they may hold what it refuses.
+	 */
+	public static final String PROPERTY_JAVA_OPTIONS = "parley.manager.javaOptions";
+
 	/** The setting that says who started the process ({@value ServerManager#STARTED_BY_ADMIN} or {@value ServerManager#STARTED_BY_SYSTEM}) */
 	public static final String PROPERTY_STARTED_BY = "parley.manager.startedBy";
 
@@ -173,7 +185,7 @@ public final class ServerManagerMain {
 	}
 
 	/** accepts connections on the loopback address only */
-	private static final class LoopbackSocketFactory implements RMIServerSocketFactory, java.io.Serializable {
+	static final class LoopbackSocketFactory implements RMIServerSocketFactory, java.io.Serializable {
 		private static final long serialVersionUID = 1L;
 
 		@Override
@@ -615,6 +627,36 @@ public final class ServerManagerMain {
 		}
 	}
 
+	/**
+	 * What a server VM is given as system properties: the manager's Parley settings, and what was set for it on its command
+	 * line or in its settings file.
+	 *
+	 * @param before the system properties the process began with, before the settings were read
+	 */
+	static Map<String, String> serverVmSettings(Properties before) {
+		java.util.Set<String> wanted = new java.util.TreeSet<>();
+		for (String name : System.getProperties().stringPropertyNames()) {
+			if (name.startsWith("parley.") || name.startsWith("javax.net.ssl.")
+					|| !java.util.Objects.equals(System.getProperty(name), before.getProperty(name))) {
+				wanted.add(name);
+			}
+		}
+		for (String arg : java.lang.management.ManagementFactory.getRuntimeMXBean().getInputArguments()) {
+			if (arg.startsWith("-D")) {
+				int eq = arg.indexOf('=');
+				wanted.add(eq < 0 ? arg.substring(2) : arg.substring(2, eq));
+			}
+		}
+		Map<String, String> ret = new java.util.LinkedHashMap<>();
+		for (String name : wanted) {
+			String value = System.getProperty(name);
+			if (value != null && !name.startsWith("com.sun.management.") && !name.startsWith("java.")) {
+				ret.put(name, value);
+			}
+		}
+		return ret;
+	}
+
 	public static void main(String[] args) throws Exception {
 		if (ServerMain.printVersion("ServerManager", args)) {
 			return;
@@ -627,6 +669,7 @@ public final class ServerManagerMain {
 			System.exit(runStop(args));
 			return;
 		}
+		Properties before = (Properties) System.getProperties().clone();
 		// every address the connector gives out is the loopback address, the only one it listens on
 		System.setProperty("java.rmi.server.hostname", InetAddress.getLoopbackAddress().getHostAddress());
 		us.bringardner.parley.net.FatalErrorHandler.install(true);
@@ -650,6 +693,8 @@ public final class ServerManagerMain {
 				manager.setDataStore(System.getProperty(PROPERTY_DATA_STORE));
 				manager.setStartedBy(System.getProperty(PROPERTY_STARTED_BY));
 				manager.setShutdownAction(endTheProcess());
+				Map<String, String> forServerVms = serverVmSettings(before);
+				manager.setServerVmSettings(() -> forServerVms);
 			}
 		} catch (Exception e) {
 			problem = "the data store or the user registry can't be used: " + e.getMessage();

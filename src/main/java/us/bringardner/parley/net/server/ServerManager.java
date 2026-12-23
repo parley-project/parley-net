@@ -38,9 +38,10 @@ import us.bringardner.parley.plugin.Plugins;
  * sends them: a group of servers sharing settings is the administrator's business, and what the manager gets is each
  * server's final settings.
  * <p>
- * A server's thread can't be started twice, so each start makes a new server of the type, gives it the settings kept
- * now ({@link us.bringardner.parley.core.util.AbstractCoreServer#applySettings}) and starts it. One set-up that
- * can't start is FAILED with its error and never stops another.
+ * Each start gives a {@link ServerRunner} the settings kept now, and the runner makes a new server of the type and starts
+ * it. A set-up with no VM name is run here; set-ups with the same VM name are run together in a server VM, a Java virtual
+ * machine that is started for the first of them and ended after the last. One set-up that can't start is FAILED with its
+ * error and never stops another.
  *
  * @since 2.0.1
  */
@@ -55,6 +56,10 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 	private static final String KEY_TYPE = "type";
 	private static final String KEY_NAME = "name";
 	private static final String KEY_ON = "on";
+	private static final String KEY_VM = "vm";
+	/** the file, in the manager's folder, that keeps which Java and which options server VMs get */
+	private static final String JAVA_FILE = "java.properties";
+	private static final Pattern VM_NAME = Pattern.compile("[A-Za-z0-9_-]{1,50}");
 	/** a setting is kept as this and its full name, which can't clash with the keys above */
 	private static final String SETTING_PREFIX = "s.";
 	private static final Pattern ID = Pattern.compile("[A-Za-z0-9_-]{1,100}");
@@ -105,8 +110,10 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 		volatile String name;
 		volatile boolean on;
 		volatile Map<String, String> settings;
+		volatile String vm = "";
 		// what is running, and what it started with
-		volatile ParleyServer server;
+		volatile Host host;
+		volatile String runningVm = "";
 		volatile Map<String, String> runningSettings;
 		volatile long started;
 		volatile String error = "";
@@ -119,6 +126,26 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 			this.settings = settings;
 		}
 	}
+
+	/** Where set-ups run: this Java virtual machine, or one server VM */
+	private static final class Host {
+		final String name;
+		/** the set-ups using it; guarded by {@link ServerManager#hosts} */
+		final java.util.Set<String> ids = new java.util.HashSet<>();
+		volatile ServerVm vm;
+		volatile ServerRunner runner;
+
+		Host(String name) {
+			this.name = name;
+		}
+	}
+
+	private final DefaultServerRunner local;
+	private final Host here = new Host("");
+	/** the server VMs, by VM name */
+	private final Map<String, Host> hosts = new java.util.HashMap<>();
+	private volatile Supplier<Map<String, String>> serverVmSettings = ServerManager::parleyProperties;
+	private volatile String serverVmClassPath = System.getProperty("java.class.path");
 
 	private final FileSource folder;
 	/** how the process was started: {@value #STARTED_BY_SYSTEM} unless the program that runs it says otherwise */
@@ -139,7 +166,29 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 		for (ServerType t : serverTypes) {
 			types.putIfAbsent(t.getId(), t);
 		}
+		local = new DefaultServerRunner(types.values());
+		here.runner = local;
 		load();
+	}
+
+	private static Map<String, String> parleyProperties() {
+		Map<String, String> ret = new LinkedHashMap<>();
+		for (String name : new TreeSet<>(System.getProperties().stringPropertyNames())) {
+			if (name.startsWith("parley.")) {
+				ret.put(name, System.getProperty(name));
+			}
+		}
+		return ret;
+	}
+
+	/** @param settings gives the system properties a server VM is started with; by default this process's {@code parley.} ones */
+	public void setServerVmSettings(Supplier<Map<String, String>> settings) {
+		this.serverVmSettings = java.util.Objects.requireNonNull(settings, "settings");
+	}
+
+	/** @param classPath the class path of a server VM; by default this process's own */
+	public void setServerVmClassPath(String classPath) {
+		this.serverVmClassPath = java.util.Objects.requireNonNull(classPath, "classPath");
 	}
 
 	/**
@@ -353,7 +402,9 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 				settings.put(key.substring(SETTING_PREFIX.length()), p.getProperty(key));
 			}
 		}
-		return new Entry(id, type, p.getProperty(KEY_NAME, id), !"false".equals(p.getProperty(KEY_ON)), settings);
+		Entry e = new Entry(id, type, p.getProperty(KEY_NAME, id), !"false".equals(p.getProperty(KEY_ON)), settings);
+		e.vm = p.getProperty(KEY_VM, "");
+		return e;
 	}
 
 	/** keep one set-up: written beside the file and moved into place, so a file is never half written */
@@ -364,12 +415,22 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 			p.setProperty(KEY_NAME, e.name);
 			p.setProperty(KEY_ON, String.valueOf(e.on));
 			e.settings.forEach((k, v) -> p.setProperty(SETTING_PREFIX + k, v));
+			if (!e.vm.isEmpty()) {
+				p.setProperty(KEY_VM, e.vm);
+			}
+			keep(e.id + EXTENSION, p);
+		} catch (IOException ex) {
+			throw new UncheckedIOException(ex);
+		}
+	}
+
+	private void keep(String fileName, Properties p) throws IOException {
 			java.io.StringWriter w = new java.io.StringWriter();
 			p.store(w, null);
 			if (!folder.exists() && !folder.mkdirs()) {
 				throw new IOException("Can't make " + folder);
 			}
-			FileSource file = folder.getChild(e.id + EXTENSION);
+			FileSource file = folder.getChild(fileName);
 			FileSource temp = folder.getChild("." + file.getName() + ".new");
 			try (OutputStream out = temp.getOutputStream()) {
 				out.write(w.toString().getBytes(StandardCharsets.UTF_8));
@@ -378,9 +439,6 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 				temp.delete();
 				throw new IOException("Can't replace " + file);
 			}
-		} catch (IOException ex) {
-			throw new UncheckedIOException(ex);
-		}
 	}
 
 	// ------------------------------------------------------------------ the types
@@ -634,26 +692,309 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 		return new LinkedHashMap<>(entry(id).settings);
 	}
 
-	private static SetupInfo info(Entry e) {
-		ParleyServer server = e.server;
-		boolean running = server != null && server.isRunning();
+	private SetupInfo info(Entry e) {
+		Host host = e.host;
+		ServerRunner.Status status = host == null ? null : status(host, e.id);
+		boolean running = status != null && status.getState().equals(ServerRunner.RUNNING);
 		String state;
 		String error = e.error;
 		if (running) {
 			state = "RUNNING";
-		} else if (server != null) {
+		} else if (status != null) {
 			// it was started and is not running now, and nobody stopped it
 			state = "FAILED";
-			Throwable t = server.getStartupError();
-			error = t == null ? "It stopped by itself" : t.getMessage();
+			error = status.getError().isEmpty() ? "It stopped by itself" : status.getError();
 		} else if (!error.isEmpty()) {
 			state = "FAILED";
 		} else {
 			state = e.on ? "STOPPED" : "OFF";
 		}
-		List<ListenerInfo> listeners = running ? server.getListenerInfo() : List.of();
+		boolean restartNeeded = running && (!e.settings.equals(e.runningSettings) || !e.vm.equals(e.runningVm));
 		return new SetupInfo(e.id, e.type, e.name, e.on, state, error, running ? e.started : 0,
-				running ? server.getConnectionCount() : 0, running && !e.settings.equals(e.runningSettings), listeners);
+				running ? status.getConnections() : 0, restartNeeded, running ? status.getListeners() : List.of(), e.vm);
+	}
+
+	/** what the set-up's server is doing, also when its server VM has gone */
+	private static ServerRunner.Status status(Host host, String id) {
+		ServerVm vm = host.vm;
+		if (vm != null && !vm.isAlive()) {
+			return new ServerRunner.Status(ServerRunner.FAILED, "The server VM " + host.name + " stopped (exit code " + vm.exitCode() + ")", 0, List.of());
+		}
+		try {
+			return host.runner.status(id);
+		} catch (RuntimeException e) {
+			return new ServerRunner.Status(ServerRunner.FAILED, "The server VM " + host.name + " does not answer: " + e.getMessage(), 0, List.of());
+		}
+	}
+
+	private boolean isRunning(Entry e) {
+		Host host = e.host;
+		return host != null && status(host, e.id).getState().equals(ServerRunner.RUNNING);
+	}
+
+	// ------------------------------------------------------------------ server VMs
+
+	/** the place a set-up runs, its server VM started if this is the first set-up to use it */
+	private Host acquire(String vmName, String id) throws IOException {
+		if (vmName.isEmpty()) {
+			return here;
+		}
+		Host host;
+		synchronized (hosts) {
+			host = hosts.get(vmName);
+			if (host == null || (host.vm != null && !host.vm.isAlive())) {
+				host = new Host(vmName);
+				hosts.put(vmName, host);
+			}
+			host.ids.add(id);
+		}
+		boolean ready = false;
+		try {
+			synchronized (host) {
+				if (host.runner == null) {
+					ServerVm vm = ServerVm.launch(command(vmName, true), serverVmSettings.get());
+					host.runner = vm.runner();
+					host.vm = vm;
+					LOG.log(System.Logger.Level.INFO, "Server VM " + vmName + " started, process " + vm.pid());
+				}
+			}
+			ready = true;
+			return host;
+		} finally {
+			if (!ready) {
+				release(host, id);
+			}
+		}
+	}
+
+	/** a set-up no longer runs there; a server VM with none left is ended */
+	private void release(Host host, String id) {
+		if (host == here) {
+			return;
+		}
+		synchronized (hosts) {
+			host.ids.remove(id);
+			if (!host.ids.isEmpty()) {
+				return;
+			}
+			hosts.remove(host.name, host);
+		}
+		synchronized (host) {
+			if (host.vm != null) {
+				host.vm.close();
+				LOG.log(System.Logger.Level.INFO, "Server VM " + host.name + " ended");
+			}
+		}
+	}
+
+	/** stop what runs for a set-up, if anything does; the caller holds the entry */
+	private void drop(Entry e) {
+		Host host = e.host;
+		e.host = null;
+		if (host == null) {
+			return;
+		}
+		try {
+			if (host.vm == null || host.vm.isAlive()) {
+				host.runner.stop(e.id);
+			}
+		} catch (RuntimeException ex) {
+			LOG.log(System.Logger.Level.WARNING, e.name + " did not stop cleanly: " + ex, ex);
+		} finally {
+			release(host, e.id);
+		}
+	}
+
+	@Override
+	public void setVmName(String id, String vmName) {
+		Entry e = entry(id);
+		String name = vmName == null ? "" : vmName.trim();
+		if (!name.isEmpty() && !VM_NAME.matcher(name).matches()) {
+			throw new IllegalArgumentException("A VM name is letters, digits, - and _, at most 50 of them.");
+		}
+		synchronized (e) {
+			if (!name.equals(e.vm)) {
+				e.vm = name;
+				write(e);
+			}
+		}
+	}
+
+	// ------------------------------------------------------------------ which Java, and its options
+
+	private synchronized Properties javaProperties() {
+		Properties p = new Properties();
+		try {
+			FileSource file = folder.getChild(JAVA_FILE);
+			if (file.exists()) {
+				try (InputStream in = file.getInputStream()) {
+					p.load(new java.io.InputStreamReader(in, StandardCharsets.UTF_8));
+				}
+			}
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
+		return p;
+	}
+
+	private static String javaKey(String vmName, String what) {
+		return vmName.isEmpty() ? "shared." + what : "vm." + vmName + "." + what;
+	}
+
+	/** the folders a Java may be under: the manager's own Java, and those the settings list */
+	private static List<java.nio.file.Path> javaFolders() {
+		List<java.nio.file.Path> ret = new ArrayList<>();
+		ret.add(java.nio.file.Path.of(System.getProperty("java.home")));
+		for (String s : System.getProperty(ServerManagerMain.PROPERTY_JAVA_FOLDERS, "").split(",")) {
+			if (!s.trim().isEmpty()) {
+				try {
+					ret.add(java.nio.file.Path.of(s.trim()));
+				} catch (java.nio.file.InvalidPathException e) {
+					LOG.log(System.Logger.Level.WARNING, "Not a folder, in " + ServerManagerMain.PROPERTY_JAVA_FOLDERS + ": " + s);
+				}
+			}
+		}
+		return ret;
+	}
+
+	/** the data store, when it is on this machine's disk, else null */
+	private java.nio.file.Path localStore() {
+		try {
+			return storeRoot().toFile().toPath();
+		} catch (IOException | RuntimeException e) {
+			return null;
+		}
+	}
+
+	/** the program of a choice the administration page made, checked */
+	private java.nio.file.Path chosenJava(String choice) {
+		return JavaLaunch.check(choice, javaFolders(), localStore());
+	}
+
+	/**
+	 * The command line of a server VM: the Java program, the options of the settings file and then the administration's, the
+	 * shared ones and then the VM name's, so that the last of a repeated option wins.
+	 *
+	 * @param check refuse a choice that is no longer acceptable, as when it is about to be run
+	 */
+	private List<String> command(String vmName, boolean check) {
+		Properties p = javaProperties();
+		String java = p.getProperty(javaKey(vmName, "java"), "");
+		if (java.isEmpty()) {
+			java = p.getProperty(javaKey("", "java"), "");
+		}
+		List<String> ret = new ArrayList<>();
+		ret.add(java.isEmpty() ? JavaLaunch.ownJava() : check ? chosenJava(java).toString() : java);
+		for (String name : new String[] { "", vmName }) {
+			String setting = ServerManagerMain.PROPERTY_JAVA_OPTIONS + (name.isEmpty() ? "" : "." + name);
+			ret.addAll(JavaLaunch.split(System.getProperty(setting)));
+			for (String option : JavaLaunch.split(p.getProperty(javaKey(name, "options")))) {
+				String why = JavaLaunch.refusal(option);
+				if (why != null && check) {
+					throw new IllegalStateException(why);
+				}
+				ret.add(option);
+			}
+			if (vmName.isEmpty()) {
+				break;
+			}
+		}
+		ret.add("-cp");
+		ret.add(serverVmClassPath);
+		ret.add(ServerVmMain.class.getName());
+		return ret;
+	}
+
+	@Override
+	public JavaInfo javaSettings() {
+		Properties p = javaProperties();
+		TreeSet<String> names = new TreeSet<>();
+		synchronized (entries) {
+			for (Entry e : entries.values()) {
+				names.add(e.vm);
+			}
+		}
+		for (String key : p.stringPropertyNames()) {
+			if (key.startsWith("vm.") && key.lastIndexOf('.') > 3) {
+				names.add(key.substring(3, key.lastIndexOf('.')));
+			}
+		}
+		names.remove("");
+		List<VmInfo> vms = new ArrayList<>();
+		for (String name : names) {
+			boolean running;
+			synchronized (hosts) {
+				Host host = hosts.get(name);
+				running = host != null && host.vm != null && host.vm.isAlive();
+			}
+			vms.add(new VmInfo(name, p.getProperty(javaKey(name, "java"), ""), p.getProperty(javaKey(name, "options"), ""),
+					command(name, false), running));
+		}
+		List<String> folders = new ArrayList<>();
+		javaFolders().forEach(f -> folders.add(f.toString()));
+		return new JavaInfo(JavaLaunch.ownJava(), folders, p.getProperty(javaKey("", "java"), ""),
+				p.getProperty(javaKey("", "options"), ""), vms);
+	}
+
+	@Override
+	public List<ProblemInfo> setJavaSettings(String vmName, String java, String options) {
+		String name = vmName == null ? "" : vmName.trim();
+		if (!name.isEmpty() && !VM_NAME.matcher(name).matches()) {
+			throw new IllegalArgumentException("A VM name is letters, digits, - and _, at most 50 of them.");
+		}
+		String program = java == null ? "" : java.trim();
+		String text = options == null ? "" : options.trim();
+		List<ProblemInfo> problems = new ArrayList<>();
+		if (!program.isEmpty()) {
+			JavaCheckInfo check = checkJava(program);
+			if (!check.isOk()) {
+				problems.add(new ProblemInfo("java", check.getMessage()));
+			}
+		}
+		try {
+			for (String option : JavaLaunch.split(text)) {
+				String why = JavaLaunch.refusal(option);
+				if (why != null) {
+					problems.add(new ProblemInfo("options", why));
+				}
+			}
+		} catch (IllegalArgumentException e) {
+			problems.add(new ProblemInfo("options", e.getMessage()));
+		}
+		if (!problems.isEmpty()) {
+			return problems;
+		}
+		synchronized (this) {
+			Properties p = javaProperties();
+			p.remove(javaKey(name, "java"));
+			p.remove(javaKey(name, "options"));
+			if (!program.isEmpty()) {
+				p.setProperty(javaKey(name, "java"), program);
+			}
+			if (!text.isEmpty()) {
+				p.setProperty(javaKey(name, "options"), text);
+			}
+			try {
+				keep(JAVA_FILE, p);
+			} catch (IOException e) {
+				throw new UncheckedIOException(e);
+			}
+		}
+		LOG.log(System.Logger.Level.INFO, "Java settings of " + (name.isEmpty() ? "every server VM" : "server VM " + name)
+				+ " changed by " + signedInAs());
+		return List.of();
+	}
+
+	@Override
+	public JavaCheckInfo checkJava(String java) {
+		if (java == null || java.trim().isEmpty()) {
+			return new JavaCheckInfo(false, "No Java is given.");
+		}
+		try {
+			return new JavaCheckInfo(true, JavaLaunch.version(chosenJava(java)));
+		} catch (IllegalArgumentException e) {
+			return new JavaCheckInfo(false, e.getMessage());
+		}
 	}
 
 	@Override
@@ -718,9 +1059,10 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 	public void delete(String id) {
 		Entry e = entry(id);
 		synchronized (e) {
-			if (e.server != null && e.server.isRunning()) {
+			if (isRunning(e)) {
 				throw new IllegalStateException(e.name + " is running: stop it first");
 			}
+			drop(e);
 			synchronized (entries) {
 				try {
 					FileSource file = folder.getChild(id + EXTENSION);
@@ -757,39 +1099,45 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 	public void start(String id) {
 		Entry e = entry(id);
 		synchronized (e) {
-			if (e.server != null && e.server.isRunning()) {
+			if (isRunning(e)) {
 				return;
 			}
 			if (!e.on) {
 				throw new IllegalStateException(e.name + " is turned off");
 			}
-			e.server = null;
+			drop(e);
 			e.error = "";
-			ParleyServer server = null;
+			Host host = null;
+			boolean started = false;
 			try {
 				ServerType t = types.get(e.type);
 				if (t == null) {
 					throw new IllegalStateException("This process has no server type " + e.type);
 				}
-				server = t.newServer();
 				Map<String, String> settings = e.settings;
-				server.applySettings(atTheStore(server, settings));
-				server.startAndWait(START_TIMEOUT);
+				String vm = e.vm;
+				Map<String, String> used = atTheStore(t.newServer(), settings);
+				host = acquire(vm, id);
+				host.runner.start(id, e.type, used);
 				e.runningSettings = settings;
+				e.runningVm = vm;
 				e.started = System.currentTimeMillis();
-				e.server = server;
+				e.host = host;
+				started = true;
 			} catch (IOException | RuntimeException | LinkageError ex) {
-				// a LinkageError: a jar this server needs isn't on the class path. Only this server fails
-				if (server != null) {
-					quietlyStop(server);
-				}
 				if (ex instanceof LinkageError) {
 					e.error = "a class it needs can't be loaded: " + ex.getMessage();
+				} else if (host != null && host.vm != null && !host.vm.isAlive()) {
+					e.error = "The server VM " + host.name + " stopped (exit code " + host.vm.exitCode() + ")";
 				} else {
 					e.error = ex.getMessage() == null ? ex.toString() : ex.getMessage();
 				}
 				LOG.log(System.Logger.Level.WARNING, e.name + " can't start: " + e.error, ex);
 				throw new IllegalStateException(e.name + " can't start: " + e.error, ex);
+			} finally {
+				if (!started && host != null) {
+					release(host, id);
+				}
 			}
 		}
 	}
@@ -816,12 +1164,8 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 	public void stop(String id) {
 		Entry e = entry(id);
 		synchronized (e) {
-			ParleyServer server = e.server;
-			e.server = null;
 			e.error = "";
-			if (server != null) {
-				quietlyStop(server);
-			}
+			drop(e);
 		}
 	}
 
@@ -829,16 +1173,6 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 	public void restart(String id) {
 		stop(id);
 		start(id);
-	}
-
-	private static void quietlyStop(ParleyServer server) {
-		try {
-			server.stop(STOP_TIMEOUT, false);
-		} catch (InterruptedException ex) {
-			Thread.currentThread().interrupt();
-		} catch (RuntimeException ex) {
-			LOG.log(System.Logger.Level.WARNING, "A server did not stop cleanly: " + ex, ex);
-		}
 	}
 
 	/**

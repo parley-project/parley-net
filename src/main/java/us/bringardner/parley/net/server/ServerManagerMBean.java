@@ -54,6 +54,34 @@ public interface ServerManagerMBean {
 	 */
 	String dataFolder(String id);
 
+	/**
+	 * Say where a set-up runs. Set-ups with the same VM name run together in a server VM, a Java virtual machine the
+	 * manager starts for them; with no name a set-up runs in the manager's own. A set-up that is running moves when it is
+	 * restarted.
+	 *
+	 * @param id     the set-up
+	 * @param vmName letters, digits, - and _ (at most 50), or empty
+	 * @throws IllegalArgumentException if there is no such set-up or the name can't be used
+	 */
+	void setVmName(String id, String vmName);
+
+	/** @return which Java and which Java options server VMs are started with */
+	JavaInfo javaSettings();
+
+	/**
+	 * Keep the Java and the Java options of every server VM, or of one. Empty text takes the choice away: the Java is then
+	 * the shared one, or the manager's own. A change takes effect the next time a server VM starts.
+	 *
+	 * @param vmName  the VM name, or empty for the settings every server VM shares
+	 * @param java    the full path of a Java program or Java installation, or empty
+	 * @param options Java options separated by spaces, or empty; one VM name's are added after the shared ones
+	 * @return what is wrong, by {@code java} or {@code options}; empty when they were kept
+	 */
+	List<ProblemInfo> setJavaSettings(String vmName, String java, String options);
+
+	/** @return whether a Java can be chosen, and its version; nothing is run unless it is a Java installation in an allowed folder */
+	JavaCheckInfo checkJava(String java);
+
 	/** @return the types of server the process has, in the order it found them */
 	List<ServerTypeInfo> serverTypes();
 
@@ -388,9 +416,13 @@ public interface ServerManagerMBean {
 		private final boolean restartNeeded;
 		private final List<ListenerInfo> listeners;
 
-		@ConstructorProperties({ "id", "serverType", "name", "on", "state", "error", "started", "connections", "restartNeeded", "listeners" })
+		private final String vmName;
+
+		@ConstructorProperties({ "id", "serverType", "name", "on", "state", "error", "started", "connections", "restartNeeded", "listeners",
+				"vmName" })
 		public SetupInfo(String id, String serverType, String name, boolean on, String state, String error, long started,
-				int connections, boolean restartNeeded, List<ListenerInfo> listeners) {
+				int connections, boolean restartNeeded, List<ListenerInfo> listeners, String vmName) {
+			this.vmName = vmName == null ? "" : vmName;
 			this.id = id;
 			this.serverType = serverType;
 			this.name = name;
@@ -405,6 +437,11 @@ public interface ServerManagerMBean {
 
 		public String getId() {
 			return id;
+		}
+
+		/** @return the VM name it is to run under, empty for the manager's own Java virtual machine */
+		public String getVmName() {
+			return vmName;
 		}
 
 		/** @return the id of its type of server */
@@ -531,6 +568,112 @@ public interface ServerManagerMBean {
 		/** @return true if the entry has a private key (a server needs one) */
 		public boolean isPrivateKey() {
 			return privateKey;
+		}
+	}
+
+	/** Which Java and Java options server VMs are started with */
+	final class JavaInfo {
+		private final String managerJava;
+		private final List<String> javaFolders;
+		private final String java;
+		private final String options;
+		private final List<VmInfo> vms;
+
+		@ConstructorProperties({ "managerJava", "javaFolders", "java", "options", "vms" })
+		public JavaInfo(String managerJava, List<String> javaFolders, String java, String options, List<VmInfo> vms) {
+			this.managerJava = managerJava;
+			this.javaFolders = List.copyOf(javaFolders);
+			this.java = java == null ? "" : java;
+			this.options = options == null ? "" : options;
+			this.vms = List.copyOf(vms);
+		}
+
+		/** @return the Java that runs the manager, which is used when none is chosen */
+		public String getManagerJava() {
+			return managerJava;
+		}
+
+		/** @return the folders a Java may be chosen from */
+		public List<String> getJavaFolders() {
+			return javaFolders;
+		}
+
+		/** @return the Java chosen for every server VM, empty for the manager's */
+		public String getJava() {
+			return java;
+		}
+
+		/** @return the options every server VM shares */
+		public String getOptions() {
+			return options;
+		}
+
+		/** @return each VM name a set-up has or that has settings of its own */
+		public List<VmInfo> getVms() {
+			return vms;
+		}
+	}
+
+	/** One VM name */
+	final class VmInfo {
+		private final String name;
+		private final String java;
+		private final String options;
+		private final List<String> command;
+		private final boolean running;
+
+		@ConstructorProperties({ "name", "java", "options", "command", "running" })
+		public VmInfo(String name, String java, String options, List<String> command, boolean running) {
+			this.name = name;
+			this.java = java == null ? "" : java;
+			this.options = options == null ? "" : options;
+			this.command = List.copyOf(command);
+			this.running = running;
+		}
+
+		public String getName() {
+			return name;
+		}
+
+		/** @return the Java chosen for this VM name, empty for the shared choice */
+		public String getJava() {
+			return java;
+		}
+
+		/** @return the options added for this VM name */
+		public String getOptions() {
+			return options;
+		}
+
+		/** @return the command line the server VM would be started with now */
+		public List<String> getCommand() {
+			return command;
+		}
+
+		/** @return true if its server VM is running */
+		public boolean isRunning() {
+			return running;
+		}
+	}
+
+	/** Whether a Java can be chosen */
+	final class JavaCheckInfo {
+		private final boolean ok;
+		private final String message;
+
+		@ConstructorProperties({ "ok", "message" })
+		public JavaCheckInfo(boolean ok, String message) {
+			this.ok = ok;
+			this.message = message;
+		}
+
+		public boolean isOk() {
+			return ok;
+		}
+
+		/** @return the version it says it is, or why it can't be chosen */
+		public String getMessage() {
+			return message;
 		}
 	}
 }

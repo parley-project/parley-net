@@ -36,5 +36,8 @@ parley.net.client.trustFile
 <server>.authenticationProvider
 <server>.file
 parley.manager.dataStore
+parley.manager.javaFolders
+parley.manager.javaOptions
+parley.manager.javaOptions.*
 parley.manager.jmxPort
 parley.manager.startedBy
