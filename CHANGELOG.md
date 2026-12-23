@@ -6,6 +6,7 @@
 
 - **`server.HubNioConnection`** presents a processor's hub connection as an `INioConnection`, and
   **`nio.FrameHubDecoder`** lets the hub read with an `IFrameDecoder`. SSH and NFS use both.
+- `HubNioConnection` also serves a connection a client opened (a constructor with no processor).
 - A hub connection's read buffer doubles, from 8 KB up to 64 KB, when reads fill it, so a busy connection reads in
   bigger pieces.
 - A channel connection sends what `writeNoCopy` hands it without copying it, and `HubNioConnection.write` uses that.

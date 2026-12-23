@@ -29,6 +29,7 @@ import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.nio.ByteBuffer;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -54,6 +55,9 @@ import us.bringardner.parley.net.nio.NioServer;
  * the login and the permissions are the processor's. The code reads with an {@link IFrameDecoder}, set with
  * {@link #setDecoder}, so the processor's messages are the frames (and {@link FrameHubDecoder#NOTHING}, to ignore).
  * <p>
+ * It is also used for a connection a client opened, which has no processor: {@link #isClientMode} is true, there is no
+ * one to log in to and every permission is denied, as on a {@code NioClient} connection.
+ * <p>
  * There is no {@link NioServer} ({@link #getServer} returns null), and TLS can't be started or stopped through it.
  *
  * @author Tony Bringardner
@@ -61,7 +65,11 @@ import us.bringardner.parley.net.nio.NioServer;
 public class HubNioConnection implements INioConnection {
 
 	private final HubConnection hub;
+	/** null for a connection a client opened */
 	private final AbstractEventProcessor processor;
+	/** the session of a client's connection; a server's is its processor's */
+	private final SessionState clientSession;
+	private volatile SocketAddress remote;
 	private final INioHandler handler;
 	private final Map<String, Object> attributes = new ConcurrentHashMap<String, Object>();
 	private final AtomicLong bytesIn = new AtomicLong();
@@ -73,8 +81,17 @@ public class HubNioConnection implements INioConnection {
 
 	public HubNioConnection(HubConnection hub, AbstractEventProcessor processor, INioHandler handler) {
 		this.hub = hub;
-		this.processor = processor;
+		this.processor = Objects.requireNonNull(processor, "processor");
 		this.handler = handler;
+		this.clientSession = null;
+	}
+
+	/** For a connection a client opened with {@link us.bringardner.parley.core.hub.Hub#connect} */
+	public HubNioConnection(HubConnection hub, INioHandler handler) {
+		this.hub = hub;
+		this.processor = null;
+		this.handler = handler;
+		this.clientSession = new SessionState();
 	}
 
 	/** Count a frame of this many bytes as read: the processor says so for each message */
@@ -90,7 +107,14 @@ public class HubNioConnection implements INioConnection {
 
 	@Override
 	public SocketAddress getRemoteAddress() {
-		return processor.getRemoteAddress();
+		if( processor != null ) {
+			return processor.getRemoteAddress();
+		}
+		SocketAddress ret = remote;
+		if( ret == null ) {
+			ret = remote = new InetSocketAddress(hub.getRemoteHost(), hub.getRemotePort());
+		}
+		return ret;
 	}
 
 	@Override
@@ -105,7 +129,7 @@ public class HubNioConnection implements INioConnection {
 
 	@Override
 	public boolean isClientMode() {
-		return false;
+		return processor == null;
 	}
 
 	/** @return null: there is no NioServer. {@link #checkPermission} and the logins ask the processor */
@@ -263,42 +287,53 @@ public class HubNioConnection implements INioConnection {
 
 	@Override
 	public SessionState getSession() {
-		return processor.getSession();
+		return processor == null ? clientSession : processor.getSession();
 	}
 
 	@Override
 	public Requester getRequester() {
-		return processor.getRequester();
+		if( processor != null ) {
+			return processor.getRequester();
+		}
+		return clientSession.getRequester(isSecure(), () -> Requester.connected(
+				((InetSocketAddress) getRemoteAddress()).getAddress(), hub.getLocalPort(), isSecure(), Requester.Transport.TCP, ""));
 	}
 
 	@Override
 	public ParleyPrincipal getPrincipal() {
-		return processor.getPrincipal();
+		return processor == null ? clientSession.getPrincipal() : processor.getPrincipal();
 	}
 
 	@Override
 	public AuthenticationResult authenticate(Credential credential) {
+		if( processor == null ) {
+			throw new IllegalStateException("A client connection has no server to log in to");
+		}
 		return processor.authenticate(credential);
 	}
 
 	@Override
 	public AuthenticationResult refuseLogin(String reason) {
-		return processor.refuseLogin(reason);
+		return processor == null ? AuthenticationResult.refused(reason) : processor.refuseLogin(reason);
 	}
 
 	@Override
 	public boolean isTooManyLoginFailures() {
-		return processor.isTooManyLoginFailures();
+		return processor != null && processor.isTooManyLoginFailures();
 	}
 
 	@Override
 	public void logout() {
-		processor.logout();
+		if( processor == null ) {
+			clientSession.loggedOut();
+		} else {
+			processor.logout();
+		}
 	}
 
 	@Override
 	public AuthorizationResult checkPermission(ParleyPermission needed, ProtectedResource resource) {
-		return processor.checkPermission(needed, resource);
+		return processor == null ? AuthorizationResult.denied("a client connection") : processor.checkPermission(needed, resource);
 	}
 
 	@Override
