@@ -2,6 +2,11 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Added (2026-12-22: protocol code written for `INioConnection` can run on the hub)
+
+- **`server.HubNioConnection`** presents a processor's hub connection as an `INioConnection`, and
+  **`nio.FrameHubDecoder`** lets the hub read with an `IFrameDecoder`. SSH and NFS use both.
+
 ### Added (2026-12-22: a `ParleyServer` can read and write its connections its own way)
 
 - **`ParleyServer.newConnection(HubConnection, IProcessor)`** (protected) makes a processor's connection. By default it is
