@@ -31,6 +31,8 @@ import us.bringardner.parley.iam.Requester;
 import us.bringardner.parley.iam.UserRegistry;
 import us.bringardner.parley.iam.credential.PasswordCredential;
 import us.bringardner.parley.iam.permission.BasicParleyPermission;
+import us.bringardner.parley.plugin.PluginReport;
+import us.bringardner.parley.plugin.Plugins;
 
 /**
  * The process that runs Parley servers for an administrator: it makes a {@link ServerManager}, starts the set-ups
@@ -49,6 +51,11 @@ import us.bringardner.parley.iam.permission.BasicParleyPermission;
  * every sign-in is refused with a message naming the setting. Another setting is
  * {@code parley.manager.jmxPort}, the port the JMX connector listens on, on this machine's loopback address only
  * (default {@value #DEFAULT_JMX_PORT}).
+ * <p>
+ * A server is found on the class path, or in a plugin folder: its jar, listed in
+ * {@code META-INF/services/us.bringardner.parley.net.server.ParleyServer}, in the {@value #PLUGIN_APPLICATION} or the shared
+ * folder of {@link us.bringardner.parley.plugin.PluginFolders} (for example
+ * {@code /usr/local/lib/parley/manager/plugins}). The folders are read once, as the process starts.
  * <p>
  * The first administrator is made with {@code add-administrator name@domain} as the first argument, once, by the person
  * who installs it: see {@link #addAdministrator}.
@@ -74,6 +81,9 @@ public final class ServerManagerMain {
 	public static final String ADD_ADMINISTRATOR = "add-administrator";
 	/** The command that asks a process that is running to end: {@code stop name@domain} */
 	public static final String STOP = "stop";
+
+	/** the name the process's plugin folders are found under */
+	public static final String PLUGIN_APPLICATION = "manager";
 
 	/** the folder of the data store that is the process's own */
 	static final String STORE_FOLDER = "manager";
@@ -594,6 +604,17 @@ public final class ServerManagerMain {
 		done.await();
 	}
 
+	/**
+	 * Load the jars in the process's plugin folders, so that {@link ServerManager#discover()} finds the servers in them,
+	 * and say what was loaded and what was left out.
+	 */
+	static void loadPlugins() {
+		PluginReport report = Plugins.load(PLUGIN_APPLICATION, false);
+		if (!report.entries().isEmpty() || !report.warnings().isEmpty() || report.notLoaded() != null) {
+			System.out.println(report.text());
+		}
+	}
+
 	public static void main(String[] args) throws Exception {
 		if (ServerMain.printVersion("ServerManager", args)) {
 			return;
@@ -612,6 +633,8 @@ public final class ServerManagerMain {
 		ServerMain.configure("ServerManager", args);
 		readSettingsFile(ServerMain.confDir());
 		int port = Integer.getInteger(PROPERTY_JMX_PORT, DEFAULT_JMX_PORT);
+		// after the settings file, which may say where the folders are
+		loadPlugins();
 		ServerManager manager = null;
 		String problem = null;
 		try {

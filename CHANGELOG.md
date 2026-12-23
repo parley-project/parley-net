@@ -2,6 +2,12 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Added (2026-12-23: a server can be added by putting its jar in a folder)
+
+- **`ServerManagerMain` loads plugin folders as it starts** (parley-core's `Plugins`, application name `manager`), so a
+  server is found in `/usr/local/lib/parley/manager/plugins` (or the shared and user folders) as well as on the class
+  path. Restart the process after adding a jar.
+
 ### Fixed (2026-12-23)
 
 - **One server with a missing jar no longer ends a `ServerManager`.** A `LinkageError` (`NoClassDefFoundError`) as a
