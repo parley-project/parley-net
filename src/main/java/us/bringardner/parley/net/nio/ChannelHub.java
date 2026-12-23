@@ -209,6 +209,8 @@ public class ChannelHub extends BaseObject implements Hub {
 		private final Selector selector;
 		private final ConcurrentLinkedQueue<Runnable> tasks = new ConcurrentLinkedQueue<>();
 		private volatile Thread acceptThread;
+		/** set when the accept thread has left its loop: it runs no task added after it has looked for the last time */
+		private volatile boolean finished;
 
 		Acceptor(String threadName) throws IOException {
 			super(threadName, true);
@@ -244,7 +246,9 @@ public class ChannelHub extends BaseObject implements Hub {
 					// stopping
 				}
 			};
-			if (Thread.currentThread() == acceptThread || !running) {
+			// not "is it running": a thread that has been started may be about to wait on the selector, which a
+			// selectNow() here would then wait for
+			if (Thread.currentThread() == acceptThread || finished) {
 				close.run();
 				IoUtils.closeQuietly(l.channel);
 				return;
@@ -257,7 +261,12 @@ public class ChannelHub extends BaseObject implements Hub {
 					done.complete(null);
 				}
 			});
-			wakeup();
+			if (finished) {
+				// it finished while the task was being added, and may not have seen it
+				runTasks();
+			} else {
+				wakeup();
+			}
 			try {
 				done.get(CLOSE_WAIT_SECONDS, java.util.concurrent.TimeUnit.SECONDS);
 			} catch (InterruptedException e) {
@@ -321,6 +330,7 @@ public class ChannelHub extends BaseObject implements Hub {
 				}
 			} finally {
 				running = false;
+				finished = true;
 				runTasks();
 				for (SelectionKey k : new ArrayList<>(selector.keys())) {
 					if (k.attachment() instanceof ChannelListener) {

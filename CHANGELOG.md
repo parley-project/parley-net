@@ -24,6 +24,8 @@
 
 ### Fixed (2026-12-23)
 
+- **Closing a `ChannelHub` listener just as the hub's accept thread was starting could block the closing thread for
+  good.** The close now goes to the accept thread from the moment it is started.
 - **One server with a missing jar no longer ends a `ServerManager`.** A `LinkageError` (`NoClassDefFoundError`) as a
   server starts now marks that set-up FAILED with the class it lacks, as any other start failure does, and the
   others start.
