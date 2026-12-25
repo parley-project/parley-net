@@ -2,9 +2,9 @@
 
 ## parley-net 2.0.0 (unreleased)
 
-### Added (2026-12-24: what servers need from each other)
+### Added (2026-12-24: what servers hand over to each other)
 
-- **`server.AdminRequestProducer`** and **`ParleyServer.getAdminRequestProducer()`**: what a server needs.
+- **`server.AdminRequestProducer`** and **`ParleyServer.getAdminRequestProducer()`**: what a server has to hand over.
   **`server.AdminRequestConsumer`** and **`ParleyServer.getAdminRequestConsumer()`**: the labels of the requests it carries out,
   and carrying one out. Both are null unless a server overrides them. **`server.AdminRequest`** is one request: an id, a
   label, a sentence for a person and details as text.

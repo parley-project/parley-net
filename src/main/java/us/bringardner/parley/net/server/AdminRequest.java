@@ -3,8 +3,8 @@ package us.bringardner.parley.net.server;
 import java.beans.ConstructorProperties;
 
 /**
- * Something one server needs that it can't do itself, to be done by another server or by a person: a DNS record a mail
- * server needs, say. Whoever shows it (parley-server-admin, say) matches the label to a server that consumes it
+ * Something a server hands over to be done by another server or by a person: a DNS record a mail server has to be
+ * published, say. Whoever shows it (parley-server-admin, say) matches the label to a server that consumes it
  * ({@link AdminRequestConsumer#getConsumedLabels()}) and passes the details on without reading them.
  *
  * @since 2.0.1

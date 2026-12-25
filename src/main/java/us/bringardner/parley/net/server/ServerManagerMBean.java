@@ -220,10 +220,10 @@ public interface ServerManagerMBean {
 	 */
 	String webCall(String id, String method, String path, String body);
 
-	// ---- what servers need from each other ----
+	// ---- what servers hand over to each other ----
 
 	/**
-	 * @return what a running set-up's server needs now ({@link AdminRequestProducer}); empty when it is not running or
+	 * @return what a running set-up's server has to hand over now ({@link AdminRequestProducer}); empty when it is not running or
 	 *         produces no requests
 	 * @throws IllegalArgumentException if there is no such set-up
 	 */

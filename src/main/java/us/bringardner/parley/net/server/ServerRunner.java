@@ -54,7 +54,7 @@ public interface ServerRunner {
 	}
 
 	/**
-	 * @return what the set-up's server needs now ({@link AdminRequestProducer#getRequests()}); empty when it is not running or
+	 * @return what the set-up's server has to hand over now ({@link AdminRequestProducer#getRequests()}); empty when it is not running or
 	 *         produces no requests
 	 */
 	default List<AdminRequest> producedAdminRequests(String id) {

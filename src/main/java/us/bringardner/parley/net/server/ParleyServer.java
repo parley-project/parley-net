@@ -112,7 +112,7 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 	}
 
 	/**
-	 * @return what says what this server needs from others, or null when it needs nothing, as here. A server that does
+	 * @return what lists what this server hands over to others, or null when it has nothing to hand over, as here. A server that does
 	 *         overrides this; it is asked for only while the server is running
 	 */
 	public AdminRequestProducer getAdminRequestProducer() {
@@ -120,7 +120,7 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 	}
 
 	/**
-	 * @return what carries out the requests of others, or null when this server carries out none, as here. A server that
+	 * @return what takes and carries out what others hand over, or null when this server takes nothing, as here. A server that
 	 *         does overrides this; it is asked for only while the server is running
 	 */
 	public AdminRequestConsumer getAdminRequestConsumer() {
