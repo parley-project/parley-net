@@ -20,13 +20,13 @@ import org.junit.jupiter.params.provider.ValueSource;
 import us.bringardner.parley.net.TestFiles;
 
 /** A request carried from its producer to a consumer through the manager: in its own Java virtual machine and in a server VM. */
-public class RequestProducerConsumerTest {
+public class AdminRequestTest {
 
 	/** a server that needs one thing, and only produces */
 	public static class ProducingServer extends ServerManagerTest.QuietServer {
 		@Override
-		public RequestProducer getRequestProducer() {
-			return () -> List.of(new ServerRequest("1", "test.thing", "I need a thing", "thing=a\nsize=2"));
+		public AdminRequestProducer getAdminRequestProducer() {
+			return () -> List.of(new AdminRequest("1", "test.thing", "I need a thing", "thing=a\nsize=2"));
 		}
 	}
 
@@ -35,13 +35,13 @@ public class RequestProducerConsumerTest {
 		private volatile String got;
 
 		@Override
-		public RequestProducer getRequestProducer() {
-			return () -> got == null ? List.of() : List.of(new ServerRequest("got", "test.got", "", got));
+		public AdminRequestProducer getAdminRequestProducer() {
+			return () -> got == null ? List.of() : List.of(new AdminRequest("got", "test.got", "", got));
 		}
 
 		@Override
-		public RequestConsumer getRequestConsumer() {
-			return new RequestConsumer() {
+		public AdminRequestConsumer getAdminRequestConsumer() {
+			return new AdminRequestConsumer() {
 				@Override
 				public Set<String> getConsumedLabels() {
 					return Set.of("test.thing");
@@ -70,26 +70,26 @@ public class RequestProducerConsumerTest {
 			manager.setVmName("b", vm);
 
 			// not running: nothing produced and nothing consumed
-			assertEquals(List.of(), manager.producedRequests("a"));
-			assertEquals(List.of(), manager.consumedLabels("b"));
-			assertThrows(IllegalStateException.class, () -> manager.consumeRequest("b", "test.thing", "x"));
-			assertThrows(IllegalArgumentException.class, () -> manager.producedRequests("none"));
+			assertEquals(List.of(), manager.producedAdminRequests("a"));
+			assertEquals(List.of(), manager.consumedAdminRequestLabels("b"));
+			assertThrows(IllegalStateException.class, () -> manager.consumeAdminRequest("b", "test.thing", "x"));
+			assertThrows(IllegalArgumentException.class, () -> manager.producedAdminRequests("none"));
 
 			manager.start("a");
 			manager.start("b");
-			assertEquals(List.of(), manager.consumedLabels("a"));
-			assertEquals(List.of("test.thing"), manager.consumedLabels("b"));
-			ServerRequest asked = manager.producedRequests("a").get(0);
+			assertEquals(List.of(), manager.consumedAdminRequestLabels("a"));
+			assertEquals(List.of("test.thing"), manager.consumedAdminRequestLabels("b"));
+			AdminRequest asked = manager.producedAdminRequests("a").get(0);
 			assertEquals("1", asked.getId());
 			assertEquals("I need a thing", asked.getSummary());
 
-			manager.consumeRequest("b", asked.getLabel(), asked.getDetails());
+			manager.consumeAdminRequest("b", asked.getLabel(), asked.getDetails());
 			assertEquals("test.thing thing=a\nsize=2 " + manager.signedInAs(),
-					manager.producedRequests("b").get(0).getDetails());
+					manager.producedAdminRequests("b").get(0).getDetails());
 
-			assertThrows(IllegalArgumentException.class, () -> manager.consumeRequest("b", "test.other", "x"));
-			assertThrows(IllegalArgumentException.class, () -> manager.consumeRequest("b", "test.thing", ""));
-			assertThrows(IllegalStateException.class, () -> manager.consumeRequest("a", "test.thing", "x"));
+			assertThrows(IllegalArgumentException.class, () -> manager.consumeAdminRequest("b", "test.other", "x"));
+			assertThrows(IllegalArgumentException.class, () -> manager.consumeAdminRequest("b", "test.thing", ""));
+			assertThrows(IllegalStateException.class, () -> manager.consumeAdminRequest("a", "test.thing", "x"));
 		}
 	}
 
@@ -100,10 +100,10 @@ public class RequestProducerConsumerTest {
 			assertEquals(List.of(), manager.create("q", "QuietServer", "q", settings(new ServerManagerTest.QuietServer())));
 			manager.setVmName("q", vm);
 			manager.start("q");
-			assertEquals(List.of(), manager.producedRequests("q"));
-			assertEquals(List.of(), manager.consumedLabels("q"));
+			assertEquals(List.of(), manager.producedAdminRequests("q"));
+			assertEquals(List.of(), manager.consumedAdminRequestLabels("q"));
 			IllegalStateException e = assertThrows(IllegalStateException.class,
-					() -> manager.consumeRequest("q", "test.thing", "x"));
+					() -> manager.consumeAdminRequest("q", "test.thing", "x"));
 			assertEquals("The server consumes no requests", e.getMessage());
 		}
 	}

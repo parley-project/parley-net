@@ -1205,39 +1205,39 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 	}
 
 	@Override
-	public List<ServerRequest> producedRequests(String id) {
+	public List<AdminRequest> producedAdminRequests(String id) {
 		Host host = entry(id).host;
 		if (host == null || host.runner == null) {
 			return List.of();
 		}
 		try {
-			return host.runner.producedRequests(id);
+			return host.runner.producedAdminRequests(id);
 		} catch (java.lang.reflect.UndeclaredThrowableException ex) {
 			throw unanswered(host, ex);
 		}
 	}
 
 	@Override
-	public List<String> consumedLabels(String id) {
+	public List<String> consumedAdminRequestLabels(String id) {
 		Host host = entry(id).host;
 		if (host == null || host.runner == null) {
 			return List.of();
 		}
 		try {
-			return host.runner.consumedLabels(id);
+			return host.runner.consumedAdminRequestLabels(id);
 		} catch (java.lang.reflect.UndeclaredThrowableException ex) {
 			throw unanswered(host, ex);
 		}
 	}
 
 	@Override
-	public void consumeRequest(String id, String label, String details) {
+	public void consumeAdminRequest(String id, String label, String details) {
 		Host host = entry(id).host;
 		if (host == null || host.runner == null) {
 			throw new IllegalStateException("The server is not running");
 		}
 		try {
-			host.runner.consumeRequest(id, label, details, signedInAs());
+			host.runner.consumeAdminRequest(id, label, details, signedInAs());
 		} catch (java.lang.reflect.UndeclaredThrowableException ex) {
 			throw unanswered(host, ex);
 		}

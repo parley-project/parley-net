@@ -223,18 +223,18 @@ public interface ServerManagerMBean {
 	// ---- what servers need from each other ----
 
 	/**
-	 * @return what a running set-up's server needs now ({@link RequestProducer}); empty when it is not running or
+	 * @return what a running set-up's server needs now ({@link AdminRequestProducer}); empty when it is not running or
 	 *         produces no requests
 	 * @throws IllegalArgumentException if there is no such set-up
 	 */
-	List<ServerRequest> producedRequests(String id);
+	List<AdminRequest> producedAdminRequests(String id);
 
 	/**
-	 * @return the labels of the requests a running set-up's server can carry out ({@link RequestConsumer}); empty when it
+	 * @return the labels of the requests a running set-up's server can carry out ({@link AdminRequestConsumer}); empty when it
 	 *         is not running or consumes no requests
 	 * @throws IllegalArgumentException if there is no such set-up
 	 */
-	List<String> consumedLabels(String id);
+	List<String> consumedAdminRequestLabels(String id);
 
 	/**
 	 * Give a request to a set-up's server to carry out. The server is told who is signed in ({@link #signedInAs()}).
@@ -243,7 +243,7 @@ public interface ServerManagerMBean {
 	 * @throws IllegalArgumentException if there is no such set-up, the server does not consume the label or the request
 	 *                                  can't be used
 	 */
-	void consumeRequest(String id, String label, String details);
+	void consumeAdminRequest(String id, String label, String details);
 
 	// ---- ending the process ----
 

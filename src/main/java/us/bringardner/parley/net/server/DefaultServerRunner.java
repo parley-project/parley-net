@@ -92,26 +92,26 @@ public class DefaultServerRunner implements ServerRunner, AutoCloseable {
 	}
 
 	@Override
-	public List<ServerRequest> producedRequests(String id) {
+	public List<AdminRequest> producedAdminRequests(String id) {
 		ParleyServer server = servers.get(id);
-		RequestProducer producer = server == null || !server.isRunning() ? null : server.getRequestProducer();
+		AdminRequestProducer producer = server == null || !server.isRunning() ? null : server.getAdminRequestProducer();
 		return producer == null ? List.of() : List.copyOf(producer.getRequests());
 	}
 
 	@Override
-	public List<String> consumedLabels(String id) {
+	public List<String> consumedAdminRequestLabels(String id) {
 		ParleyServer server = servers.get(id);
-		RequestConsumer consumer = server == null || !server.isRunning() ? null : server.getRequestConsumer();
+		AdminRequestConsumer consumer = server == null || !server.isRunning() ? null : server.getAdminRequestConsumer();
 		return consumer == null ? List.of() : List.copyOf(consumer.getConsumedLabels());
 	}
 
 	@Override
-	public void consumeRequest(String id, String label, String details, String user) {
+	public void consumeAdminRequest(String id, String label, String details, String user) {
 		ParleyServer server = servers.get(id);
 		if (server == null || !server.isRunning()) {
 			throw new IllegalStateException("The server is not running");
 		}
-		RequestConsumer consumer = server.getRequestConsumer();
+		AdminRequestConsumer consumer = server.getAdminRequestConsumer();
 		if (consumer == null) {
 			throw new IllegalStateException("The server consumes no requests");
 		}

@@ -54,28 +54,28 @@ public interface ServerRunner {
 	}
 
 	/**
-	 * @return what the set-up's server needs now ({@link RequestProducer#getRequests()}); empty when it is not running or
+	 * @return what the set-up's server needs now ({@link AdminRequestProducer#getRequests()}); empty when it is not running or
 	 *         produces no requests
 	 */
-	default List<ServerRequest> producedRequests(String id) {
+	default List<AdminRequest> producedAdminRequests(String id) {
 		return List.of();
 	}
 
 	/**
-	 * @return the labels the set-up's server consumes ({@link RequestConsumer#getConsumedLabels()}); empty when it is not
+	 * @return the labels the set-up's server consumes ({@link AdminRequestConsumer#getConsumedLabels()}); empty when it is not
 	 *         running or consumes no requests
 	 */
-	default List<String> consumedLabels(String id) {
+	default List<String> consumedAdminRequestLabels(String id) {
 		return List.of();
 	}
 
 	/**
-	 * Give a request to the set-up's server ({@link RequestConsumer#consume}).
+	 * Give a request to the set-up's server ({@link AdminRequestConsumer#consume}).
 	 *
 	 * @throws IllegalStateException    if the server is not running or consumes no requests, or it can't be done now
 	 * @throws IllegalArgumentException if the server does not consume the label or the request can't be used
 	 */
-	default void consumeRequest(String id, String label, String details, String user) {
+	default void consumeAdminRequest(String id, String label, String details, String user) {
 		throw new IllegalStateException("This process can't pass on a request to a server");
 	}
 

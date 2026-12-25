@@ -5,11 +5,11 @@ import java.beans.ConstructorProperties;
 /**
  * Something one server needs that it can't do itself, to be done by another server or by a person: a DNS record a mail
  * server needs, say. Whoever shows it (parley-server-admin, say) matches the label to a server that consumes it
- * ({@link RequestConsumer#getConsumedLabels()}) and passes the details on without reading them.
+ * ({@link AdminRequestConsumer#getConsumedLabels()}) and passes the details on without reading them.
  *
  * @since 2.0.1
  */
-public class ServerRequest {
+public class AdminRequest {
 
 	private final String id;
 	private final String label;
@@ -24,7 +24,7 @@ public class ServerRequest {
 	 * @param details what a consumer of the label needs, as text; null is the same as empty
 	 */
 	@ConstructorProperties({ "id", "label", "summary", "details" })
-	public ServerRequest(String id, String label, String summary, String details) {
+	public AdminRequest(String id, String label, String summary, String details) {
 		if (id == null || id.isBlank() || label == null || label.isBlank()) {
 			throw new IllegalArgumentException("A request needs an id and a label");
 		}
