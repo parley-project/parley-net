@@ -220,6 +220,31 @@ public interface ServerManagerMBean {
 	 */
 	String webCall(String id, String method, String path, String body);
 
+	// ---- what servers need from each other ----
+
+	/**
+	 * @return what a running set-up's server needs now ({@link ServerRequests}); empty when it is not running or takes
+	 *         no part
+	 * @throws IllegalArgumentException if there is no such set-up
+	 */
+	List<ServerRequest> serverRequests(String id);
+
+	/**
+	 * @return the labels of the requests a running set-up's server can carry out; empty when it is not running or takes
+	 *         no part
+	 * @throws IllegalArgumentException if there is no such set-up
+	 */
+	List<String> acceptedRequests(String id);
+
+	/**
+	 * Give a request to a set-up's server to carry out. The server is told who is signed in ({@link #signedInAs()}).
+	 *
+	 * @throws IllegalStateException    if the server is not running or takes no part, or it can't be done now
+	 * @throws IllegalArgumentException if there is no such set-up, the server does not accept the label or the request
+	 *                                  can't be used
+	 */
+	void acceptRequest(String id, String label, String details);
+
 	// ---- ending the process ----
 
 	/**

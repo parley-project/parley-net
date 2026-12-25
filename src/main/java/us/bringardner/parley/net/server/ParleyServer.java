@@ -111,6 +111,14 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 		return null;
 	}
 
+	/**
+	 * @return what this server needs from other servers and can do for them, or null when it takes no part, as here. A
+	 *         server that does overrides this; it is asked for only while the server is running
+	 */
+	public ServerRequests getServerRequests() {
+		return null;
+	}
+
 	/** @return what makes the processor of each connection */
 	public IProcessorFactory getProcessorFactory() {
 		return processorFactory;

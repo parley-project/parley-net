@@ -91,6 +91,40 @@ public class DefaultServerRunner implements ServerRunner, AutoCloseable {
 		return web.call(method, path, body, user);
 	}
 
+	/** @return the running server's requests, or null */
+	private ServerRequests requestsOf(String id) {
+		ParleyServer server = servers.get(id);
+		return server == null || !server.isRunning() ? null : server.getServerRequests();
+	}
+
+	@Override
+	public List<ServerRequest> serverRequests(String id) {
+		ServerRequests requests = requestsOf(id);
+		return requests == null ? List.of() : List.copyOf(requests.getRequests());
+	}
+
+	@Override
+	public List<String> acceptedRequests(String id) {
+		ServerRequests requests = requestsOf(id);
+		return requests == null ? List.of() : List.copyOf(requests.getAcceptedLabels());
+	}
+
+	@Override
+	public void acceptRequest(String id, String label, String details, String user) {
+		ParleyServer server = servers.get(id);
+		if (server == null || !server.isRunning()) {
+			throw new IllegalStateException("The server is not running");
+		}
+		ServerRequests requests = server.getServerRequests();
+		if (requests == null) {
+			throw new IllegalStateException("The server takes no requests");
+		}
+		if (label == null || !requests.getAcceptedLabels().contains(label)) {
+			throw new IllegalArgumentException("The server does not accept " + label);
+		}
+		requests.accept(label, details, user);
+	}
+
 	@Override
 	public Status status(String id) {
 		ParleyServer server = servers.get(id);

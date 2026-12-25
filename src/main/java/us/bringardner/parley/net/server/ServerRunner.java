@@ -53,6 +53,32 @@ public interface ServerRunner {
 		throw new IllegalStateException("This process can't pass on a request to a server's page");
 	}
 
+	/**
+	 * @return what the set-up's server needs now ({@link ServerRequests#getRequests()}); empty when it is not running or
+	 *         takes no part
+	 */
+	default List<ServerRequest> serverRequests(String id) {
+		return List.of();
+	}
+
+	/**
+	 * @return the labels the set-up's server accepts ({@link ServerRequests#getAcceptedLabels()}); empty when it is not
+	 *         running or takes no part
+	 */
+	default List<String> acceptedRequests(String id) {
+		return List.of();
+	}
+
+	/**
+	 * Give a request to the set-up's server ({@link ServerRequests#accept}).
+	 *
+	 * @throws IllegalStateException    if the server is not running or takes no part, or it can't be done now
+	 * @throws IllegalArgumentException if the server does not accept the label or the request can't be used
+	 */
+	default void acceptRequest(String id, String label, String details, String user) {
+		throw new IllegalStateException("This process can't pass on a request to a server");
+	}
+
 	/** What one server is doing */
 	final class Status {
 		private final String state;
