@@ -4,11 +4,12 @@
 
 ### Added (2026-12-24: what servers need from each other)
 
-- **`server.ServerRequests`** and **`ParleyServer.getServerRequests()`** (null unless a server overrides it): what a
-  server needs, the labels of the requests it accepts, and carrying one out. **`server.ServerRequest`** is one request:
-  an id, a label, a sentence for a person and details as text.
-- **`ServerManagerMBean.serverRequests`, `acceptedRequests` and `acceptRequest`** reach them on a running set-up, also in
-  a server VM (`ServerRunner` has the same three methods).
+- **`server.RequestProducer`** and **`ParleyServer.getRequestProducer()`**: what a server needs.
+  **`server.RequestConsumer`** and **`ParleyServer.getRequestConsumer()`**: the labels of the requests it carries out,
+  and carrying one out. Both are null unless a server overrides them. **`server.ServerRequest`** is one request: an id, a
+  label, a sentence for a person and details as text.
+- **`ServerManagerMBean.producedRequests`, `consumedLabels` and `consumeRequest`** reach them on a running set-up, also
+  in a server VM (`ServerRunner` has the same three methods).
 
 ### Added (2026-12-23: a server can supply its own web page)
 

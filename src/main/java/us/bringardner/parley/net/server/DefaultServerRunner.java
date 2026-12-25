@@ -91,38 +91,34 @@ public class DefaultServerRunner implements ServerRunner, AutoCloseable {
 		return web.call(method, path, body, user);
 	}
 
-	/** @return the running server's requests, or null */
-	private ServerRequests requestsOf(String id) {
+	@Override
+	public List<ServerRequest> producedRequests(String id) {
 		ParleyServer server = servers.get(id);
-		return server == null || !server.isRunning() ? null : server.getServerRequests();
+		RequestProducer producer = server == null || !server.isRunning() ? null : server.getRequestProducer();
+		return producer == null ? List.of() : List.copyOf(producer.getRequests());
 	}
 
 	@Override
-	public List<ServerRequest> serverRequests(String id) {
-		ServerRequests requests = requestsOf(id);
-		return requests == null ? List.of() : List.copyOf(requests.getRequests());
+	public List<String> consumedLabels(String id) {
+		ParleyServer server = servers.get(id);
+		RequestConsumer consumer = server == null || !server.isRunning() ? null : server.getRequestConsumer();
+		return consumer == null ? List.of() : List.copyOf(consumer.getConsumedLabels());
 	}
 
 	@Override
-	public List<String> acceptedRequests(String id) {
-		ServerRequests requests = requestsOf(id);
-		return requests == null ? List.of() : List.copyOf(requests.getAcceptedLabels());
-	}
-
-	@Override
-	public void acceptRequest(String id, String label, String details, String user) {
+	public void consumeRequest(String id, String label, String details, String user) {
 		ParleyServer server = servers.get(id);
 		if (server == null || !server.isRunning()) {
 			throw new IllegalStateException("The server is not running");
 		}
-		ServerRequests requests = server.getServerRequests();
-		if (requests == null) {
-			throw new IllegalStateException("The server takes no requests");
+		RequestConsumer consumer = server.getRequestConsumer();
+		if (consumer == null) {
+			throw new IllegalStateException("The server consumes no requests");
 		}
-		if (label == null || !requests.getAcceptedLabels().contains(label)) {
-			throw new IllegalArgumentException("The server does not accept " + label);
+		if (label == null || !consumer.getConsumedLabels().contains(label)) {
+			throw new IllegalArgumentException("The server does not consume " + label);
 		}
-		requests.accept(label, details, user);
+		consumer.consume(label, details, user);
 	}
 
 	@Override
