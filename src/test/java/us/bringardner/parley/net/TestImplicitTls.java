@@ -21,6 +21,7 @@ import javax.net.ssl.SSLSocketFactory;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Tag;
 
 import us.bringardner.parley.logging.testing.ErrorsExpected;
 import us.bringardner.parley.net.server.ParleyServer;
@@ -50,6 +51,7 @@ import us.bringardner.parley.net.server.ICommand;
  *  </PRE>
  */
 @ErrorsExpected
+@Tag("smoke")
 public class TestImplicitTls {
 
 	private static final String IS_SECURE = "IsSecure";

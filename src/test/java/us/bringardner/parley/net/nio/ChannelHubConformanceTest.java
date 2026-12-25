@@ -7,6 +7,7 @@ import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Tag;
 
 import us.bringardner.parley.core.hub.Hub;
 import us.bringardner.parley.core.hub.HubConformanceTest;
@@ -20,6 +21,7 @@ import us.bringardner.parley.net.ServerTestSupport;
  * The channel hub against everything every hub must do. TLS here is real: the handshake runs between the two ends of each
  * connection with the test key, which both sides trust, so the profile has the keys and doesn't check the host name.
  */
+@Tag("smoke")
 public class ChannelHubConformanceTest extends HubConformanceTest {
 
 	@Override

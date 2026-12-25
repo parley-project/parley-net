@@ -20,6 +20,7 @@ import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Tag;
 
 import us.bringardner.parley.core.hub.HubConnection;
 import us.bringardner.parley.core.hub.HubFrame;
@@ -32,6 +33,7 @@ import us.bringardner.parley.net.ServerTestSupport;
  * ParleyServer: the behaviour of listeners, admission, the login limits and the idle time,
  * on a hub. The processor is a line protocol (LOGIN, ECHO, STREAM).
  */
+@Tag("smoke")
 public class ParleyServerTest {
 
 	private static final int DELAY = 300;
