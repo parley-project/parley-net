@@ -46,7 +46,7 @@ import us.bringardner.parley.plugin.Plugins;
  *
  * @since 2.0.1
  */
-public final class ServerManager implements ServerManagerMBean, AutoCloseable {
+public class ServerManager implements ServerManagerMBean, AutoCloseable {
 
 	/** how long Start waits for a server to accept connections */
 	public static final long START_TIMEOUT = ServerMain.START_TIMEOUT;
