@@ -41,7 +41,7 @@ import us.bringardner.parley.iam.StoredCredentialType;
  *   limitations under the License.
  *  </PRE>
  */
-public final class ScramMechanism implements ISaslMechanism {
+public class ScramMechanism implements ISaslMechanism {
 
 	public static final ScramMechanism SHA_256 = new ScramMechanism("SHA-256");
 	public static final ScramMechanism SHA_1 = new ScramMechanism("SHA-1");

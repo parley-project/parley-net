@@ -16,7 +16,7 @@ import us.bringardner.parley.files.FileSource;
  * ({@code true} to allow a provider whose locks wouldn't reach every server).
  * @since 1.1.0
  */
-public final class LockOptions {
+public class LockOptions {
 
 	/** System property: the provider when options don't name one ({@code auto}, {@code region}, {@code lease}, an id or a class). */
 	public static final String PROVIDER_PROPERTY = "parley.net.lock.provider";

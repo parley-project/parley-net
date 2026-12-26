@@ -67,7 +67,7 @@ public class ServerManager implements ServerManagerMBean, AutoCloseable {
 	private static final System.Logger LOG = System.getLogger(ServerManager.class.getName());
 
 	/** A type of server the manager can make servers of */
-	public static final class ServerType {
+	public static class ServerType {
 		private final String id;
 		private final String label;
 		private final String description;

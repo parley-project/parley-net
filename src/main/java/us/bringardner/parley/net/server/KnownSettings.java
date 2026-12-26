@@ -46,7 +46,7 @@ import us.bringardner.parley.files.FileSource;
  *
  * @since 2.0.0
  */
-public final class KnownSettings {
+public class KnownSettings {
 
 	/** Where a module jar lists its setting names */
 	public static final String RESOURCE = "META-INF/parley/settings.list";

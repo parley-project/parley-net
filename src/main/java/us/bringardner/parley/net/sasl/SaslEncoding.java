@@ -23,7 +23,7 @@ import java.util.Base64;
  *   limitations under the License.
  *  </PRE>
  */
-public final class SaslEncoding {
+public class SaslEncoding {
 
 	private SaslEncoding() {
 	}

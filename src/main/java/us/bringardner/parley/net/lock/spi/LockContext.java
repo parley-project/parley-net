@@ -10,7 +10,7 @@ import us.bringardner.parley.net.lock.Sharing;
  * What a {@link LockProvider} is given to open a {@link LockService} for a lock domain.
  * @since 1.1.0
  */
-public final class LockContext {
+public class LockContext {
 
 	private final String domain;
 	private final FileSource lockDirectory;

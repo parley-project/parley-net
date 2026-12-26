@@ -53,7 +53,7 @@ public abstract class AbstractProcessor extends BaseThread implements IProcessor
 	private final java.util.concurrent.locks.ReentrantLock outputLock = new java.util.concurrent.locks.ReentrantLock();
 
 	@Override
-	public final java.util.concurrent.locks.ReentrantLock getOutputLock() {
+	public java.util.concurrent.locks.ReentrantLock getOutputLock() {
 		return outputLock;
 	}
 
@@ -66,13 +66,13 @@ public abstract class AbstractProcessor extends BaseThread implements IProcessor
 	
 	/** @return what this session knows about itself: its ID, close reason, requester and failed logins */
 	@Override
-	public final SessionState getSession() {
+	public SessionState getSession() {
 		return session;
 	}
 
 	/** Made on first use from the connection; says the connection is secure once TLS has started. */
 	@Override
-	public final Requester getRequester() {
+	public Requester getRequester() {
 		return session.getRequester(isConnectionSecure(), this::newRequester);
 	}
 

@@ -76,7 +76,7 @@ import us.bringardner.parley.files.FileSourceFactory;
  *
  * @author Tony Bringardner
  */
-public final class PrivateKeys {
+public class PrivateKeys {
 
 	private static final String OID_RSA = "1.2.840.113549.1.1.1";
 	private static final String OID_EC = "1.2.840.10045.2.1";

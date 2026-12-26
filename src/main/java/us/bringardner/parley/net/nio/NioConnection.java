@@ -556,7 +556,7 @@ public class NioConnection extends BaseObject implements INioConnection {
 
 	/** Made on first use; says the connection is secure once TLS has started. */
 	@Override
-	public final Requester getRequester() {
+	public Requester getRequester() {
 		return session.getRequester(isSecure(), this::newRequester);
 	}
 

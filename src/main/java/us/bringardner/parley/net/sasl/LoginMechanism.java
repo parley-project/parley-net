@@ -24,7 +24,7 @@ import java.nio.charset.StandardCharsets;
  *   limitations under the License.
  *  </PRE>
  */
-public final class LoginMechanism implements ISaslMechanism {
+public class LoginMechanism implements ISaslMechanism {
 
 	public static final String NAME = "LOGIN";
 

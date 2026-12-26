@@ -24,7 +24,7 @@ import java.nio.charset.StandardCharsets;
  *   limitations under the License.
  *  </PRE>
  */
-public final class PlainMechanism implements ISaslMechanism {
+public class PlainMechanism implements ISaslMechanism {
 
 	public static final String NAME = "PLAIN";
 

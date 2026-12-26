@@ -17,7 +17,7 @@ import us.bringardner.parley.net.lock.spi.LockService;
  * ({@link FileSourceCapabilities#orderedOperations()}); elsewhere they take turns.
  * @since 1.1.0
  */
-public final class LeaseLockProvider implements LockProvider {
+public class LeaseLockProvider implements LockProvider {
 
 	/** Its id. */
 	public static final String ID = "lease";

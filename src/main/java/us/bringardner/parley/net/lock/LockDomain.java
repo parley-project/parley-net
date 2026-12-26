@@ -17,7 +17,7 @@ import us.bringardner.parley.net.lock.spi.LockService;
  * chosen for the store, and the store claim.
  * @since 1.1.0
  */
-public final class LockDomain {
+public class LockDomain {
 
 	private final Locks locks;
 	private final String name;

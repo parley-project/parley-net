@@ -32,7 +32,7 @@ import java.util.Locale;
  *   limitations under the License.
  *  </PRE>
  */
-public final class SaslClients {
+public class SaslClients {
 
 	/** The password mechanisms, strongest first. */
 	public static final List<String> STRONGEST_FIRST = Arrays.asList(

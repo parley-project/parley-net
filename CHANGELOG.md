@@ -2,6 +2,11 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Changed (2026-12-26: public classes and methods are not final)
+
+- `final` is gone from the public and protected classes and methods, so they can be overridden, except `LockName`, the
+  login methods of `AbstractProcessor` and `NioConnection`, and `StateMachine.allow` and `is`.
+
 ### Changed (2026-12-26: servers in the manager's process share its data store)
 
 - When the data store is in a database, a server that runs in the manager's own process is handed its folder already

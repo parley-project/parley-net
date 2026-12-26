@@ -8,7 +8,7 @@ import java.io.Serializable;
  *
  * @since 2.0.0
  */
-public final class ParleyConnection implements Serializable {
+public class ParleyConnection implements Serializable {
 
 	private static final long serialVersionUID = 1L;
 

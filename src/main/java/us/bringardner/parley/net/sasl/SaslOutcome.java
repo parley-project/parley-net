@@ -19,7 +19,7 @@ package us.bringardner.parley.net.sasl;
  *   limitations under the License.
  *  </PRE>
  */
-public final class SaslOutcome {
+public class SaslOutcome {
 
 	public enum Status {
 		/** The client proved its identity; {@link #getUser()} says who. */

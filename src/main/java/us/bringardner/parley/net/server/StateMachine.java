@@ -38,7 +38,7 @@ import java.util.Set;
  *
  * @param <S> the state enum
  */
-public final class StateMachine<S extends Enum<S>> {
+public class StateMachine<S extends Enum<S>> {
 
 	private final Class<S> type;
 	private final Map<S, Set<S>> allowed;

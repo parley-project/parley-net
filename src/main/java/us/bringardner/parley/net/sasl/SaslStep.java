@@ -23,7 +23,7 @@ import java.nio.charset.StandardCharsets;
  *   limitations under the License.
  *  </PRE>
  */
-public final class SaslStep {
+public class SaslStep {
 
 	public enum Kind {
 		CHALLENGE, SUCCESS, FAILURE

@@ -29,7 +29,7 @@ import java.nio.charset.StandardCharsets;
  *   limitations under the License.
  *  </PRE>
  */
-public final class XOAuth2Mechanism {
+public class XOAuth2Mechanism {
 
 	public static final String NAME = "XOAUTH2";
 

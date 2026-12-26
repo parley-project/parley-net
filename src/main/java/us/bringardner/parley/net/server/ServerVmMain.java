@@ -30,7 +30,7 @@ import javax.security.auth.Subject;
  *
  * @since 2.0.1
  */
-public final class ServerVmMain {
+public class ServerVmMain {
 
 	/** the name the runner is registered under */
 	static final String OBJECT_NAME = "us.bringardner.parley:type=ServerRunner";

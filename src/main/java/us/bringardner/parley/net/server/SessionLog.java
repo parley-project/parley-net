@@ -43,7 +43,7 @@ import us.bringardner.parley.iam.ParleyPrincipal;
  *
  * @since 2.0.0
  */
-public final class SessionLog {
+public class SessionLog {
 
 	/** Why a session ended, when nothing more exact is known: the protocol ended it (QUIT, say). */
 	public static final String REASON_SESSION_ENDED = "session ended";

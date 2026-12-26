@@ -516,7 +516,7 @@ public class Connection extends BaseObject implements IConnection {
 	}
 	
 
-	public final void flush() throws IOException {
+	public void flush() throws IOException {
 		openWriter().flush();
 	}
 
@@ -535,7 +535,7 @@ public class Connection extends BaseObject implements IConnection {
 	 * (with auto flush on, the default, every writeLine is its own write and TCP segment).
 	 */
 	@Override
-	public final void writeLines(java.util.List<String> lines) throws IOException {
+	public void writeLines(java.util.List<String> lines) throws IOException {
 		ILineWriter w = openWriter();
 		// A lock, not synchronized: the flush can block on a slow client, and on Java 21-23 a
 		// virtual thread blocked inside a monitor pins its carrier thread
@@ -566,7 +566,7 @@ public class Connection extends BaseObject implements IConnection {
 	}
 	
 
-	public final int inputAvailable() throws IOException {
+	public int inputAvailable() throws IOException {
 		return openReader().inputAvailable();
 	}
 

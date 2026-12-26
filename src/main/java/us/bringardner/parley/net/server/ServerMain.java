@@ -55,7 +55,7 @@ import us.bringardner.parley.core.NamedExecutors;
  *   limitations under the License.
  *  </PRE>
  */
-public final class ServerMain {
+public class ServerMain {
 
 	/** How long a server has to start listening */
 	public static final long START_TIMEOUT = 60000;
