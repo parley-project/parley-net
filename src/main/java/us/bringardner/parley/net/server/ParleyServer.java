@@ -21,6 +21,7 @@ import javax.net.ssl.SSLContext;
 
 import us.bringardner.parley.core.BaseThread;
 import us.bringardner.parley.core.LogContext;
+import us.bringardner.parley.core.SecureBaseObject;
 import us.bringardner.parley.core.hub.Hub;
 import us.bringardner.parley.core.hub.HubAdmission;
 import us.bringardner.parley.core.hub.HubConnection;
@@ -487,6 +488,7 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 			return null;
 		}
 		final boolean clientAuth = isNeedClientAuth();
+		final String[] protocols = getTlsProtocols();
 		return new HubTlsProfile() {
 			@Override
 			public SSLContext getSslContext() {
@@ -501,7 +503,33 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 			public boolean isClientAuthRequired() {
 				return clientAuth;
 			}
+
+			@Override
+			public String[] getProtocols() {
+				return protocols;
+			}
 		};
+	}
+
+	/**
+	 * The TLS protocols this server offers. Before Java 13 a TLS 1.3 session can be resumed only once
+	 * (the server keeps it and drops it when it is used), so a client that resumes one session for
+	 * several connections, as FTP clients do for their data connections, gets a full handshake and may
+	 * refuse it. TLS 1.2 sessions can be resumed again and again, so that is what is offered there.
+	 * <p>
+	 * Null (the SSLContext's own protocols) on Java 13 and later, and when a version was chosen with the
+	 * <code>protocol</code> setting or the <code>parley.core.forceTlsVersion</code> system property.
+	 *
+	 * @return the protocols, or null
+	 * @since 2.0.1
+	 */
+	protected String[] getTlsProtocols() {
+		if( Runtime.version().feature() >= 13
+				|| SecureBaseObject.getForcedTlsProtocols() != null
+				|| !SecureBaseObject.PROTOCOL_TLS.equals(getProtocol()) ) {
+			return null;
+		}
+		return new String[] {"TLSv1.2"};
 	}
 
 	private static InetAddress address(String host) {
