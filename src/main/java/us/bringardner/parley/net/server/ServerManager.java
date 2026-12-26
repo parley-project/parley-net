@@ -1033,6 +1033,12 @@ public class ServerManager implements ServerManagerMBean, AutoCloseable {
 		} catch (IllegalArgumentException e) {
 			problems.add(new ProblemInfo("options", e.getMessage()));
 		}
+		if (problems.isEmpty()) {
+			String why = startRefusal(name, program, text);
+			if (why != null) {
+				problems.add(new ProblemInfo("options", "Java would not start with these options: " + why));
+			}
+		}
 		if (!problems.isEmpty()) {
 			return problems;
 		}
@@ -1055,6 +1061,32 @@ public class ServerManager implements ServerManagerMBean, AutoCloseable {
 		LOG.log(System.Logger.Level.INFO, "Java settings of " + (name.isEmpty() ? "every server VM" : "server VM " + name)
 				+ " changed by " + signedInAs());
 		return List.of();
+	}
+
+	/**
+	 * Try the command line a server VM would have with a Java program and options that are about to be saved.
+	 *
+	 * @return why Java would not start, or null
+	 */
+	private String startRefusal(String vmName, String java, String options) {
+		Properties p = javaProperties();
+		String program = java.isEmpty() && !vmName.isEmpty() ? p.getProperty(javaKey("", "java"), "") : java;
+		List<String> command = new ArrayList<>();
+		try {
+			command.add(program.isEmpty() ? JavaLaunch.ownJava() : chosenJava(program).toString());
+			command.addAll(JavaLaunch.split(System.getProperty(ServerManagerMain.PROPERTY_JAVA_OPTIONS)));
+			if (!vmName.isEmpty()) {
+				command.addAll(JavaLaunch.split(p.getProperty(javaKey("", "options"))));
+				command.addAll(JavaLaunch.split(System.getProperty(ServerManagerMain.PROPERTY_JAVA_OPTIONS + "." + vmName)));
+			}
+			command.addAll(JavaLaunch.split(options));
+		} catch (IllegalArgumentException e) {
+			return e.getMessage();
+		}
+		// an agent from the settings file may be on the class path
+		command.add("-cp");
+		command.add(serverVmClassPath);
+		return JavaLaunch.startRefusal(command);
 	}
 
 	@Override

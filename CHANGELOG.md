@@ -2,6 +2,11 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Changed (2026-12-26: Java options are tried when they are saved)
+
+- `ServerManager.setJavaSettings` runs the chosen Java with the options and `-version`, and saves nothing if Java does
+  not start. A mistyped option, such as `-Xmx512m.`, is reported with what Java said.
+
 ### Changed (2026-12-26: public classes and methods are not final)
 
 - `final` is gone from the public and protected classes and methods, so they can be overridden. Constructors that were

@@ -218,6 +218,23 @@ public class ServerVmTest {
 	}
 
 	@Test
+	void optionsJavaWouldNotStartWithAreNotSaved() throws Exception {
+		install("a", "mail");
+		assertEquals(List.of(), manager.setJavaSettings("", "", "-Xmx200m"));
+		for (String option : new String[] { "-Xmx512m.", "-Xmx512mb", "-XX:NoSuchOption", "-Xnothing" }) {
+			for (String vm : new String[] { "", "mail" }) {
+				List<ProblemInfo> problems = manager.setJavaSettings(vm, "", option);
+				assertEquals(1, problems.size(), option);
+				assertEquals("options", problems.get(0).getKey(), option);
+				assertTrue(problems.get(0).getMessage().startsWith("Java would not start with these options: "),
+						problems.get(0).getMessage());
+			}
+		}
+		assertEquals("-Xmx200m", manager.javaSettings().getOptions());
+		assertEquals("", manager.javaSettings().getVms().get(0).getOptions());
+	}
+
+	@Test
 	void onlyAJavaInstallationInAnAllowedFolderIsRunOrKept() throws Exception {
 		assertTrue(manager.checkJava(JavaLaunch.ownJava()).isOk(), manager.checkJava(JavaLaunch.ownJava()).getMessage());
 		assertTrue(manager.checkJava(System.getProperty("java.home")).isOk());

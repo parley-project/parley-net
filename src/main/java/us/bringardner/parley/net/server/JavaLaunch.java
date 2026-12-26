@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import us.bringardner.parley.net.server.ServerManagerMBean.FoundJava;
 
@@ -280,6 +281,51 @@ final class JavaLaunch {
 		} finally {
 			if (p != null) {
 				p.destroy();
+			}
+		}
+	}
+
+	/**
+	 * Ask Java whether it starts with these options, by running it with them and {@code -version}, so that a mistyped
+	 * option is found when it is saved and not when a server VM ends as it starts.
+	 *
+	 * @param command the Java program and the options, without {@code -version}
+	 * @return what Java said when it would not start, or null if it started
+	 */
+	static String startRefusal(List<String> command) {
+		List<String> run = new ArrayList<>(command);
+		run.add("-version");
+		Path out = null;
+		Process p = null;
+		try {
+			// a file, so that a talkative option can't fill a pipe and stop Java
+			out = Files.createTempFile("parley-java-check", ".txt");
+			p = new ProcessBuilder(run).redirectErrorStream(true).redirectOutput(out.toFile()).start();
+			p.getOutputStream().close();
+			if (!p.waitFor(30, TimeUnit.SECONDS)) {
+				p.destroyForcibly().waitFor(10, TimeUnit.SECONDS);
+				return "Java did not finish starting in 30 seconds.";
+			}
+			if (p.exitValue() == 0) {
+				return null;
+			}
+			// bytes read this way can't fail to decode
+			String said = new String(Files.readAllBytes(out), StandardCharsets.UTF_8).lines().map(String::trim)
+					.filter(line -> !line.isEmpty() && !line.startsWith("Error: Could not create the Java Virtual Machine")
+							&& !line.startsWith("Error: A fatal exception has occurred"))
+					.limit(3).collect(Collectors.joining(" "));
+			return said.isEmpty() ? "Java ended with code " + p.exitValue() + "." : said;
+		} catch (IOException e) {
+			return "Java can't be run: " + e.getMessage();
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			return "Interrupted while Java was checked.";
+		} finally {
+			if (p != null) {
+				p.destroyForcibly();
+			}
+			if (out != null) {
+				out.toFile().delete();
 			}
 		}
 	}
