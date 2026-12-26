@@ -4,8 +4,10 @@
 
 ### Changed (2026-12-26: public classes and methods are not final)
 
-- `final` is gone from the public and protected classes and methods, so they can be overridden, except `LockName`, the
-  login methods of `AbstractProcessor` and `NioConnection`, and `StateMachine.allow` and `is`.
+- `final` is gone from the public and protected classes and methods, so they can be overridden. Constructors that were
+  private in those classes, and `LockName`'s, are `protected`. `StateMachine.allow` and `is` lose `@SafeVarargs`, which
+  needs a final method, so code that calls them with generic types gets a compiler warning. An override of the login
+  methods of `AbstractProcessor` and `NioConnection` must call `super`.
 
 ### Changed (2026-12-26: servers in the manager's process share its data store)
 

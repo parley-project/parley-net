@@ -104,7 +104,7 @@ public class ServerMain {
 		List<Service> create() throws Exception;
 	}
 
-	private ServerMain() {
+	protected ServerMain() {
 	}
 
 	/** Any Parley server: thread-per-connection (POP3, IMAP, SMTP, FTP ...) or non-blocking (SSH ...) */

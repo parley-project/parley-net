@@ -36,7 +36,7 @@ public class XOAuth2Mechanism {
 	private static final char SOH = '\u0001';
 	private static final String BEARER = "auth=Bearer ";
 
-	private XOAuth2Mechanism() {
+	protected XOAuth2Mechanism() {
 	}
 
 	/** @return the client side, which sends the user and token as the initial response */

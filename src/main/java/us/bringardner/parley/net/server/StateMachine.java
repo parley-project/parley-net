@@ -61,8 +61,8 @@ public class StateMachine<S extends Enum<S>> {
 	 *
 	 * @return this, for chaining
 	 */
-	@SafeVarargs
-	public final synchronized StateMachine<S> allow(S from, S... to) {
+	@SuppressWarnings("unchecked") // not @SafeVarargs: that needs a final method
+	public synchronized StateMachine<S> allow(S from, S... to) {
 		restricted = true;
 		Set<S> set = allowed.get(from);
 		if (set == null) {
@@ -79,8 +79,8 @@ public class StateMachine<S extends Enum<S>> {
 	}
 
 	/** @return true if the current state is one of the given states */
-	@SafeVarargs
-	public final boolean is(S... states) {
+	@SuppressWarnings("unchecked") // not @SafeVarargs: that needs a final method
+	public boolean is(S... states) {
 		S current = state;
 		for (S s : states) {
 			if (s == current) {

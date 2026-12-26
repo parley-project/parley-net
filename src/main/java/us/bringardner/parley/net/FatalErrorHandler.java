@@ -56,7 +56,7 @@ public class FatalErrorHandler extends BaseObject implements Thread.UncaughtExce
 	private static volatile IntConsumer halter = code -> Runtime.getRuntime().halt(code);
 	private static final AtomicLong deaths = new AtomicLong();
 
-	private FatalErrorHandler() {
+	protected FatalErrorHandler() {
 	}
 
 	/**

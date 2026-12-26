@@ -30,7 +30,7 @@ public class AtomicWrite {
 	/** Logs for this class (it isn't a BaseObject) */
 	private static final LogHelper LOG = new LogHelper(AtomicWrite.class);
 
-	private AtomicWrite() {
+	protected AtomicWrite() {
 	}
 
 	/** What writes the new content. */

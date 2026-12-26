@@ -37,7 +37,7 @@ public class StoreLocks extends BaseObject {
 	private final Map<String, LockDomain> domains = new HashMap<>();
 	private final Map<LockDomain, Integer> users = new HashMap<>();
 
-	private StoreLocks() {
+	protected StoreLocks() {
 	}
 
 	/** @return this JVM's file-server lock domains */

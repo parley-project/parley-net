@@ -71,7 +71,7 @@ public class KnownSettings {
 	/** The &lt;server&gt; lines with every prefix, made again when either changes */
 	private List<Pattern> serverNames;
 
-	private KnownSettings() {
+	protected KnownSettings() {
 	}
 
 	/** The lists on this class loader's class path */

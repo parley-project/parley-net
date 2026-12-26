@@ -92,12 +92,13 @@ public abstract class AbstractProcessor extends BaseThread implements IProcessor
 
 	/** Doesn't make a requester just to say nobody is logged in. */
 	@Override
-	public final ParleyPrincipal getPrincipal() {
+	public ParleyPrincipal getPrincipal() {
 		return session.getPrincipal();
 	}
 
 	@Override
-	public final AuthenticationResult authenticate(Credential credential) {
+	// not final: an override must call super, or the login rules (failure limits, logging) are skipped
+	public AuthenticationResult authenticate(Credential credential) {
 		Server svr = getServer();
 		if( svr == null ) {
 			throw new IllegalStateException("No server: a session logs in through its server");
@@ -117,7 +118,8 @@ public abstract class AbstractProcessor extends BaseThread implements IProcessor
 	}
 
 	@Override
-	public final AuthenticationResult refuseLogin(String reason) {
+	// not final: an override must call super, or the login rules (failure limits, logging) are skipped
+	public AuthenticationResult refuseLogin(String reason) {
 		AuthenticationResult result = AuthenticationResult.refused(reason);
 		logInfo(SessionLog.loginRefused(reason));
 		Server svr = getServer();
@@ -179,7 +181,8 @@ public abstract class AbstractProcessor extends BaseThread implements IProcessor
 	}
 
 	@Override
-	public final void logout() {
+	// not final: an override must call super, or the login rules (failure limits, logging) are skipped
+	public void logout() {
 		session.loggedOut();
 	}
 

@@ -35,7 +35,7 @@ public class LockOptions {
 	private final String ownerId;
 	private final FileSource coordinationStore;
 
-	private LockOptions(Sharing sharing, String provider, boolean allowUnsafe, Duration timeout, boolean reentrant,
+	protected LockOptions(Sharing sharing, String provider, boolean allowUnsafe, Duration timeout, boolean reentrant,
 			Duration lease, Duration renew, String ownerId, FileSource coordinationStore) {
 		this.sharing = Objects.requireNonNull(sharing, "sharing");
 		this.provider = Objects.requireNonNull(provider, "provider").trim();

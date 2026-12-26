@@ -14,7 +14,7 @@ import java.text.Normalizer;
  */
 public class SaslPrep {
 
-	private SaslPrep() {
+	protected SaslPrep() {
 	}
 
 	/**

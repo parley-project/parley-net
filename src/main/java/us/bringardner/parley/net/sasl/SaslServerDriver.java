@@ -40,7 +40,7 @@ public class SaslServerDriver {
 	/** More challenges than any mechanism here needs; stops a mechanism that never finishes. */
 	public static final int MAX_ROUNDS = 8;
 
-	private SaslServerDriver() {
+	protected SaslServerDriver() {
 	}
 
 	/**

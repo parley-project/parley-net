@@ -35,7 +35,7 @@ public class SaslStep {
 	private final byte[] data;
 	private final String text;
 
-	private SaslStep(Kind kind, byte[] data, String text) {
+	protected SaslStep(Kind kind, byte[] data, String text) {
 		this.kind = kind;
 		this.data = data;
 		this.text = text;

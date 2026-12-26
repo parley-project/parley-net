@@ -579,13 +579,15 @@ public class NioConnection extends BaseObject implements INioConnection {
 	 * protocols a {@code HubNioConnection}, which logs in through the processor.
 	 */
 	@Override
-	public final AuthenticationResult authenticate(Credential credential) {
+	// not final: an override must call super, or the login rules (failure limits, logging) are skipped
+	public AuthenticationResult authenticate(Credential credential) {
 		throw new IllegalStateException("A client connection has no server to log in to");
 	}
 
 	/** There is no server to count it: the result says refused, and nothing is held or closed. */
 	@Override
-	public final AuthenticationResult refuseLogin(String reason) {
+	// not final: an override must call super, or the login rules (failure limits, logging) are skipped
+	public AuthenticationResult refuseLogin(String reason) {
 		return AuthenticationResult.refused(reason);
 	}
 
@@ -596,13 +598,14 @@ public class NioConnection extends BaseObject implements INioConnection {
 	}
 
 	@Override
-	public final void logout() {
+	// not final: an override must call super, or the login rules (failure limits, logging) are skipped
+	public void logout() {
 		session.loggedOut();
 	}
 
 	/** Doesn't make a requester just to say nobody is logged in. */
 	@Override
-	public final ParleyPrincipal getPrincipal() {
+	public ParleyPrincipal getPrincipal() {
 		return session.getPrincipal();
 	}
 

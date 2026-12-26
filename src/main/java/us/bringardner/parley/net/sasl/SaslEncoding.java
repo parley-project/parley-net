@@ -25,7 +25,7 @@ import java.util.Base64;
  */
 public class SaslEncoding {
 
-	private SaslEncoding() {
+	protected SaslEncoding() {
 	}
 
 	/** @return the Base64 text of the data; empty data gives "" */

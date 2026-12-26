@@ -79,7 +79,7 @@ public class Locks implements AutoCloseable {
 	private final ConcurrentHashMap<String, Entry> entries = new ConcurrentHashMap<>();
 	private volatile boolean closed;
 
-	private Locks(LockOptions options, String ownerId) {
+	protected Locks(LockOptions options, String ownerId) {
 		this.options = options;
 		this.ownerId = ownerId;
 	}

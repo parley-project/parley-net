@@ -100,7 +100,7 @@ public class ServerManagerMain {
 	/** the folder of the data store that is the process's own */
 	static final String STORE_FOLDER = "manager";
 
-	private ServerManagerMain() {
+	protected ServerManagerMain() {
 	}
 
 	/** A JMX connector on this machine's loopback address that is open only to a user the registry says may manage servers */

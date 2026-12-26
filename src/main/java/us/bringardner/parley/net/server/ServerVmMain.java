@@ -39,7 +39,7 @@ public class ServerVmMain {
 	/** what the line with the connector's stub starts with */
 	static final String STUB_LINE = "PARLEY-SERVER-VM ";
 
-	private ServerVmMain() {
+	protected ServerVmMain() {
 	}
 
 	public static void main(String[] args) throws Exception {
