@@ -142,6 +142,12 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 	}
 
 	private final DefaultServerRunner local;
+	/**
+	 * Whether several servers can work through one connection of the file system a data store is in. Only a database
+	 * ({@code jdbc}) is known to: a file system with a single connection, such as FTP, would have them take turns or
+	 * fail, and a folder on the local disk has no connection. A test sets its own.
+	 */
+	java.util.function.Predicate<FileSource> canShare = data -> "jdbc".equals(data.getFileSourceFactory().getTypeId());
 	private final Host here = new Host("");
 	/** the server VMs, by VM name */
 	private final Map<String, Host> hosts = new java.util.HashMap<>();
@@ -313,6 +319,20 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 		Map<String, String> ret = new LinkedHashMap<>(settings);
 		ret.put(key, addressOf(data));
 		return ret;
+	}
+
+	/**
+	 * The open data store to hand to a server that runs in this process, in place of opening its address again: each
+	 * opening is a new connection of the file system, which checks its database again.
+	 *
+	 * @return the server's folder, or null when the server is to open it from its settings
+	 */
+	private FileSource openStore(ParleyServer server, Map<String, String> settings) throws IOException {
+		if (!(server instanceof AbstractNetServer)) {
+			return null;
+		}
+		FileSource data = confine(storeRoot(), folder.getName(), settings.get(server.propertyName(AbstractNetServer.PROPERTY_DATA_STORE)));
+		return canShare.test(data) ? data : null;
 	}
 
 	/**
@@ -1170,7 +1190,12 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 				String vm = e.vm;
 				Map<String, String> used = atTheStore(t.newServer(), settings);
 				host = acquire(vm, id);
-				host.runner.start(id, e.type, used);
+				if (host == here) {
+					// in this process, so it can work through the folder this manager already has open
+					local.start(id, e.type, used, openStore(t.newServer(), settings));
+				} else {
+					host.runner.start(id, e.type, used);
+				}
 				e.runningSettings = settings;
 				e.runningVm = vm;
 				e.started = System.currentTimeMillis();

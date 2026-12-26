@@ -32,6 +32,16 @@ public class DefaultServerRunner implements ServerRunner, AutoCloseable {
 
 	@Override
 	public void start(String id, String serverType, Map<String, String> settings) {
+		start(id, serverType, settings, null);
+	}
+
+	/**
+	 * {@link #start(String, String, Map)}, with the data store already open ({@link AbstractNetServer#setDataStore}):
+	 * the server uses it and does not open the one its settings name.
+	 *
+	 * @param dataStore the server's data store, or null to open it from the settings
+	 */
+	void start(String id, String serverType, Map<String, String> settings, us.bringardner.parley.files.FileSource dataStore) {
 		synchronized (lock(id)) {
 			ParleyServer server = servers.get(id);
 			if (server != null && server.isRunning()) {
@@ -45,6 +55,9 @@ public class DefaultServerRunner implements ServerRunner, AutoCloseable {
 					throw new IllegalStateException("This process has no server type " + serverType);
 				}
 				server = t.newServer();
+				if (dataStore != null && server instanceof AbstractNetServer) {
+					((AbstractNetServer) server).setDataStore(dataStore);
+				}
 				server.applySettings(settings);
 				server.startAndWait(ServerManager.START_TIMEOUT);
 				servers.put(id, server);
