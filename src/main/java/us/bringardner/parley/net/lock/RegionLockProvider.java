@@ -15,7 +15,7 @@ import us.bringardner.parley.net.lock.spi.LockService;
  * and {@link Sharing#HOST}, CLUSTER for {@link Sharing#CLUSTER}), UNSAFE otherwise.
  * @since 1.1.0
  */
-public final class RegionLockProvider implements LockProvider {
+public class RegionLockProvider implements LockProvider {
 
 	/** Its id. */
 	public static final String ID = "region";

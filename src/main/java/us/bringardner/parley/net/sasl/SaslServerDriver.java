@@ -35,12 +35,12 @@ import us.bringardner.parley.net.sasl.SaslOutcome.Status;
  *   limitations under the License.
  *  </PRE>
  */
-public final class SaslServerDriver {
+public class SaslServerDriver {
 
 	/** More challenges than any mechanism here needs; stops a mechanism that never finishes. */
 	public static final int MAX_ROUNDS = 8;
 
-	private SaslServerDriver() {
+	protected SaslServerDriver() {
 	}
 
 	/**

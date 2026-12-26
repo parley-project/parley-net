@@ -7,7 +7,7 @@ import java.util.function.BooleanSupplier;
  * runs, and closed when it stops.
  * @since 1.1.0
  */
-public final class StoreClaim implements AutoCloseable {
+public class StoreClaim implements AutoCloseable {
 
 	private final String serverId;
 	private final Sharing sharing;

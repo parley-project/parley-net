@@ -12,9 +12,9 @@ import java.text.Normalizer;
  * A stored string also may not contain unassigned code points. Unassigned code
  * points are judged by this Java's Unicode version, not Unicode 3.2.
  */
-public final class SaslPrep {
+public class SaslPrep {
 
-	private SaslPrep() {
+	protected SaslPrep() {
 	}
 
 	/**

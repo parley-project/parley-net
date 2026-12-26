@@ -14,7 +14,7 @@ import java.util.Objects;
  * Exclusive, with the domain's timeout and reentrancy, until changed.
  * @since 1.1.0
  */
-public final class LockRequest {
+public class LockRequest {
 
 	private final LockDomain domain;
 	private final String name;

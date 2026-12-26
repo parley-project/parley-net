@@ -33,7 +33,7 @@ import us.bringardner.parley.iam.Requester;
  * differ between the two.
  * @since 2.0.0
  */
-public final class SessionState {
+public class SessionState {
 
 	private volatile String id;
 	private final long started = System.currentTimeMillis();

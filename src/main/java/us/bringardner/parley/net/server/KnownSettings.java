@@ -46,7 +46,7 @@ import us.bringardner.parley.files.FileSource;
  *
  * @since 2.0.0
  */
-public final class KnownSettings {
+public class KnownSettings {
 
 	/** Where a module jar lists its setting names */
 	public static final String RESOURCE = "META-INF/parley/settings.list";
@@ -71,7 +71,7 @@ public final class KnownSettings {
 	/** The &lt;server&gt; lines with every prefix, made again when either changes */
 	private List<Pattern> serverNames;
 
-	private KnownSettings() {
+	protected KnownSettings() {
 	}
 
 	/** The lists on this class loader's class path */

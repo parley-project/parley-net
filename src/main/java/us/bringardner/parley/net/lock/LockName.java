@@ -7,12 +7,12 @@ import java.util.Objects;
  * several stores are always taken in one order.
  * @since 1.1.0
  */
-public final class LockName implements Comparable<LockName> {
+public class LockName implements Comparable<LockName> {
 
 	private final LockDomain domain;
 	private final String name;
 
-	LockName(LockDomain domain, String name) {
+	protected LockName(LockDomain domain, String name) {
 		this.domain = Objects.requireNonNull(domain, "domain");
 		this.name = Objects.requireNonNull(name, "name");
 	}

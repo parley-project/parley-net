@@ -33,11 +33,11 @@ import javax.crypto.spec.SecretKeySpec;
  *   limitations under the License.
  *  </PRE>
  */
-public final class CramMd5Mechanism {
+public class CramMd5Mechanism {
 
 	public static final String NAME = "CRAM-MD5";
 
-	private CramMd5Mechanism() {
+	protected CramMd5Mechanism() {
 	}
 
 	/** @return the client side, which answers the server's challenge */

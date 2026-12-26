@@ -30,7 +30,7 @@ import java.util.Locale;
  *   limitations under the License.
  *  </PRE>
  */
-public final class Capability {
+public class Capability {
 
 	private final String name;
 	private final List<String> params;

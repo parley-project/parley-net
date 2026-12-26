@@ -32,13 +32,13 @@ import java.util.Locale;
  *   limitations under the License.
  *  </PRE>
  */
-public final class SaslClients {
+public class SaslClients {
 
 	/** The password mechanisms, strongest first. */
 	public static final List<String> STRONGEST_FIRST = Arrays.asList(
 			"SCRAM-SHA-256", "SCRAM-SHA-1", "CRAM-MD5", "PLAIN", "LOGIN");
 
-	private SaslClients() {
+	protected SaslClients() {
 	}
 
 	/** @return true if {@link #create} can make a client for the mechanism (any case) */

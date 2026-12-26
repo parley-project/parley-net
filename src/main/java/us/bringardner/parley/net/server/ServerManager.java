@@ -20,6 +20,7 @@ import java.util.regex.Pattern;
 import us.bringardner.parley.core.setting.SettingDescriptor;
 import us.bringardner.parley.core.setting.SettingProblem;
 import us.bringardner.parley.files.FileSource;
+import us.bringardner.parley.files.FileSourceFactory;
 import us.bringardner.parley.iam.AuthenticationResult;
 import us.bringardner.parley.iam.AuthorizationResult;
 import us.bringardner.parley.iam.Requester;
@@ -45,7 +46,7 @@ import us.bringardner.parley.plugin.Plugins;
  *
  * @since 2.0.1
  */
-public final class ServerManager implements ServerManagerMBean, AutoCloseable {
+public class ServerManager implements ServerManagerMBean, AutoCloseable {
 
 	/** how long Start waits for a server to accept connections */
 	public static final long START_TIMEOUT = ServerMain.START_TIMEOUT;
@@ -66,7 +67,7 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 	private static final System.Logger LOG = System.getLogger(ServerManager.class.getName());
 
 	/** A type of server the manager can make servers of */
-	public static final class ServerType {
+	public static class ServerType {
 		private final String id;
 		private final String label;
 		private final String description;
@@ -141,6 +142,12 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 	}
 
 	private final DefaultServerRunner local;
+	/**
+	 * Whether several servers can work through one connection of the file system a data store is in. Only a database
+	 * ({@code jdbc}) is known to: a file system with a single connection, such as FTP, would have them take turns or
+	 * fail, and a folder on the local disk has no connection. A test sets its own.
+	 */
+	java.util.function.Predicate<FileSource> canShare = data -> "jdbc".equals(data.getFileSourceFactory().getTypeId());
 	private final Host here = new Host("");
 	/** the server VMs, by VM name */
 	private final Map<String, Host> hosts = new java.util.HashMap<>();
@@ -310,8 +317,57 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 			throw new IOException("Can't make the data folder " + data.getAbsolutePath());
 		}
 		Map<String, String> ret = new LinkedHashMap<>(settings);
-		ret.put(key, data.getAbsolutePath());
+		ret.put(key, addressOf(data));
 		return ret;
+	}
+
+	/**
+	 * The open data store to hand to a server that runs in this process, in place of opening its address again: each
+	 * opening is a new connection of the file system, which checks its database again.
+	 *
+	 * @return the server's folder, or null when the server is to open it from its settings
+	 */
+	private FileSource openStore(ParleyServer server, Map<String, String> settings) throws IOException {
+		if (!(server instanceof AbstractNetServer)) {
+			return null;
+		}
+		FileSource data = confine(storeRoot(), folder.getName(), settings.get(server.propertyName(AbstractNetServer.PROPERTY_DATA_STORE)));
+		return canShare.test(data) ? data : null;
+	}
+
+	/**
+	 * How a server is told where a folder of the data store is. A folder on the local disk is its path. A folder anywhere
+	 * else, such as in a database, is the data store's file source address with the folder's place in it: a path alone
+	 * would be looked for on the local disk. The address keeps the query of the data store as it was written, so a
+	 * password given as a reference stays one.
+	 *
+	 * @param data a folder inside {@link #storeRoot()}
+	 */
+	private String addressOf(FileSource data) throws IOException {
+		if (!FileSourceFactory.isUrl(dataStore) || isLocal(data)) {
+			return data.getAbsolutePath();
+		}
+		String inStore = data.getAbsolutePath().substring(storeRoot().getAbsolutePath().length()).replace('\\', '/');
+		if (inStore.indexOf('?') >= 0 || inStore.indexOf('#') >= 0) {
+			throw new IllegalStateException("The data store's name can't have a ? or a # in it.");
+		}
+		int query = dataStore.indexOf('?');
+		String base = query < 0 ? dataStore : dataStore.substring(0, query);
+		while (base.endsWith("/")) {
+			base = base.substring(0, base.length() - 1);
+		}
+		while (inStore.startsWith("/")) {
+			inStore = inStore.substring(1);
+		}
+		return base + "/" + inStore + (query < 0 ? "" : dataStore.substring(query));
+	}
+
+	private static boolean isLocal(FileSource file) {
+		try {
+			return file.toFile() != null;
+		} catch (UnsupportedOperationException e) {
+			return false;
+		}
 	}
 
 	/**
@@ -1134,7 +1190,12 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 				String vm = e.vm;
 				Map<String, String> used = atTheStore(t.newServer(), settings);
 				host = acquire(vm, id);
-				host.runner.start(id, e.type, used);
+				if (host == here) {
+					// in this process, so it can work through the folder this manager already has open
+					local.start(id, e.type, used, openStore(t.newServer(), settings));
+				} else {
+					host.runner.start(id, e.type, used);
+				}
 				e.runningSettings = settings;
 				e.runningVm = vm;
 				e.started = System.currentTimeMillis();

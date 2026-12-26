@@ -29,7 +29,7 @@ import us.bringardner.parley.files.FileSource;
  * {@code parley.ftp.sharedStore}); a later server asking for another one is told in the log and
  * uses the domain as it is.
  */
-public final class StoreLocks extends BaseObject {
+public class StoreLocks extends BaseObject {
 
 	private static final StoreLocks INSTANCE = new StoreLocks();
 
@@ -37,7 +37,7 @@ public final class StoreLocks extends BaseObject {
 	private final Map<String, LockDomain> domains = new HashMap<>();
 	private final Map<LockDomain, Integer> users = new HashMap<>();
 
-	private StoreLocks() {
+	protected StoreLocks() {
 	}
 
 	/** @return this JVM's file-server lock domains */

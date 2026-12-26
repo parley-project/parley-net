@@ -55,7 +55,7 @@ import us.bringardner.parley.core.NamedExecutors;
  *   limitations under the License.
  *  </PRE>
  */
-public final class ServerMain {
+public class ServerMain {
 
 	/** How long a server has to start listening */
 	public static final long START_TIMEOUT = 60000;
@@ -104,7 +104,7 @@ public final class ServerMain {
 		List<Service> create() throws Exception;
 	}
 
-	private ServerMain() {
+	protected ServerMain() {
 	}
 
 	/** Any Parley server: thread-per-connection (POP3, IMAP, SMTP, FTP ...) or non-blocking (SSH ...) */

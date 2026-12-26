@@ -23,7 +23,7 @@ import java.nio.charset.StandardCharsets;
  *   limitations under the License.
  *  </PRE>
  */
-public final class SaslStep {
+public class SaslStep {
 
 	public enum Kind {
 		CHALLENGE, SUCCESS, FAILURE
@@ -35,7 +35,7 @@ public final class SaslStep {
 	private final byte[] data;
 	private final String text;
 
-	private SaslStep(Kind kind, byte[] data, String text) {
+	protected SaslStep(Kind kind, byte[] data, String text) {
 		this.kind = kind;
 		this.data = data;
 		this.text = text;

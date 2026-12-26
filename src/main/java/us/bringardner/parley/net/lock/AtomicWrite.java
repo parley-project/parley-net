@@ -25,12 +25,12 @@ import us.bringardner.parley.files.Syncable;
  * </ol>
  * @since 1.1.0
  */
-public final class AtomicWrite {
+public class AtomicWrite {
 
 	/** Logs for this class (it isn't a BaseObject) */
 	private static final LogHelper LOG = new LogHelper(AtomicWrite.class);
 
-	private AtomicWrite() {
+	protected AtomicWrite() {
 	}
 
 	/** What writes the new content. */

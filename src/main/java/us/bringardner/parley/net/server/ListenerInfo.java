@@ -23,7 +23,7 @@ package us.bringardner.parley.net.server;
  *
  * @author Tony Bringardner
  */
-public final class ListenerInfo {
+public class ListenerInfo {
 
 	private final String name;
 	private final String address;

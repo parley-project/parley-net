@@ -42,7 +42,7 @@ import us.bringardner.parley.iam.AuthenticationResult;
  * One instance per connection; a new connection starts at zero.
  * @since 2.0.0
  */
-public final class LoginFailures {
+public class LoginFailures {
 
 	private final AbstractCoreServer server;
 	private int failed;

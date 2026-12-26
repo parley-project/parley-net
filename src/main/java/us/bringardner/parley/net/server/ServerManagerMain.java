@@ -62,7 +62,7 @@ import us.bringardner.parley.plugin.Plugins;
  *
  * @since 2.0.1
  */
-public final class ServerManagerMain {
+public class ServerManagerMain {
 
 	public static final String PROPERTY_JMX_PORT = "parley.manager.jmxPort";
 	public static final int DEFAULT_JMX_PORT = 9020;
@@ -100,11 +100,11 @@ public final class ServerManagerMain {
 	/** the folder of the data store that is the process's own */
 	static final String STORE_FOLDER = "manager";
 
-	private ServerManagerMain() {
+	protected ServerManagerMain() {
 	}
 
 	/** A JMX connector on this machine's loopback address that is open only to a user the registry says may manage servers */
-	public static final class Connection implements AutoCloseable {
+	public static class Connection implements AutoCloseable {
 		private final JMXConnectorServer connector;
 		private final java.rmi.registry.Registry rmiRegistry;
 		private final int port;

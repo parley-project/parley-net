@@ -49,14 +49,14 @@ import us.bringardner.parley.core.BaseObject;
  * From parley-dns, where it replaced catching OutOfMemoryError in request threads,
  * trimming caches, retrying and finally calling System.exit(1) from a request thread.
  */
-public final class FatalErrorHandler extends BaseObject implements Thread.UncaughtExceptionHandler {
+public class FatalErrorHandler extends BaseObject implements Thread.UncaughtExceptionHandler {
 
 	private static final FatalErrorHandler INSTANCE = new FatalErrorHandler();
 	private static volatile boolean haltOnFatal = false;
 	private static volatile IntConsumer halter = code -> Runtime.getRuntime().halt(code);
 	private static final AtomicLong deaths = new AtomicLong();
 
-	private FatalErrorHandler() {
+	protected FatalErrorHandler() {
 	}
 
 	/**

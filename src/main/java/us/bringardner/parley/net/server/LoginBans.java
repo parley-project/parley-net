@@ -43,7 +43,7 @@ import java.util.function.LongSupplier;
  *
  * @since 2.0.1
  */
-public final class LoginBans {
+public class LoginBans {
 
 	/** The most addresses remembered at once, so a flood of addresses can't use up the server's memory */
 	public static final int MAX_ADDRESSES = 100_000;

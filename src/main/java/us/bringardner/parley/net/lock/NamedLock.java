@@ -9,7 +9,7 @@ import us.bringardner.parley.net.lock.spi.LockHandle;
  * when every holding of it in the JVM is closed. Closing twice does nothing more.
  * @since 1.1.0
  */
-public final class NamedLock implements AutoCloseable {
+public class NamedLock implements AutoCloseable {
 
 	private final Locks locks;
 	private final LockDomain domain;

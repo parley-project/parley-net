@@ -29,14 +29,14 @@ import java.nio.charset.StandardCharsets;
  *   limitations under the License.
  *  </PRE>
  */
-public final class XOAuth2Mechanism {
+public class XOAuth2Mechanism {
 
 	public static final String NAME = "XOAUTH2";
 
 	private static final char SOH = '\u0001';
 	private static final String BEARER = "auth=Bearer ";
 
-	private XOAuth2Mechanism() {
+	protected XOAuth2Mechanism() {
 	}
 
 	/** @return the client side, which sends the user and token as the initial response */

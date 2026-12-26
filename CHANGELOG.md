@@ -2,6 +2,19 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Changed (2026-12-26: public classes and methods are not final)
+
+- `final` is gone from the public and protected classes and methods, so they can be overridden. Constructors that were
+  private in those classes, and `LockName`'s, are `protected`. `StateMachine.allow` and `is` lose `@SafeVarargs`, which
+  needs a final method, so code that calls them with generic types gets a compiler warning. An override of the login
+  methods of `AbstractProcessor` and `NioConnection` must call `super`.
+
+### Changed (2026-12-26: servers in the manager's process share its data store)
+
+- When the data store is in a database, a server that runs in the manager's own process is handed its folder already
+  open, instead of opening its address again. That is one connection object for all of them, and the database's tables
+  are checked once. A server in its own VM, and other kinds of data store, are as before.
+
 ### Added (2026-12-24: what servers hand over to each other)
 
 - **`server.AdminRequestProducer`** and **`ParleyServer.getAdminRequestProducer()`**: what a server has to hand over.

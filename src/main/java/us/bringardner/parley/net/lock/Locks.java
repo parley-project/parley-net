@@ -65,7 +65,7 @@ import us.bringardner.parley.net.lock.spi.LockService;
  * locks there instead, chosen for that store.
  * @since 1.1.0
  */
-public final class Locks implements AutoCloseable {
+public class Locks implements AutoCloseable {
 
 	/** The directory, in a store (or the coordination store), that holds its locks. */
 	public static final String DIRECTORY = ".parley-net-locks";
@@ -79,7 +79,7 @@ public final class Locks implements AutoCloseable {
 	private final ConcurrentHashMap<String, Entry> entries = new ConcurrentHashMap<>();
 	private volatile boolean closed;
 
-	private Locks(LockOptions options, String ownerId) {
+	protected Locks(LockOptions options, String ownerId) {
 		this.options = options;
 		this.ownerId = ownerId;
 	}
