@@ -20,6 +20,7 @@ import java.util.regex.Pattern;
 import us.bringardner.parley.core.setting.SettingDescriptor;
 import us.bringardner.parley.core.setting.SettingProblem;
 import us.bringardner.parley.files.FileSource;
+import us.bringardner.parley.files.FileSourceFactory;
 import us.bringardner.parley.iam.AuthenticationResult;
 import us.bringardner.parley.iam.AuthorizationResult;
 import us.bringardner.parley.iam.Requester;
@@ -310,8 +311,43 @@ public final class ServerManager implements ServerManagerMBean, AutoCloseable {
 			throw new IOException("Can't make the data folder " + data.getAbsolutePath());
 		}
 		Map<String, String> ret = new LinkedHashMap<>(settings);
-		ret.put(key, data.getAbsolutePath());
+		ret.put(key, addressOf(data));
 		return ret;
+	}
+
+	/**
+	 * How a server is told where a folder of the data store is. A folder on the local disk is its path. A folder anywhere
+	 * else, such as in a database, is the data store's file source address with the folder's place in it: a path alone
+	 * would be looked for on the local disk. The address keeps the query of the data store as it was written, so a
+	 * password given as a reference stays one.
+	 *
+	 * @param data a folder inside {@link #storeRoot()}
+	 */
+	private String addressOf(FileSource data) throws IOException {
+		if (!FileSourceFactory.isUrl(dataStore) || isLocal(data)) {
+			return data.getAbsolutePath();
+		}
+		String inStore = data.getAbsolutePath().substring(storeRoot().getAbsolutePath().length()).replace('\\', '/');
+		if (inStore.indexOf('?') >= 0 || inStore.indexOf('#') >= 0) {
+			throw new IllegalStateException("The data store's name can't have a ? or a # in it.");
+		}
+		int query = dataStore.indexOf('?');
+		String base = query < 0 ? dataStore : dataStore.substring(0, query);
+		while (base.endsWith("/")) {
+			base = base.substring(0, base.length() - 1);
+		}
+		while (inStore.startsWith("/")) {
+			inStore = inStore.substring(1);
+		}
+		return base + "/" + inStore + (query < 0 ? "" : dataStore.substring(query));
+	}
+
+	private static boolean isLocal(FileSource file) {
+		try {
+			return file.toFile() != null;
+		} catch (UnsupportedOperationException e) {
+			return false;
+		}
 	}
 
 	/**
