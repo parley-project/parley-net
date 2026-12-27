@@ -2,6 +2,10 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Changed (2026-12-27: AbstractNetServer reads the settings files)
+- The reading of the settings files moved here from parley-core's `AbstractCoreServer`, and names the files of the
+  settings folder with `FileSource`. The same files are read, in the same order.
+
 ### Changed (2026-12-27: managed servers read no default settings files)
 - **A server the server manager runs** (in its own process or in a server VM) no longer reads `parley-<type>.properties`
   or `parley-mail.properties` from the settings folder. Settings it took from those files have to be set on the server.

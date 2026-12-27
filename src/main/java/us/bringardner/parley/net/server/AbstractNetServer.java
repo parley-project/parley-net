@@ -34,11 +34,13 @@ import java.util.List;
 import java.util.UUID;
 
 import us.bringardner.parley.core.SecureBaseObject;
+import us.bringardner.parley.core.SettingsFile;
 import us.bringardner.parley.core.setting.SettingDescriptor;
 import us.bringardner.parley.core.setting.SettingSections;
 import us.bringardner.parley.core.setting.SettingType;
 import us.bringardner.parley.core.util.AbstractCoreServer;
 import us.bringardner.parley.core.util.Durations;
+import us.bringardner.parley.files.FileSource;
 import us.bringardner.parley.files.credentials.CredentialException;
 import us.bringardner.parley.files.credentials.CredentialRequest;
 import us.bringardner.parley.files.credentials.Credentials;
@@ -134,6 +136,8 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 	/** Default for {@link #getMaxLineLength()}: 64 KB */
 	public static final int DEFAULT_MAX_LINE_LENGTH = 64*1024;
 
+	/** Property: the settings file to read, when the server is not given one (see {@link #getSettingsFileProperty()}) */
+	public static final String PROPERTY_CONFIG_FILE = "configFile";
 	/**
 	 * Property: where the server keeps its data, the DataStore: a {@code filesource:} URL or a path on the
 	 * default file system (see {@link #getDataStore()}). Every server describes it ({@link #dataStoreDescriptor()}), like any
@@ -248,17 +252,6 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 
 	/** True when userRegistry was made here from the provider setting: it is closed when the server stops */
 	private volatile boolean ownsUserRegistry;
-
-	/** Warns, on System.err, of a name in the settings file that no Parley module here reads (see {@link KnownSettings}) */
-	@Override
-	protected void settingsFileRead(us.bringardner.parley.core.SettingsFile found) {
-		java.util.Map<String, java.util.Set<String>> sources = new java.util.LinkedHashMap<>();
-		for (String name : found.getProperties().stringPropertyNames()) {
-			// (an included file is named too)
-			sources.computeIfAbsent(us.bringardner.parley.files.FileSourceFactory.safe(found.getOrigin(name)), k -> new java.util.TreeSet<>()).add(name);
-		}
-		us.bringardner.parley.net.server.KnownSettings.warn(getName(), sources);
-	}
 
 	/**
 	 * @return time (ms) without reads or writes before a connection is idle, 0 = never: the value
@@ -615,6 +608,138 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 				.getter(() -> serverId == null ? "" : serverId)
 				.build());
 		return ret;
+	}
+
+	// ------------------------------------------------------------------ settings files
+
+	/**
+	 * The name of this server's settings file in Parley's settings folder (CONF), e.g.
+	 * parley-smtp.properties; null (the default) for a server with no default file. The file is read
+	 * when the server starts, if it is there. A server runs without one: its settings default in code.
+	 */
+	protected String getSettingsFileName() {
+		return null;
+	}
+
+	/**
+	 * The name of a settings file in the settings folder that servers of a kind share, e.g.
+	 * parley-mail.properties; null (the default) for a server that has none. It is read, if it is there,
+	 * before the server's own file, which wins over it.
+	 */
+	protected String getSharedSettingsFileName() {
+		return null;
+	}
+
+	//  False for a server another program manages: see setReadDefaultSettingsFiles
+	private volatile boolean readDefaultSettingsFiles = true;
+
+	/**
+	 * Whether the server reads the default settings files of its settings folder when it starts
+	 * ({@link #getSharedSettingsFileName()} and {@link #getSettingsFileName()}). The default is true, for a
+	 * server that is run by itself. A program that manages servers gives them their settings, so it sets
+	 * false and nothing on the local disk changes them. A file that is named
+	 * ({@link #getSettingsFileProperty()}) is read either way: someone asked for it.
+	 *
+	 * @param read false to leave the default files alone
+	 * @since 2.0.0
+	 */
+	public void setReadDefaultSettingsFiles(boolean read) {
+		readDefaultSettingsFiles = read;
+	}
+
+	/** @see #setReadDefaultSettingsFiles(boolean) */
+	public boolean isReadDefaultSettingsFiles() {
+		return readDefaultSettingsFiles;
+	}
+
+	/** The folder of the default settings files (Parley's administrator folder: /etc/parley ...) */
+	protected String getSettingsFolder() {
+		return us.bringardner.parley.plugin.PluginFolders.confDir();
+	}
+
+	/**
+	 * The setting that names a settings file, which has to be there when it is set. It is
+	 * read before the file is, so it comes from the system properties or an earlier file.
+	 */
+	protected String getSettingsFileProperty() {
+		return propertyName(PROPERTY_CONFIG_FILE);
+	}
+
+	/**
+	 * Called when the server starts, after its settings file was looked for and before the settings
+	 * are checked. A server that took values from its settings when it was made takes them again when
+	 * a file was read (and not otherwise: what was set in code since it was made stays).
+	 *
+	 * @param fromFile true if a settings file was read
+	 * @throws IOException if a setting names something that can't be used
+	 */
+	protected void settingsRead(boolean fromFile) throws IOException {
+	}
+
+	/**
+	 * Called with the settings of the file the server has just read, before they are used: a place to
+	 * tell the administrator about a name nothing reads (a misspelling). This one warns, on System.err,
+	 * of a name in the file that no Parley module here reads (see {@link KnownSettings}).
+	 *
+	 * @param found the settings of the file and of the files it includes, and the file each is in
+	 */
+	protected void settingsFileRead(SettingsFile found) {
+		java.util.Map<String, java.util.Set<String>> sources = new java.util.LinkedHashMap<>();
+		for (String name : found.getProperties().stringPropertyNames()) {
+			// (an included file is named too)
+			sources.computeIfAbsent(us.bringardner.parley.files.FileSourceFactory.safe(found.getOrigin(name)), k -> new java.util.TreeSet<>()).add(name);
+		}
+		us.bringardner.parley.net.server.KnownSettings.warn(getName(), sources);
+	}
+
+	/** @return the file of that name in the settings folder ({@link #getSettingsFolder()}) */
+	private String settingsFolderFile(String name) throws IOException {
+		return FileSource.of(getSettingsFolder()).getChild(name).getAbsolutePath();
+	}
+
+	/**
+	 * Reads the shared settings file, then the server's own, which wins over it (see
+	 * {@link #getSharedSettingsFileName()}, {@link #getSettingsFileName()} and {@link #getSettingsFileProperty()}).
+	 */
+	@Override
+	protected void readSettingsFiles(List<String> problems) {
+		String where = null;
+		boolean shared = false;
+		try {
+			if( isReadDefaultSettingsFiles() && getSharedSettingsFileName() != null ) {
+				String sharedName = settingsFolderFile(getSharedSettingsFileName());
+				SettingsFile s = findSettingsFile(sharedName);
+				if( s != null ) {
+					shared = true;
+					settingsFileRead(s);
+					addSettings(s.getProperties());
+					logInfo("Server "+getName()+" read the shared settings from "+sharedName);
+				}
+			}
+		} catch(IOException | RuntimeException e) {
+			problems.add("the shared settings file can't be used: "+e.getMessage());
+		}
+		try {
+			String named = getProperty(getSettingsFileProperty());
+			SettingsFile found;
+			if( named != null && !named.trim().isEmpty() ) {
+				where = named.trim();
+				found = readSettingsFile(where);
+			} else if( isReadDefaultSettingsFiles() && getSettingsFileName() != null ) {
+				where = settingsFolderFile(getSettingsFileName());
+				found = findSettingsFile(where);	// (not there is fine)
+			} else {
+				found = null;
+			}
+			if( found != null ) {
+				settingsFileRead(found);
+				addSettings(found.getProperties());
+				logInfo("Server "+getName()+" read its settings from "+where);
+			}
+			settingsRead(found != null || shared);
+		} catch(IOException | RuntimeException e) {
+			problems.add("the settings file "+where+" can't be used: "+e.getMessage());
+		}
 	}
 
 	/**
