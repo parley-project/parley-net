@@ -2,6 +2,11 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Changed (2026-12-27: managed servers read no default settings files)
+- **A server the server manager runs** (in its own process or in a server VM) no longer reads `parley-<type>.properties`
+  or `parley-mail.properties` from the settings folder. Settings it took from those files have to be set on the server.
+  A file named by `configFile` is still read.
+
 ### Changed (2026-12-26: Java options are tried when they are saved)
 
 - `ServerManager.setJavaSettings` runs the chosen Java with the options and `-version`, and saves nothing if Java does

@@ -55,6 +55,8 @@ public class DefaultServerRunner implements ServerRunner, AutoCloseable {
 					throw new IllegalStateException("This process has no server type " + serverType);
 				}
 				server = t.newServer();
+				// its settings are the ones given here: a file left on this machine doesn't change them
+				server.setReadDefaultSettingsFiles(false);
 				if (dataStore != null && server instanceof AbstractNetServer) {
 					((AbstractNetServer) server).setDataStore(dataStore);
 				}

@@ -79,6 +79,47 @@ public class ServerSettingsAtStartTest {
 	}
 
 	@Test
+	public void aManagedServerLeavesTheDefaultFilesAlone() throws Exception {
+		file("parley-test-shared.properties", "sas.other=shared");
+		file("parley-test.properties", "sas.greeting=own");
+		ParleyServer s = folderServer();
+		s.setReadDefaultSettingsFiles(false);
+		try {
+			s.startAndWait(10000);
+			assertNull(s.getProperty("sas.greeting"), "from the server's default file");
+			assertNull(s.getProperty("sas.other"), "from the shared file");
+		} finally {
+			s.stop(5000, false);
+		}
+	}
+
+	@Test
+	public void aManagedServerStillReadsAFileThatIsNamed() throws Exception {
+		System.setProperty(CONFIG, file("a.properties", "sas.greeting=named").toString());
+		ParleyServer s = server(null);
+		s.setReadDefaultSettingsFiles(false);
+		try {
+			s.startAndWait(10000);
+			assertEquals("named", s.getProperty("sas.greeting"));
+		} finally {
+			s.stop(5000, false);
+		}
+	}
+
+	/** what the server manager runs its servers with */
+	@Test
+	public void theRunnerStartsManagedServers() throws Exception {
+		file("parley-test.properties", "sas.greeting=own");
+		ParleyServer s = folderServer();
+		try (DefaultServerRunner runner = new DefaultServerRunner(
+				List.of(new ServerManager.ServerType("sas", "Test server", "", () -> s)))) {
+			runner.start("one", "sas", java.util.Map.of());
+			assertTrue(!s.isReadDefaultSettingsFiles());
+			assertNull(s.getProperty("sas.greeting"));
+		}
+	}
+
+	@Test
 	public void onlyTheSharedFileIsFine() throws Exception {
 		file("parley-test-shared.properties", "sas.other=shared");
 		ParleyServer s = folderServer();
