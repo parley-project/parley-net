@@ -31,6 +31,7 @@ import java.security.KeyStore;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Properties;
 import java.util.UUID;
 
 import us.bringardner.parley.core.SecureBaseObject;
@@ -739,6 +740,44 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 			settingsRead(found != null || shared);
 		} catch(IOException | RuntimeException e) {
 			problems.add("the settings file "+where+" can't be used: "+e.getMessage());
+		}
+	}
+
+	/**
+	 * The shared settings file, then the server's own or the one {@code configFile} names, which wins over it.
+	 * A server that was handed a configuration reads only a file that is named. Nothing is added to the
+	 * settings other objects see.
+	 */
+	@Override
+	protected Properties gatherFileSettings(List<String> problems) {
+		Properties ret = new Properties();
+		Properties handed = getConfiguration();
+		boolean defaults = handed == null && isReadDefaultSettingsFiles();
+		String where = null;
+		try {
+			if( defaults && getSharedSettingsFileName() != null ) {
+				where = settingsFolderFile(getSharedSettingsFileName());
+				addFile(ret, findSettingsFile(where));	// (not there is fine)
+			}
+			// (the shared file may name the server's file)
+			String named = settingValue(getSettingsFileProperty(), handed, ret);
+			if( named != null && !named.trim().isEmpty() ) {
+				where = named.trim();
+				addFile(ret, readSettingsFile(where));
+			} else if( defaults && getSettingsFileName() != null ) {
+				where = settingsFolderFile(getSettingsFileName());
+				addFile(ret, findSettingsFile(where));
+			}
+		} catch(IOException | RuntimeException e) {
+			problems.add("the settings file "+where+" can't be used: "+e.getMessage());
+		}
+		return ret;
+	}
+
+	private void addFile(Properties values, SettingsFile found) {
+		if( found != null ) {
+			settingsFileRead(found);
+			values.putAll(found.getProperties());
 		}
 	}
 

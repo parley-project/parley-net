@@ -2,6 +2,10 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Added (2026-12-27: a server's file values gathered in one set)
+- **`AbstractNetServer.gatherFileSettings`** returns the values of the server's settings files without adding them to
+  the settings every object sees. A server handed a configuration reads only a file that is named. Nothing uses it yet.
+
 ### Changed (2026-12-27: AbstractNetServer reads the settings files)
 - The reading of the settings files moved here from parley-core's `AbstractCoreServer`, and names the files of the
   settings folder with `FileSource`. The same files are read, in the same order.
