@@ -664,6 +664,19 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 	protected void settingsRead(boolean fromFile) throws IOException {
 	}
 
+	/** true once a settings file has been read ({@link #loadSettings}) */
+	private volatile boolean settingsFileWasRead;
+
+	/** Calls {@link #settingsRead}, at every start */
+	@Override
+	protected void prepareSettings(List<String> problems) {
+		try {
+			settingsRead(settingsFileWasRead);
+		} catch(IOException | RuntimeException e) {
+			problems.add(e.getMessage());
+		}
+	}
+
 	/**
 	 * The values of the file {@code configFile} names ({@link #getSettingsFileProperty()}), and of the files it
 	 * includes. A server that isn't given one reads no file: there is no default file. Servers that share settings
@@ -671,7 +684,7 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 	 * reads (a misspelling) is warned about on System.err.
 	 * <p>
 	 * The values are also added to the settings every object sees, for the objects that don't yet get theirs from
-	 * the server, and {@link #settingsRead} is called.
+	 * the server.
 	 */
 	@Override
 	protected Properties gatherFileSettings(List<String> problems) {
@@ -689,11 +702,11 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 				us.bringardner.parley.net.server.KnownSettings.warn(getName(), sources);
 				ret.putAll(found.getProperties());
 				addSettings(ret);
+				settingsFileWasRead = true;
 				logInfo("Server "+getName()+" read its settings from "+named);
 			}
-			settingsRead(!named.isEmpty());
 		} catch(IOException | RuntimeException e) {
-			problems.add(named.isEmpty() ? e.getMessage() : "the settings file "+named+" can't be used: "+e.getMessage());
+			problems.add("the settings file "+named+" can't be used: "+e.getMessage());
 		}
 		return ret;
 	}

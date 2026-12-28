@@ -60,7 +60,14 @@ public class DefaultServerRunner implements ServerRunner, AutoCloseable {
 				if (dataStore != null && server instanceof AbstractNetServer) {
 					((AbstractNetServer) server).setDataStore(dataStore);
 				}
-				server.applySettings(settings);
+				java.util.Properties given = new java.util.Properties();
+				settings.forEach((name, value) -> {
+					if (value != null && !value.isBlank()) {
+						given.setProperty(name, value);
+					}
+				});
+				server.setConfiguration(given);
+				server.loadSettings();
 				server.startAndWait(ServerManager.START_TIMEOUT);
 				servers.put(id, server);
 			} catch (java.io.IOException | RuntimeException | LinkageError ex) {

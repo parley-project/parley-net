@@ -81,6 +81,7 @@ public class ServerSettingsAtStartTest {
 		System.setProperty(CONFIG, file("a.properties", "sas.greeting=named").toString());
 		ParleyServer s = server(null);
 		try {
+			s.loadSettings();
 			s.startAndWait(10000);
 			assertEquals("named", s.getProperty("sas.greeting"));
 		} finally {
@@ -94,6 +95,7 @@ public class ServerSettingsAtStartTest {
 		System.setProperty(CONFIG, file("a.properties", "sas.maxConnections=7", "sas.requireTls=false").toString());
 		ParleyServer s = server(null);
 		try {
+			s.loadSettings();
 			s.startAndWait(10000);
 			assertEquals(7, s.getMaxConnections());
 		} finally {
@@ -106,7 +108,7 @@ public class ServerSettingsAtStartTest {
 	public void everyValueThatCantBeUsedIsReported() throws Exception {
 		System.setProperty(CONFIG, file("a.properties", "sas.maxConnections=many", "sas.requireTls=perhaps").toString());
 		ParleyServer s = server(null);
-		IOException e = assertThrows(IOException.class, () -> s.startAndWait(2000));
+		IllegalArgumentException e = assertThrows(IllegalArgumentException.class, s::loadSettings);
 		assertTrue(e.getMessage().contains("sas.maxConnections"), e.getMessage());
 		assertTrue(e.getMessage().contains("sas.requireTls"), e.getMessage());
 	}
@@ -161,8 +163,9 @@ public class ServerSettingsAtStartTest {
 		int port = free();
 		System.setProperty(CONFIG, file("a.properties", "sas.port=" + port).toString());
 		ParleyServer s = server(null);
-		assertEquals(0, s.getPort(), "before start the file isn't read");
+		assertEquals(0, s.getPort(), "before loadSettings the file isn't read");
 		try {
+			s.loadSettings();
 			s.startAndWait(10000);
 			assertEquals(port, s.getPort());
 			assertEquals(port, s.getLocalPort());
@@ -179,6 +182,7 @@ public class ServerSettingsAtStartTest {
 		System.setProperty("sas.port", "" + fromD);
 		ParleyServer s = server(null);
 		try {
+			s.loadSettings();
 			s.startAndWait(10000);
 			assertEquals(fromD, s.getLocalPort());
 		} finally {
@@ -191,7 +195,7 @@ public class ServerSettingsAtStartTest {
 	public void aFileThatIsNamedHasToBeThere() throws Exception {
 		System.setProperty(CONFIG, tempDir.resolve("missing.properties").toString());
 		ParleyServer s = server(null);
-		IOException e = assertThrows(IOException.class, () -> s.startAndWait(2000));
+		IllegalArgumentException e = assertThrows(IllegalArgumentException.class, s::loadSettings);
 		assertTrue(e.getMessage().contains("missing.properties"), e.getMessage());
 		assertTrue(e.getMessage().contains("isn't there"), e.getMessage());
 	}
@@ -214,6 +218,7 @@ public class ServerSettingsAtStartTest {
 		System.setProperty(CONFIG, file("a.properties", "parley.include=base.properties").toString());
 		ParleyServer s = server(null);
 		try {
+			s.loadSettings();
 			s.startAndWait(10000);
 			assertEquals(port, s.getLocalPort());
 		} finally {
@@ -226,6 +231,7 @@ public class ServerSettingsAtStartTest {
 		System.setProperty(CONFIG, file("a.properties", "sas.greeting=Grüße — café").toString());
 		ParleyServer s = server(null);
 		try {
+			s.loadSettings();
 			s.startAndWait(10000);
 			assertEquals("Grüße — café", s.getProperty("sas.greeting"));
 		} finally {
@@ -236,8 +242,7 @@ public class ServerSettingsAtStartTest {
 	@ErrorsExpected
 	@Test
 	public void everyProblemIsReportedAndTheServerDoesNotStart() throws Exception {
-		System.setProperty(CONFIG, file("a.properties", "sas.port=70000").toString());
-		ParleyServer s = server(List.of("sas.root isn't set: it names the folder to serve"));
+		ParleyServer s = server(List.of("sas.root isn't set: it names the folder to serve", "sas.name isn't set"));
 		PrintStream before = System.err;
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		System.setErr(new PrintStream(out, true, "UTF-8"));
@@ -250,12 +255,35 @@ public class ServerSettingsAtStartTest {
 		String err = out.toString("UTF-8");
 		for (String text : new String[] { e.getMessage(), err }) {
 			assertTrue(text.contains("2 problems"), text);
-			assertTrue(text.contains("1) sas.port is 70000"), text);
-			assertTrue(text.contains("2) sas.root isn't set"), text);
+			assertTrue(text.contains("1) sas.root isn't set"), text);
+			assertTrue(text.contains("2) sas.name isn't set"), text);
 		}
-		assertNull(s.getStartupError() == null ? null : null);
 		assertNotNull(s.getStartupError());
 		assertTrue(!s.isRunning());
+	}
+
+	/** a start reads no settings, so what a program set on the server stays */
+	@Test
+	public void aStartAloneKeepsWhatWasSetInCode() throws Exception {
+		System.setProperty(CONFIG, file("a.properties", "sas.maxConnections=7", "sas.greeting=named").toString());
+		ParleyServer s = server(null);
+		s.setMaxConnections(3);
+		try {
+			s.startAndWait(10000);
+			assertEquals(3, s.getMaxConnections());
+			assertNull(s.getProperty("sas.greeting"));
+		} finally {
+			s.stop(5000, false);
+		}
+	}
+
+	@ErrorsExpected
+	@Test
+	public void aPortThatCantBeUsedIsReported() throws Exception {
+		System.setProperty(CONFIG, file("a.properties", "sas.port=70000").toString());
+		ParleyServer s = server(null);
+		IllegalArgumentException e = assertThrows(IllegalArgumentException.class, s::loadSettings);
+		assertTrue(e.getMessage().contains("sas.port: 70000"), e.getMessage());
 	}
 
 	@Test
@@ -267,6 +295,7 @@ public class ServerSettingsAtStartTest {
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		System.setErr(new PrintStream(out, true, "UTF-8"));
 		try {
+			s.loadSettings();
 			s.startAndWait(10000);
 		} finally {
 			System.setErr(before);
@@ -285,6 +314,7 @@ public class ServerSettingsAtStartTest {
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		System.setErr(new PrintStream(out, true, "UTF-8"));
 		try {
+			s.loadSettings();
 			s.startAndWait(10000);
 		} finally {
 			System.setErr(before);

@@ -134,6 +134,14 @@ public interface Server extends ServerLimits,ServerSecurity,ServerStore{
 	/** @param values setting values by name, applied after they validate */
 	void applySettings(Map<String, String> values);
 
+	/**
+	 * Configures the server from its settings file, the environment, the system properties and the configuration
+	 * handed to it. Call it before the start; a start doesn't.
+	 *
+	 * @throws IllegalArgumentException with everything that can't be used
+	 */
+	void loadSettings();
+
 	/** @return a value the owner of the server attached to it, or null */
 	Object getAttribute(String name);
 

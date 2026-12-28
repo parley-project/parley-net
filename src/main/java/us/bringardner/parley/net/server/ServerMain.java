@@ -26,7 +26,7 @@ import us.bringardner.parley.core.NamedExecutors;
  * {@link #run} does what every server needs ({@link #service} adapts any {@link AbstractNetServer}):
  * <ol>
  * <li>Settings: the command line ({@code -Dname=value} or {@code name value}) is applied as system
- * properties, which win over everything. A server reads a settings file when it starts only if its
+ * properties, which win over everything. A server reads a settings file before it starts only if its
  * configFile setting names one, which must be there; there is no default file. It refuses to start, saying what is
  * wrong, if its settings are missing or unusable. Values whose names say password or secret are never printed.</li>
  * <li>The servers start, each waiting until it listens; if one can't start, those started are
@@ -115,6 +115,7 @@ public class ServerMain {
 
 			@Override
 			public void startAndWait(long timeoutMillis) throws IOException {
+				server.loadSettings(); // the command line, the environment and the file configFile names
 				server.startAndWait(timeoutMillis);
 			}
 
