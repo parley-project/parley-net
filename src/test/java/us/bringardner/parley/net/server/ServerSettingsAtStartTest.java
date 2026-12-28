@@ -35,7 +35,6 @@ public class ServerSettingsAtStartTest {
 
 	@AfterEach
 	public void clear() {
-		BaseObject.clearSettings();
 		System.clearProperty(CONFIG);
 		System.clearProperty("sas.port");
 	}
@@ -69,8 +68,8 @@ public class ServerSettingsAtStartTest {
 		ParleyServer s = folderServer();
 		try {
 			s.startAndWait(10000);
-			assertNull(s.getProperty("sas.greeting"), "from a default file");
-			assertNull(s.getProperty("sas.other"), "from a shared file");
+			assertNull(s.addOnSetting("sas.greeting"), "from a default file");
+			assertNull(s.addOnSetting("sas.other"), "from a shared file");
 		} finally {
 			s.stop(5000, false);
 		}
@@ -83,13 +82,13 @@ public class ServerSettingsAtStartTest {
 		try {
 			s.loadSettings();
 			s.startAndWait(10000);
-			assertEquals("named", s.getProperty("sas.greeting"));
+			assertEquals("named", s.addOnSetting("sas.greeting"));
 		} finally {
 			s.stop(5000, false);
 		}
 	}
 
-	/** the value reaches the server's field, not only the settings other objects read */
+	/** the value reaches the server's field, not only the values of the file */
 	@Test
 	public void aValueOfTheFileIsApplied() throws Exception {
 		System.setProperty(CONFIG, file("a.properties", "sas.maxConnections=7", "sas.requireTls=false").toString());
@@ -122,7 +121,7 @@ public class ServerSettingsAtStartTest {
 				List.of(new ServerManager.ServerType("sas", "Test server", "", () -> s)))) {
 			runner.start("one", "sas", java.util.Map.of());
 			assertTrue(!s.isReadDefaultSettingsFiles());
-			assertNull(s.getProperty("sas.greeting"));
+			assertNull(s.addOnSetting("sas.greeting"));
 		}
 	}
 
@@ -233,7 +232,7 @@ public class ServerSettingsAtStartTest {
 		try {
 			s.loadSettings();
 			s.startAndWait(10000);
-			assertEquals("Grüße — café", s.getProperty("sas.greeting"));
+			assertEquals("Grüße — café", s.addOnSetting("sas.greeting"));
 		} finally {
 			s.stop(5000, false);
 		}
@@ -271,7 +270,7 @@ public class ServerSettingsAtStartTest {
 		try {
 			s.startAndWait(10000);
 			assertEquals(3, s.getMaxConnections());
-			assertNull(s.getProperty("sas.greeting"));
+			assertNull(s.addOnSetting("sas.greeting"));
 		} finally {
 			s.stop(5000, false);
 		}

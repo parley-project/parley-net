@@ -14,7 +14,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import us.bringardner.parley.core.BaseObject;
 import us.bringardner.parley.iam.registry.CachingUserRegistry;
 
 /** The user registry class is a setting of the server, kept on the server. No server is started. */
@@ -25,7 +24,6 @@ public class UserRegistrySettingTest {
 	@AfterEach
 	public void clear() {
 		System.clearProperty(NAME);
-		BaseObject.clearSettings();
 	}
 
 	@Test

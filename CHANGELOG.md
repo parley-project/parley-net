@@ -2,6 +2,11 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Changed (2026-12-28: a settings file is one server's own)
+- A server no longer copies its settings file into a list every object sees. It gets the file's values through
+  `loadSettings` (described settings) and `addOnSetting` (a deployment's own parts). A name that no description covers
+  is not found by `getProperty`.
+
 ### Added (2026-12-28: settings of a deployment's own parts)
 - `AbstractNetServer.addOnSetting(name)`: a setting of a part a deployment adds to a server, found in the environment,
   system properties, the handed configuration or the server's settings file.

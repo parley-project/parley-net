@@ -731,9 +731,6 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 	 * includes. A server that isn't given one reads no file: there is no default file. Servers that share settings
 	 * include one file from each of theirs ({@code parley.include}). A name in the file that no Parley module here
 	 * reads (a misspelling) is warned about on System.err.
-	 * <p>
-	 * The values are also added to the settings every object sees, for the objects that don't yet get theirs from
-	 * the server.
 	 */
 	@Override
 	protected Properties gatherFileSettings(List<String> problems) {
@@ -750,7 +747,6 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 				}
 				us.bringardner.parley.net.server.KnownSettings.warn(getName(), sources);
 				ret.putAll(found.getProperties());
-				addSettings(ret);
 				settingsFileWasRead = true;
 				logInfo("Server "+getName()+" read its settings from "+named);
 			}

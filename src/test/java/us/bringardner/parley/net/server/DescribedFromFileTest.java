@@ -9,9 +9,7 @@ import java.util.Properties;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import us.bringardner.parley.core.BaseObject;
-
-/** loadSettings gives these to the server itself, so they don't depend on the shared settings list */
+/** loadSettings gives these to the server itself */
 public class DescribedFromFileTest {
 
 	@TempDir
@@ -26,14 +24,9 @@ public class DescribedFromFileTest {
 		Properties handed = new Properties();
 		handed.setProperty("described.configFile", file.toString());
 		server.setConfiguration(handed);
-		try {
-			server.loadSettings();
-			BaseObject.clearSettings();
-			assertEquals("TLSv1.3", server.getProtocol());
-			assertEquals("PKIX", server.getAlgorithm());
-			assertEquals("example.Registry", server.getUserRegistryClassName());
-		} finally {
-			BaseObject.clearSettings();
-		}
+		server.loadSettings();
+		assertEquals("TLSv1.3", server.getProtocol());
+		assertEquals("PKIX", server.getAlgorithm());
+		assertEquals("example.Registry", server.getUserRegistryClassName());
 	}
 }
