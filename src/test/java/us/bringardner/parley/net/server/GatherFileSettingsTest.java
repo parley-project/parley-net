@@ -20,6 +20,7 @@ public class GatherFileSettingsTest {
 	@TempDir
 	Path tempDir;
 
+	/** a server that has default files, which gathering must not read */
 	private ParleyServer server() {
 		return new ParleyServer(0, "gfs") {
 			@Override
@@ -39,6 +40,13 @@ public class GatherFileSettingsTest {
 		};
 	}
 
+	private static ParleyServer given(ParleyServer s, Path file) {
+		Properties handed = new Properties();
+		handed.setProperty("gfs.configFile", file.toString());
+		s.setConfiguration(handed);
+		return s;
+	}
+
 	private Path file(String name, String... lines) throws IOException {
 		return Files.write(tempDir.resolve(name), List.of(lines));
 	}
@@ -51,44 +59,38 @@ public class GatherFileSettingsTest {
 	}
 
 	@Test
-	public void theServersOwnFileWinsOverTheSharedOne() throws Exception {
-		file("shared.properties", "gfs.a=shared", "gfs.b=shared");
-		file("own.properties", "gfs.a=own");
-		ParleyServer s = server();
+	public void aServerThatIsGivenNoFileReadsNone() throws Exception {
+		file("shared.properties", "gfs.a=shared");
+		file("own.properties", "gfs.b=own");
+		assertTrue(gather(server()).isEmpty());
+	}
+
+	@Test
+	public void theNamedFileIsRead() throws Exception {
+		file("own.properties", "gfs.b=own");
+		Path named = file("named.properties", "gfs.a=named");
+		ParleyServer s = given(server(), named);
 		Properties values = gather(s);
-		assertEquals("own", values.getProperty("gfs.a"));
-		assertEquals("shared", values.getProperty("gfs.b"));
+		assertEquals("named", values.getProperty("gfs.a"));
+		assertNull(values.getProperty("gfs.b"), "from the default file");
 		assertNull(s.getProperty("gfs.a"), "nothing is added to what objects see");
 	}
 
 	@Test
-	public void aNamedFileTakesThePlaceOfTheServersOwn() throws Exception {
-		file("own.properties", "gfs.a=own");
-		Path named = file("named.properties", "gfs.a=named");
-		file("shared.properties", "gfs.configFile=" + named.toString().replace("\\", "/"), "gfs.b=shared");
-		Properties values = gather(server());
+	public void sharedSettingsAreIncludedByTheNamedFile() throws Exception {
+		file("shared.properties", "gfs.a=shared", "gfs.b=shared");
+		Path named = file("named.properties", "parley.include=shared.properties", "gfs.a=named");
+		Properties values = gather(given(server(), named));
 		assertEquals("named", values.getProperty("gfs.a"));
 		assertEquals("shared", values.getProperty("gfs.b"));
 	}
 
 	@Test
 	public void aNamedFileThatIsNotThereIsAProblem() {
-		ParleyServer s = server();
-		Properties handed = new Properties();
-		handed.setProperty("gfs.configFile", tempDir.resolve("no.properties").toString());
-		s.setConfiguration(handed);
+		ParleyServer s = given(server(), tempDir.resolve("no.properties"));
 		List<String> problems = new ArrayList<>();
 		s.gatherFileSettings(problems);
 		assertEquals(1, problems.size());
 		assertTrue(problems.get(0).contains("no.properties"), problems.get(0));
-	}
-
-	@Test
-	public void aServerThatWasHandedAConfigurationReadsNoDefaultFile() throws Exception {
-		file("shared.properties", "gfs.a=shared");
-		file("own.properties", "gfs.b=own");
-		ParleyServer s = server();
-		s.setConfiguration(new Properties());
-		assertTrue(gather(s).isEmpty());
 	}
 }
