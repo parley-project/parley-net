@@ -3,8 +3,9 @@
 ## parley-net 2.0.0 (unreleased)
 
 ### Added (2026-12-27: a server's file values gathered in one set)
+- **A server reads no default settings file.** It reads only the file its `configFile` setting names; servers that share settings include one file from each of theirs (`parley.include`). `getSettingsFileName`, `getSharedSettingsFileName`, `getSettingsFolder` and `setReadDefaultSettingsFiles` are deprecated, and `settingsFileRead` and `readSettingsFiles` are gone.
 - **`AbstractNetServer.gatherFileSettings`** returns the values of the server's settings files without adding them to
-  the settings every object sees. It reads the file `configFile` names and no default file. Nothing uses it yet.
+  the settings every object sees. It reads the file `configFile` names and no default file.
 
 ### Changed (2026-12-27: AbstractNetServer reads the settings files)
 - The reading of the settings files moved here from parley-core's `AbstractCoreServer`, and names the files of the

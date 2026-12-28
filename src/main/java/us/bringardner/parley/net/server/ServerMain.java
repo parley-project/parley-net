@@ -26,11 +26,9 @@ import us.bringardner.parley.core.NamedExecutors;
  * {@link #run} does what every server needs ({@link #service} adapts any {@link AbstractNetServer}):
  * <ol>
  * <li>Settings: the command line ({@code -Dname=value} or {@code name value}) is applied as system
- * properties, which win over everything. A server reads its own settings file when it starts (the
- * file its configFile setting names, which must be there, else its default file in CONF when that is
- * there; CONF is /etc/parley, Windows %ProgramData%\Parley, or the folder of the file the PARLEY_CONF
- * environment variable names) and refuses to start, saying what is wrong, if its settings are
- * missing or unusable. Values whose names say password or secret are never printed.</li>
+ * properties, which win over everything. A server reads a settings file when it starts only if its
+ * configFile setting names one, which must be there; there is no default file. It refuses to start, saying what is
+ * wrong, if its settings are missing or unusable. Values whose names say password or secret are never printed.</li>
  * <li>The servers start, each waiting until it listens; if one can't start, those started are
  * stopped and the process exits with 1, so a service manager sees the failure.</li>
  * <li>Stopping the process (SIGTERM, a service stop) stops the servers; the process lives as long

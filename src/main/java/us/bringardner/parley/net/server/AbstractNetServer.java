@@ -613,20 +613,14 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 
 	// ------------------------------------------------------------------ settings files
 
-	/**
-	 * The name of this server's settings file in Parley's settings folder (CONF), e.g.
-	 * parley-smtp.properties; null (the default) for a server with no default file. The file is read
-	 * when the server starts, if it is there. A server runs without one: its settings default in code.
-	 */
+	/** @deprecated default settings files aren't read any more, so this does nothing for a server's start */
+	@Deprecated
 	protected String getSettingsFileName() {
 		return null;
 	}
 
-	/**
-	 * The name of a settings file in the settings folder that servers of a kind share, e.g.
-	 * parley-mail.properties; null (the default) for a server that has none. It is read, if it is there,
-	 * before the server's own file, which wins over it.
-	 */
+	/** @deprecated default settings files aren't read any more, so this does nothing for a server's start */
+	@Deprecated
 	protected String getSharedSettingsFileName() {
 		return null;
 	}
@@ -634,16 +628,8 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 	//  False for a server another program manages: see setReadDefaultSettingsFiles
 	private volatile boolean readDefaultSettingsFiles = true;
 
-	/**
-	 * Whether the server reads the default settings files of its settings folder when it starts
-	 * ({@link #getSharedSettingsFileName()} and {@link #getSettingsFileName()}). The default is true, for a
-	 * server that is run by itself. A program that manages servers gives them their settings, so it sets
-	 * false and nothing on the local disk changes them. A file that is named
-	 * ({@link #getSettingsFileProperty()}) is read either way: someone asked for it.
-	 *
-	 * @param read false to leave the default files alone
-	 * @since 2.0.0
-	 */
+	/** @deprecated default settings files aren't read any more, so this does nothing for a server's start */
+	@Deprecated
 	public void setReadDefaultSettingsFiles(boolean read) {
 		readDefaultSettingsFiles = read;
 	}
@@ -653,7 +639,8 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 		return readDefaultSettingsFiles;
 	}
 
-	/** The folder of the default settings files (Parley's administrator folder: /etc/parley ...) */
+	/** @deprecated default settings files aren't read any more, so this does nothing for a server's start */
+	@Deprecated
 	protected String getSettingsFolder() {
 		return us.bringardner.parley.plugin.PluginFolders.confDir();
 	}
@@ -678,90 +665,35 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 	}
 
 	/**
-	 * Called with the settings of the file the server has just read, before they are used: a place to
-	 * tell the administrator about a name nothing reads (a misspelling). This one warns, on System.err,
-	 * of a name in the file that no Parley module here reads (see {@link KnownSettings}).
-	 *
-	 * @param found the settings of the file and of the files it includes, and the file each is in
-	 */
-	protected void settingsFileRead(SettingsFile found) {
-		java.util.Map<String, java.util.Set<String>> sources = new java.util.LinkedHashMap<>();
-		for (String name : found.getProperties().stringPropertyNames()) {
-			// (an included file is named too)
-			sources.computeIfAbsent(us.bringardner.parley.files.FileSourceFactory.safe(found.getOrigin(name)), k -> new java.util.TreeSet<>()).add(name);
-		}
-		us.bringardner.parley.net.server.KnownSettings.warn(getName(), sources);
-	}
-
-	/** @return the file of that name in the settings folder ({@link #getSettingsFolder()}) */
-	private String settingsFolderFile(String name) throws IOException {
-		return FileSource.of(getSettingsFolder()).getChild(name).getAbsolutePath();
-	}
-
-	/**
-	 * Reads the shared settings file, then the server's own, which wins over it (see
-	 * {@link #getSharedSettingsFileName()}, {@link #getSettingsFileName()} and {@link #getSettingsFileProperty()}).
-	 */
-	@Override
-	protected void readSettingsFiles(List<String> problems) {
-		String where = null;
-		boolean shared = false;
-		try {
-			if( isReadDefaultSettingsFiles() && getSharedSettingsFileName() != null ) {
-				String sharedName = settingsFolderFile(getSharedSettingsFileName());
-				SettingsFile s = findSettingsFile(sharedName);
-				if( s != null ) {
-					shared = true;
-					settingsFileRead(s);
-					addSettings(s.getProperties());
-					logInfo("Server "+getName()+" read the shared settings from "+sharedName);
-				}
-			}
-		} catch(IOException | RuntimeException e) {
-			problems.add("the shared settings file can't be used: "+e.getMessage());
-		}
-		try {
-			String named = getProperty(getSettingsFileProperty());
-			SettingsFile found;
-			if( named != null && !named.trim().isEmpty() ) {
-				where = named.trim();
-				found = readSettingsFile(where);
-			} else if( isReadDefaultSettingsFiles() && getSettingsFileName() != null ) {
-				where = settingsFolderFile(getSettingsFileName());
-				found = findSettingsFile(where);	// (not there is fine)
-			} else {
-				found = null;
-			}
-			if( found != null ) {
-				settingsFileRead(found);
-				addSettings(found.getProperties());
-				logInfo("Server "+getName()+" read its settings from "+where);
-			}
-			settingsRead(found != null || shared);
-		} catch(IOException | RuntimeException e) {
-			problems.add("the settings file "+where+" can't be used: "+e.getMessage());
-		}
-	}
-
-	/**
 	 * The values of the file {@code configFile} names ({@link #getSettingsFileProperty()}), and of the files it
 	 * includes. A server that isn't given one reads no file: there is no default file. Servers that share settings
-	 * include one file from each of theirs ({@code parley.include}). Nothing is added to the settings other objects
-	 * see.
+	 * include one file from each of theirs ({@code parley.include}). A name in the file that no Parley module here
+	 * reads (a misspelling) is warned about on System.err.
+	 * <p>
+	 * The values are also added to the settings every object sees, for the objects that don't yet get theirs from
+	 * the server, and {@link #settingsRead} is called.
 	 */
 	@Override
 	protected Properties gatherFileSettings(List<String> problems) {
 		Properties ret = new Properties();
 		String named = settingValue(getSettingsFileProperty(), getConfiguration(), new Properties());
-		if( named == null || named.trim().isEmpty() ) {
-			return ret;
-		}
+		named = named == null ? "" : named.trim();
 		try {
-			SettingsFile found = readSettingsFile(named.trim());
-			settingsFileRead(found);
-			ret.putAll(found.getProperties());
+			if( !named.isEmpty() ) {
+				SettingsFile found = readSettingsFile(named);
+				java.util.Map<String, java.util.Set<String>> sources = new java.util.LinkedHashMap<>();
+				for (String name : found.getProperties().stringPropertyNames()) {
+					// (an included file is named too)
+					sources.computeIfAbsent(us.bringardner.parley.files.FileSourceFactory.safe(found.getOrigin(name)), k -> new java.util.TreeSet<>()).add(name);
+				}
+				us.bringardner.parley.net.server.KnownSettings.warn(getName(), sources);
+				ret.putAll(found.getProperties());
+				addSettings(ret);
+				logInfo("Server "+getName()+" read its settings from "+named);
+			}
+			settingsRead(!named.isEmpty());
 		} catch(IOException | RuntimeException e) {
-			problems.add("the settings file "+named.trim()+" can't be used: "+e.getMessage());
+			problems.add(named.isEmpty() ? e.getMessage() : "the settings file "+named+" can't be used: "+e.getMessage());
 		}
 		return ret;
 	}

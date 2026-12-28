@@ -90,11 +90,6 @@ public class ServerMainTest {
 	private static ParleyServer server(int port, String name) {
 		ParleyServer s = new ParleyServer(port, name) {
 			@Override
-			protected String getSettingsFileName() {
-				return "parley-test.properties";
-			}
-
-			@Override
 			protected String getSettingsFileProperty() {
 				return "test.sm.configFile";
 			}
@@ -161,13 +156,14 @@ public class ServerMainTest {
 	@Test
 	public void runsUntilStopped() throws Exception {
 		assumeTrue(!FileSourceFactory.isWindows(), "SIGTERM: not on Windows");
-		// (the settings file in CONF, read without being named)
+		// (each server is given the settings file)
 		int twoPort;
 		try (ServerSocket free = new ServerSocket(0)) {
 			twoPort = free.getLocalPort();
 		}
 		file("parley-test.properties", "one.port=0", "two.port="+twoPort);
-		Process p = process();
+		String settings = dir.getChild("parley-test.properties").getPath();
+		Process p = process("-Dtest.sm.configFile="+settings);
 		try {
 			BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8));
 			StringBuilder out = new StringBuilder();

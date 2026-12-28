@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -19,6 +20,11 @@ public class GatherFileSettingsTest {
 
 	@TempDir
 	Path tempDir;
+
+	@AfterEach
+	public void clear() {
+		us.bringardner.parley.core.BaseObject.clearSettings();
+	}
 
 	/** a server that has default files, which gathering must not read */
 	private ParleyServer server() {
@@ -73,7 +79,7 @@ public class GatherFileSettingsTest {
 		Properties values = gather(s);
 		assertEquals("named", values.getProperty("gfs.a"));
 		assertNull(values.getProperty("gfs.b"), "from the default file");
-		assertNull(s.getProperty("gfs.a"), "nothing is added to what objects see");
+		assertEquals("named", s.getProperty("gfs.a"), "objects that don't ask the server still see it");
 	}
 
 	@Test

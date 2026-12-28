@@ -63,47 +63,52 @@ public class ServerSettingsAtStartTest {
 	}
 
 	@Test
-	public void theServersOwnFileWinsOverTheSharedOne() throws Exception {
-		int port = free();
-		file("parley-test-shared.properties", "sas.greeting=shared", "sas.other=shared", "sas.port=" + free());
-		file("parley-test.properties", "sas.greeting=own", "sas.port=" + port);
-		ParleyServer s = folderServer();
-		try {
-			s.startAndWait(10000);
-			assertEquals("own", s.getProperty("sas.greeting"));
-			assertEquals("shared", s.getProperty("sas.other"));
-			assertEquals(port, s.getLocalPort());
-		} finally {
-			s.stop(5000, false);
-		}
-	}
-
-	@Test
-	public void aManagedServerLeavesTheDefaultFilesAlone() throws Exception {
+	public void aServerThatIsGivenNoFileReadsNone() throws Exception {
 		file("parley-test-shared.properties", "sas.other=shared");
 		file("parley-test.properties", "sas.greeting=own");
 		ParleyServer s = folderServer();
-		s.setReadDefaultSettingsFiles(false);
 		try {
 			s.startAndWait(10000);
-			assertNull(s.getProperty("sas.greeting"), "from the server's default file");
-			assertNull(s.getProperty("sas.other"), "from the shared file");
+			assertNull(s.getProperty("sas.greeting"), "from a default file");
+			assertNull(s.getProperty("sas.other"), "from a shared file");
 		} finally {
 			s.stop(5000, false);
 		}
 	}
 
 	@Test
-	public void aManagedServerStillReadsAFileThatIsNamed() throws Exception {
+	public void aNamedFileIsRead() throws Exception {
 		System.setProperty(CONFIG, file("a.properties", "sas.greeting=named").toString());
 		ParleyServer s = server(null);
-		s.setReadDefaultSettingsFiles(false);
 		try {
 			s.startAndWait(10000);
 			assertEquals("named", s.getProperty("sas.greeting"));
 		} finally {
 			s.stop(5000, false);
 		}
+	}
+
+	/** the value reaches the server's field, not only the settings other objects read */
+	@Test
+	public void aValueOfTheFileIsApplied() throws Exception {
+		System.setProperty(CONFIG, file("a.properties", "sas.maxConnections=7", "sas.requireTls=false").toString());
+		ParleyServer s = server(null);
+		try {
+			s.startAndWait(10000);
+			assertEquals(7, s.getMaxConnections());
+		} finally {
+			s.stop(5000, false);
+		}
+	}
+
+	@ErrorsExpected
+	@Test
+	public void everyValueThatCantBeUsedIsReported() throws Exception {
+		System.setProperty(CONFIG, file("a.properties", "sas.maxConnections=many", "sas.requireTls=perhaps").toString());
+		ParleyServer s = server(null);
+		IOException e = assertThrows(IOException.class, () -> s.startAndWait(2000));
+		assertTrue(e.getMessage().contains("sas.maxConnections"), e.getMessage());
+		assertTrue(e.getMessage().contains("sas.requireTls"), e.getMessage());
 	}
 
 	/** what the server manager runs its servers with */
@@ -116,18 +121,6 @@ public class ServerSettingsAtStartTest {
 			runner.start("one", "sas", java.util.Map.of());
 			assertTrue(!s.isReadDefaultSettingsFiles());
 			assertNull(s.getProperty("sas.greeting"));
-		}
-	}
-
-	@Test
-	public void onlyTheSharedFileIsFine() throws Exception {
-		file("parley-test-shared.properties", "sas.other=shared");
-		ParleyServer s = folderServer();
-		try {
-			s.startAndWait(10000);
-			assertEquals("shared", s.getProperty("sas.other"));
-		} finally {
-			s.stop(5000, false);
 		}
 	}
 
