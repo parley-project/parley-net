@@ -34,6 +34,7 @@ import java.util.List;
 import java.util.Properties;
 import java.util.UUID;
 
+import us.bringardner.parley.core.BaseObject;
 import us.bringardner.parley.core.SecureBaseObject;
 import us.bringardner.parley.core.SettingsFile;
 import us.bringardner.parley.core.setting.SettingDescriptor;
@@ -669,6 +670,8 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 
 	/** true once a settings file has been read ({@link #loadSettings}) */
 	private volatile boolean settingsFileWasRead;
+	/** what the last {@link #loadSettings} read from the settings file, for the user registry */
+	private volatile Properties fileSettings = new Properties();
 
 	/** Calls {@link #settingsRead}, at every start */
 	@Override
@@ -711,6 +714,7 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 		} catch(IOException | RuntimeException e) {
 			problems.add("the settings file "+named+" can't be used: "+e.getMessage());
 		}
+		fileSettings = ret;
 		return ret;
 	}
 
@@ -1311,6 +1315,9 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 			throw new IllegalArgumentException(className+" is not a "+UserRegistry.class.getName());
 		}
 		UserRegistry registry = (UserRegistry) made;
+		if( registry instanceof BaseObject ) {
+			giveSettings((BaseObject) registry);
+		}
 		String prefix = getPropertyPrefix();
 		try {
 			if( prefix == null || prefix.isEmpty() ) {
@@ -1323,6 +1330,23 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 			throw e;
 		}
 		return registry;
+	}
+
+	/**
+	 * Gives an object that works for this server the settings this server has: those of its settings file, and over
+	 * them those handed to it ({@link #setConfiguration}). The object looks a name up in the environment and the system
+	 * properties first, as the server does.
+	 */
+	private void giveSettings(BaseObject helper) {
+		Properties own = new Properties();
+		own.putAll(fileSettings);
+		Properties handed = getConfiguration();
+		if( handed != null ) {
+			own.putAll(handed);
+		}
+		if( !own.isEmpty() ) {
+			helper.setConfiguration(own);
+		}
 	}
 
 	/**

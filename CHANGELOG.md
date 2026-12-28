@@ -2,6 +2,12 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Changed (2026-12-28: the user registry gets its server's settings)
+
+- A registry the server makes is given the server's own settings (its settings file and the values handed to it),
+  so servers with different files have different registry settings. The environment and system properties still win.
+  The caching registries (parley-iam, parley-iam-registry-caching) pass them on to the registry they wrap.
+
 ### Added (2026-12-27: a server's file values gathered in one set)
 - The user registry class (`<prefix>.authenticationProvider`) is a described setting, with `setUserRegistryClassName`.
 - **Starting a server no longer reads its settings.** `Server.loadSettings` does; the server manager and `ServerMain` call it. A program that creates and starts its own server calls it too if it wants the `configFile` file or the settings applied.
