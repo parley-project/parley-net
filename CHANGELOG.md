@@ -2,6 +2,11 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Removed (2026-12-28: the old `listener.<name>.*` settings)
+- `listener.<name>.optional`, `.maxConnections`, `.retryInterval` and `.requireTls` are no longer read. Give these in the
+  port's record of the `listeners` setting: `required=false` (was `optional=true`), `maxConnections`, `retryInterval`
+  and `requireTls`. A settings file that still has an old name is warned about, and the value is ignored.
+
 ### Changed (2026-12-28: the user registry gets its server's settings)
 
 - A registry the server makes is given the server's own settings (its settings file and the values handed to it),

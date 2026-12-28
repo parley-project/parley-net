@@ -8,8 +8,8 @@ import us.bringardner.parley.core.hub.HubListener;
 /**
  * A port a {@link ParleyServer} listens on: what the server was told to open (name, port, address, TLS, limit,
  * whether the server can run without it, whether logins on it need TLS) and, while it is open, the hub's listener for it.
- * Each setting is a value set in code, else the
- * property {@code listener.<name>.optional}, {@code .maxConnections}, {@code .retryInterval} or {@code .requireTls}.
+ * An extra port is given these by a record of the
+ * {@code listeners} setting or in code.
  */
 public class ParleyListener {
 
@@ -22,8 +22,8 @@ public class ParleyListener {
 	private final InetAddress bindAddress;
 	private final boolean secure;
 
-	private volatile Boolean required;
-	private volatile Integer maxConnections;
+	private volatile boolean required = true;
+	private volatile int maxConnections;
 	private volatile Long retryInterval;
 	// null: the server's setting
 	private volatile Boolean requireTls;
@@ -64,15 +64,7 @@ public class ParleyListener {
 
 	/** @return true if the server can not run without it (the server's own listener always is) */
 	public boolean isRequired() {
-		if( MAIN.equals(name) ) {
-			return true;
-		}
-		Boolean ret = required;
-		if( ret == null ) {
-			ret = !server.getBooleanProperty(server.propertyName("listener."+name+".optional"), false);
-			required = ret;
-		}
-		return ret;
+		return MAIN.equals(name) || required;
 	}
 
 	public void setRequired(boolean required) {
@@ -81,12 +73,7 @@ public class ParleyListener {
 
 	/** @return the most connections it accepts at once, 0 = no limit */
 	public int getMaxConnections() {
-		Integer ret = maxConnections;
-		if( ret == null ) {
-			ret = Math.max(0, server.getIntProperty(server.propertyName("listener."+name+".maxConnections"), 0));
-			maxConnections = ret;
-		}
-		return ret;
+		return maxConnections;
 	}
 
 	public void setMaxConnections(int max) {
@@ -96,11 +83,7 @@ public class ParleyListener {
 	/** @return how long to wait before opening it again after it failed, 0 = never; the server's when not set for this one */
 	public long getRetryInterval() {
 		Long ret = retryInterval;
-		if( ret == null ) {
-			long v = server.getDuration(server.propertyName("listener."+name+".retryInterval"), -1);
-			return v >= 0 ? v : server.getListenerRetryInterval();
-		}
-		return ret;
+		return ret == null ? server.getListenerRetryInterval() : ret.longValue();
 	}
 
 	public void setRetryInterval(long milliSeconds) {
@@ -109,17 +92,11 @@ public class ParleyListener {
 
 	/**
 	 * @return true if logins must be refused on a connection to this port that is not using TLS: the value set in
-	 * code, else the property {@code listener.<name>.requireTls}, else the server's {@code requireTls}. The server's
+	 * code, else the server's {@code requireTls}. The server's
 	 * own listener always has the server's.
 	 */
 	public boolean isRequireTls() {
 		Boolean ret = requireTls;
-		if( ret == null && !MAIN.equals(name) ) {
-			String value = server.getProperty(server.propertyName("listener."+name+".requireTls"));
-			if( value != null && !value.trim().isEmpty() ) {
-				ret = Boolean.parseBoolean(value.trim());
-			}
-		}
 		return ret == null ? server.isRequireTls() : ret.booleanValue();
 	}
 

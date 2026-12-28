@@ -27,10 +27,7 @@ parley.net.client.trustFile
 <server>.requireTls
 <server>.reuseAddress
 <server>.listeners
-<server>.listener.*.maxConnections
-<server>.listener.*.optional
 <server>.listenerRetryInterval
-<server>.listener.*.retryInterval
 <server>.receiveBufferSize
 <server>.sendBufferSize
 <server>.authenticationProvider

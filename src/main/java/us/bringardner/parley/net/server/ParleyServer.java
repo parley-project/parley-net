@@ -1245,7 +1245,7 @@ public class ParleyServer extends AbstractNetServer implements HubOwner {
 				.section(SettingSections.PORTS)
 				.label("Retry a down listener")
 				.description("How long to wait before opening again an optional extra port that could not open or has failed. 0 never opens it again. "
-						+"A listener can have its own as listener.<name>.retryInterval.")
+						+"A listener can have its own, the retryInterval of its record.")
 				.defaultValue(Durations.format(DEFAULT_LISTENER_RETRY_INTERVAL))
 				.min(0)
 				.advanced(true)
