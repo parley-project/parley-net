@@ -28,6 +28,8 @@ import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.net.InetAddress;
 import java.security.KeyStore;
+
+import javax.net.ssl.KeyManagerFactory;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -429,6 +431,16 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 		return super.openKeyStore(name);
 	}
 
+	/** A server with no registry class of its own takes the one every server shares */
+	@Override
+	protected List<String> settingNames(String key) {
+		List<String> ret = super.settingNames(key);
+		if (AUTHENTICATION_PROVIDER_PROPERTY.equals(key)) {
+			ret.add(UserRegistry.PROPERTY_REGISTRY);
+		}
+		return ret;
+	}
+
 	/**
 	 * The TLS settings of a server: whether its own port uses TLS, and the key store its TLS ports use (its file, its password and its type). {@link #getSettingDescriptors()}
 	 * has them for every server, so a server that is described to an administration tool can be given TLS without that tool
@@ -475,6 +487,24 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 				.advanced(true)
 				.setter(this::setKeyStoreType)
 				.getter(this::getKeyStoreType)
+				.build());
+		ret.add(SettingDescriptor.builder(PROPERTY_PROTOCOL, SettingType.TEXT)
+				.section(SettingSections.TLS)
+				.label("TLS protocol")
+				.description("The protocol TLS connections use, such as TLS or TLSv1.3.")
+				.defaultValue(PROTOCOL_TLS)
+				.advanced(true)
+				.setter(value -> setProtocol(value.trim()))
+				.getter(this::getProtocol)
+				.build());
+		ret.add(SettingDescriptor.builder(PROPERTY_ALGORITHM, SettingType.TEXT)
+				.section(SettingSections.TLS)
+				.label("Key manager algorithm")
+				.description("The algorithm that reads the keys of the key store, such as SunX509.")
+				.defaultValue(KeyManagerFactory.getDefaultAlgorithm())
+				.advanced(true)
+				.setter(value -> setAlgorithm(value.trim()))
+				.getter(this::getAlgorithm)
 				.build());
 		return ret;
 	}

@@ -2,6 +2,10 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Added (2026-12-28: descriptions for settings that had none)
+- Every server describes `protocol` and `algorithm` (TLS), and its `authenticationProvider` is also filled from the
+  shared `parley.iam.registry`, so `loadSettings` finds all three in a settings file.
+
 ### Removed (2026-12-28: the old `listener.<name>.*` settings)
 - `listener.<name>.optional`, `.maxConnections`, `.retryInterval` and `.requireTls` are no longer read. Give these in the
   port's record of the `listeners` setting: `required=false` (was `optional=true`), `maxConnections`, `retryInterval`
