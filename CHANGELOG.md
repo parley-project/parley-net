@@ -3,6 +3,7 @@
 ## parley-net 2.0.0 (unreleased)
 
 ### Added (2026-12-27: a server's file values gathered in one set)
+- The user registry class (`<prefix>.authenticationProvider`) is a described setting, with `setUserRegistryClassName`.
 - **Starting a server no longer reads its settings.** `Server.loadSettings` does; the server manager and `ServerMain` call it. A program that creates and starts its own server calls it too if it wants the `configFile` file or the settings applied.
 - **A server reads no default settings file.** It reads only the file its `configFile` setting names; servers that share settings include one file from each of theirs (`parley.include`). `getSettingsFileName`, `getSharedSettingsFileName`, `getSettingsFolder` and `setReadDefaultSettingsFiles` are deprecated, and `settingsFileRead` and `readSettingsFiles` are gone.
 - **`AbstractNetServer.gatherFileSettings`** returns the values of the server's settings files without adding them to

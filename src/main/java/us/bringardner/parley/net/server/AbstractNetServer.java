@@ -244,6 +244,9 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 
 	private volatile UserRegistry userRegistry;
 
+	/** Given by {@link #setUserRegistryClassName}, or null: the setting is read */
+	private volatile String userRegistryClassName;
+
 	/**
 	 * True once the provider setting has been looked at and named no registry, so every
 	 * command doesn't take the server lock, look the setting up again and log
@@ -1257,11 +1260,39 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 	}
 
 	/**
-	 * The class name of the registry the settings name: {@code <prefix>.authenticationProvider}, else the
-	 * setting every server shares, {@value UserRegistry#PROPERTY_REGISTRY}. Null when neither is set.
+	 * The class of the user registry this server makes for itself. It doesn't replace a registry given with
+	 * {@link #setUserRegistry}; one the server made from another class is closed.
+	 *
+	 * @param className the class name, or null or blank to read the setting
+	 * @since 2.0.1
+	 */
+	public void setUserRegistryClassName(String className) {
+		String name = className == null || className.isBlank() ? null : className.trim();
+		if( !java.util.Objects.equals(name, userRegistryClassName) ) {
+			userRegistryClassName = name;
+			closeOwnUserRegistry();
+			noUserRegistry = false;
+		}
+	}
+
+	/**
+	 * @return the class name given with {@link #setUserRegistryClassName}, or null
+	 * @since 2.0.1
+	 */
+	public String getUserRegistryClassName() {
+		return userRegistryClassName;
+	}
+
+	/**
+	 * The class name of the registry to make: the one given with {@link #setUserRegistryClassName}, else
+	 * {@code <prefix>.authenticationProvider}, else the setting every server shares,
+	 * {@value UserRegistry#PROPERTY_REGISTRY}. Null when none is set.
 	 */
 	private String registryClassName() {
-		String tmp = getProperty(propertyName(AUTHENTICATION_PROVIDER_PROPERTY));
+		String tmp = userRegistryClassName;
+		if( tmp == null ) {
+			tmp = getProperty(propertyName(AUTHENTICATION_PROVIDER_PROPERTY));
+		}
 		if( tmp == null || tmp.trim().isEmpty() ) {
 			tmp = getProperty(UserRegistry.PROPERTY_REGISTRY);
 		}
@@ -1348,6 +1379,16 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 		List<SettingDescriptor> ret = super.getSettingDescriptors();
 		ret.add(dataStoreDescriptor());
 		ret.addAll(keyStoreDescriptors());
+		ret.add(SettingDescriptor.builder(AUTHENTICATION_PROVIDER_PROPERTY, SettingType.TEXT)
+				.section(SettingSections.LOGINS)
+				.label("User registry class")
+				.description("The class that checks logins and permissions for this server. Empty: the "
+						+UserRegistry.PROPERTY_REGISTRY+" setting every server shares.")
+				.defaultValue("")
+				.advanced(true)
+				.setter(this::setUserRegistryClassName)
+				.getter(() -> userRegistryClassName == null ? "" : userRegistryClassName)
+				.build());
 		ret.add(SettingDescriptor.builder(PROPERTY_MAX_IDLE_TIME, SettingType.TIME_SPAN)
 				.section(SettingSections.TIMEOUTS)
 				.label("Idle time")
