@@ -442,6 +442,19 @@ public abstract class AbstractNetServer extends AbstractCoreServer implements Se
 	}
 
 	/**
+	 * A setting of a part a deployment adds to the server, such as its own domain list or spam filter. The server
+	 * can't describe those, so it looks them up by their full name: environment variable, system property,
+	 * handed configuration, the server's settings file, then the class's properties files.
+	 *
+	 * @return the value, or null when the setting is given nowhere
+	 * @since 2.0.1
+	 */
+	protected String addOnSetting(String name) {
+		String ret = settingValue(name, getConfiguration(), fileSettings);
+		return ret != null ? ret : getProperty(name);
+	}
+
+	/**
 	 * The TLS settings of a server: whether its own port uses TLS, and the key store its TLS ports use (its file, its password and its type). {@link #getSettingDescriptors()}
 	 * has them for every server, so a server that is described to an administration tool can be given TLS without that tool
 	 * knowing anything about it. The password may be a reference to where it is kept ({@code @file:...}, {@code @keychain:...},

@@ -2,6 +2,10 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Added (2026-12-28: settings of a deployment's own parts)
+- `AbstractNetServer.addOnSetting(name)`: a setting of a part a deployment adds to a server, found in the environment,
+  system properties, the handed configuration or the server's settings file.
+
 ### Added (2026-12-28: descriptions for settings that had none)
 - Every server describes `protocol` and `algorithm` (TLS), and its `authenticationProvider` is also filled from the
   shared `parley.iam.registry`, so `loadSettings` finds all three in a settings file.
