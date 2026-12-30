@@ -2,6 +2,11 @@
 
 ## parley-net 2.0.0 (unreleased)
 
+### Added (2026-12-30: suggested values reach an administration tool)
+
+- `ServerManagerMBean.SettingInfo` carries a setting's `suggestedValue`. A manager and the tools that use it must be
+  updated together.
+
 ### Changed (2026-12-28: a settings file is one server's own)
 - A server no longer copies its settings file into a list every object sees. It gets the file's values through
   `loadSettings` (described settings) and `addOnSetting` (a deployment's own parts). A name that no description covers

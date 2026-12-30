@@ -538,7 +538,7 @@ public class ServerManager implements ServerManagerMBean, AutoCloseable {
 			boolean store = server instanceof AbstractNetServer && d.getKey().equals(AbstractNetServer.PROPERTY_DATA_STORE);
 			ret.add(new SettingInfo(base.getKey(), d.getKey(), base.getLabel(), base.getDescription(), base.getType(),
 					store ? ((AbstractNetServer) server).getShortName() : withDomain(base.getDefaultValue()), store || base.isRequired(), base.isAdvanced(), base.getAllowed(), base.getMin(), base.getMax(),
-					base.getUnit(), fields, base.isSharable(), base.getSection()));
+					base.getUnit(), fields, base.isSharable(), base.getSection(), d.getSuggestedValue()));
 		}
 		return ret;
 	}

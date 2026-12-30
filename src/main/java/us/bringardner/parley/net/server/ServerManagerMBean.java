@@ -425,15 +425,30 @@ public interface ServerManagerMBean {
 	final class SettingInfo extends FieldInfo {
 		private final String name;
 		private final List<FieldInfo> fields;
+		private final String suggestedValue;
 
 		@ConstructorProperties({ "key", "name", "label", "description", "type", "defaultValue", "required", "advanced", "allowed", "min",
-				"max", "unit", "fields", "sharable", "section" })
+				"max", "unit", "fields", "sharable", "section", "suggestedValue" })
 		public SettingInfo(String key, String name, String label, String description, String type, String defaultValue,
 				boolean required, boolean advanced, List<String> allowed, String min, String max, String unit, List<FieldInfo> fields,
-				boolean sharable, String section) {
+				boolean sharable, String section, String suggestedValue) {
 			super(key, label, description, type, defaultValue, required, advanced, allowed, min, max, unit, sharable, section);
 			this.name = name;
 			this.fields = fields == null ? List.of() : List.copyOf(fields);
+			this.suggestedValue = suggestedValue == null ? "" : suggestedValue;
+		}
+
+		/** A setting with no suggested value */
+		public SettingInfo(String key, String name, String label, String description, String type, String defaultValue,
+				boolean required, boolean advanced, List<String> allowed, String min, String max, String unit, List<FieldInfo> fields,
+				boolean sharable, String section) {
+			this(key, name, label, description, type, defaultValue, required, advanced, allowed, min, max, unit, fields, sharable,
+					section, "");
+		}
+
+		/** @return what an installer fills in at first set-up, or empty; it is not the default */
+		public String getSuggestedValue() {
+			return suggestedValue;
 		}
 
 		/** @return the setting's key without the server's prefix, which is what a group of servers shares it as (such as {@code port}) */
